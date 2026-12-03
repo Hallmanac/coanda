@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Coanda.Daemon;
 using Coanda.Daemon.Executors;
+using Coanda.Daemon.Executors.ClaudeCode;
 using Xunit.Sdk;
 
 namespace Coanda.Tests.Cli;
@@ -23,8 +24,22 @@ public static class CoaProcess
     /// <c>COANDA_PROJECT</c> set to <paramref name="project"/> when it is given, and in
     /// <paramref name="workingDirectory"/> when it is given.
     /// </summary>
+    public static Task<Ran> RunAsync(
+        NodeHome home, string? project, string? workingDirectory, CancellationToken cancellationToken, params string[] arguments) =>
+        RunAsync(home, project, workingDirectory, new Dictionary<string, string>(), cancellationToken, arguments);
+
+    /// <summary>
+    /// Runs <c>coa</c> as <see cref="RunAsync(NodeHome, string?, string?, CancellationToken, string[])"/> does, with
+    /// <paramref name="environment"/> set besides. The inbox a Claude Code session the tests run inside exports is
+    /// never inherited, so only a test that sets it runs as though inside a window.
+    /// </summary>
     public static async Task<Ran> RunAsync(
-        NodeHome home, string? project, string? workingDirectory, CancellationToken cancellationToken, params string[] arguments)
+        NodeHome home,
+        string? project,
+        string? workingDirectory,
+        IReadOnlyDictionary<string, string> environment,
+        CancellationToken cancellationToken,
+        params string[] arguments)
     {
         var start = new ProcessStartInfo(Coa) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (string argument in arguments)
@@ -36,9 +51,19 @@ public static class CoaProcess
         start.Environment.Remove(SessionAccess.TokenVariable);
         start.Environment.Remove(SessionAccess.HomeVariable);
         start.Environment.Remove(SessionAccess.ProjectVariable);
+        foreach (string inherited in ClaudeCodeInvocation.InboxVariables)
+        {
+            start.Environment.Remove(inherited);
+        }
+
         if (project is not null)
         {
             start.Environment[SessionAccess.ProjectVariable] = project;
+        }
+
+        foreach ((string name, string value) in environment)
+        {
+            start.Environment[name] = value;
         }
 
         if (workingDirectory is not null)

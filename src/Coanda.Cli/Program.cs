@@ -151,6 +151,16 @@ app.Configure(config =>
             .WithExample("attention", "list")
             .WithExample("attention", "list", "--project", "coanda");
     });
+
+    config.AddBranch("window", window =>
+    {
+        window.SetDescription("The live session a person keeps open for a project, into which the deliver-to-window step sends the project's attention.");
+        window.AddCommand<WindowAttachCommand>("attach").WithDescription("Make the session this runs inside the window of the project, replacing any window attached before; run it from inside that session.")
+            .WithExample("window", "attach")
+            .WithExample("window", "attach", "--project", "coanda");
+        window.AddCommand<WindowShowCommand>("show").WithDescription("Show whether the project has a window attached and since when, and its latest delivery and latest failed delivery.")
+            .WithExample("window", "show", "--project", "coanda");
+    });
 });
 
 return await app.RunAsync(args);
