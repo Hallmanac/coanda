@@ -505,7 +505,7 @@ agent and an answer schema; the daemon spawns the agent and validates its answer
 is a deterministic effect with no agent, run by the daemon or dispatched by the daemon to the module
 that brings it, one step at a time and never a whole flow (decision 253e33e2). The core's own set is
 domain-free: wait for a human, wait for an external event, timer, emit outcome, move a parcel,
-derive parcels. The software engineering module brings worktree, gates, review diff, open PR, gated
+derive parcels, deliver to a window. The software engineering module brings worktree, gates, review diff, open PR, gated
 merge, and rebase (section 14.10). Each step has transitions: a table of answer field equals value,
 visited fewer than N times, go to step, else pause. Caps are mandatory per transition and per flow
 (budget, spawns); the daemon refuses to load a flow without them. hall9k's task run is one
@@ -769,10 +769,17 @@ spawns nothing itself (discovery, challenge, walks are flows whose flow runs the
 recipe is a stored agent definition: a hand edit is a draft and a publish, a regeneration is a draft
 to diff. The courier is a trigger on attention events bound to a deliver-to-window system step,
 pushing into the window's live session through the vendor's inbound channel, with the batching wait
-and the bypass list as binding parameters.
+and the bypass list as binding parameters. A person makes a session the window of a project with `coa window attach`,
+run from inside that session: the CLI asks the executor's adapter for the inbox the session exports,
+and the daemon keeps its address and token in the node tenant alone, never in a project's events.
+The deliver-to-window step takes no arguments; it sends every entry of the project's attention the
+window has not been sent in one message, oldest pause first, up to what one send accepts, and answers
+done with the verdict `delivered`, `no-window`, `nothing-undelivered`, or `failed`. It never pauses,
+since its own pause would be attention to deliver, and it keeps no wait between failed deliveries,
+since a failed send spends nothing; `coa window show` reports the last delivery and the last failure.
 
-The CLI, `coa`: noun-first (parcel, flow, flow run, attention, agent, definition, project, node,
-and module, with `coa module` for a node's modules, `coa project module` for a project's, and
+The CLI, `coa`: noun-first (parcel, flow, flow run, attention, window, agent, definition, project,
+node, and module, with `coa module` for a node's modules, `coa project module` for a project's, and
 `coa definition` for drafting, publishing, and retiring a parcel type, flow, agent, or trigger),
 thin, calls the daemon and starts it when needed; verbs follow the registry. Beside that noun-first rule the CLI has one
 top-level verb, `coa join`, a first-run act like `coa project add`. Sessions talk back through it,
@@ -1324,8 +1331,8 @@ credential profile. The task type gains a module-owned repos field. The shipped 
 with review requested, have not moved yet: no shipped trigger exists, and triggers as module
 definitions are phase 4 work.
 
-What stays core: the system step seam and its six core steps (move-parcel, timer, wait-for-human,
-wait-for-external-event, emit-outcome, derive-parcels), whose request and outcome types become the
+What stays core: the system step seam and its seven core steps (move-parcel, timer, wait-for-human,
+wait-for-external-event, emit-outcome, derive-parcels, deliver-to-window), whose request and outcome types become the
 C# rendering of the wire contract; everything in `Executors/`, the Claude Code adapter, the tool
 guard, reattach, session tokens, and credential profiles; the registry, the store, the trigger loop,
 the definition service, the parcel and flow run services; the required-fields gate, which is a

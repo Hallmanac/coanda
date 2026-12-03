@@ -88,6 +88,14 @@ Phase 0: build from source with the .NET 11 SDK (`dotnet build`), then run
   it to that one project, which must be registered on the node. With no `--project` it lists every
   project; it does not narrow to `COANDA_PROJECT` or to the current directory's name as other commands
   do. A paused flow run another node started is that node's to resume, so it is not listed here.
+- `coa window attach [--project <name>]`, `coa window show [--project <name>]`
+
+  `coa window attach`, run from inside the Claude Code session a person keeps open for a project, makes
+  that session the project's window, replacing any window attached before and saying when the replaced
+  one was attached. Run anywhere else it is refused and attaches nothing. The core's `deliver-to-window`
+  step, which any flow may name with no arguments, then sends the project's paused flow runs the window
+  has not been sent into that session in one message. `coa window show` prints whether a window is
+  attached and since when, its last delivery, and its last failed delivery with the reason.
 
 A parcel with a live flow run, whether that flow run is running or paused, is closed by nobody and moved
 only by that flow run's own steps. `coa parcel move` and `coa parcel close` refuse it, naming the flow run
