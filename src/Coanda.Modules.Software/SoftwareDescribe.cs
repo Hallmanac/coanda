@@ -7,8 +7,8 @@ namespace Coanda.Modules.Software;
 
 /// <summary>
 /// The software module's describe answer: its six steps, each with the schema of the arguments a flow
-/// author writes for it (none, today) and of the result its done answer carries, no external event
-/// kinds, its subscriptions to the ends and stops of flow runs, whose worktrees it removes, and its
+/// author writes for it (none, today) and of the result its done answer carries, its one external event
+/// kind, <see cref="Events.BaseMoves.Kind"/>, which declares no field watchable, its subscriptions to the ends and stops of flow runs, whose worktrees it removes, and its
 /// settings schema. The settings schema is the one copy of the
 /// module's settings: the daemon checks the settings a project records for the module against this.
 /// </summary>
@@ -98,7 +98,7 @@ public static class SoftwareDescribe
                 "head": { "type": "string", "minLength": 1 }
                 """)),
         ],
-        [],
+        [new EventKindDescription(Events.BaseMoves.Kind, [])],
         [CoreEventKind.FlowRunEnded, CoreEventKind.FlowRunStopped],
         Settings);
 

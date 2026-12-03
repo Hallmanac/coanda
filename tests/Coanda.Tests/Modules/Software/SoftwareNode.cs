@@ -102,7 +102,8 @@ internal sealed class SoftwareNode : IAsyncDisposable
     /// Starts a node whose module runs commands on <paramref name="runner"/> and reaches GitHub through
     /// <paramref name="github"/>, or through <paramref name="handler"/> when one is given, with the
     /// projects <paramref name="projects"/> (<see cref="Project"/> when none) registered, its log also
-    /// going to <paramref name="log"/> when one is given. Registering a project makes the core's clone of
+    /// going to <paramref name="log"/> when one is given, and the module checking a watched project for moved
+    /// bases every <paramref name="baseMoveInterval"/> when one is given. Registering a project makes the core's clone of
     /// its repo through <paramref name="runner"/>; those commands are forgotten once the node is started,
     /// so a test reads only what its own steps run, against the clone the core made.
     /// </summary>
@@ -112,6 +113,7 @@ internal sealed class SoftwareNode : IAsyncDisposable
         Func<HttpMessageHandler>? handler = null,
         TimeSpan? gatesCommandLimit = null,
         RecordingLogger? log = null,
+        TimeSpan? baseMoveInterval = null,
         params string[] projects)
     {
         var temp = new TemporaryHome();
@@ -128,6 +130,7 @@ internal sealed class SoftwareNode : IAsyncDisposable
             {
                 GitHubHandler = handler ?? github.Handler,
                 GatesCommandLimit = gatesCommandLimit ?? ModuleComposition.DefaultGatesCommandLimit,
+                BaseMoveInterval = baseMoveInterval ?? SoftwareModuleOptions.DefaultBaseMoveInterval,
             },
             None);
         var node = new SoftwareNode(temp, daemon, runner, github);
@@ -154,9 +157,10 @@ internal sealed class SoftwareNode : IAsyncDisposable
     /// A software module of its own over this node's home, command runner, GitHub, and core, built as the
     /// daemon builds its own, so it holds nothing the daemon's module learned in memory: what a restart
     /// of the daemon would start with. It runs its commands on <paramref name="runner"/> when one is
-    /// given, and on <see cref="Runner"/> otherwise. The caller disposes it.
+    /// given, and on <see cref="Runner"/> otherwise, and checks a watched project for moved bases every
+    /// <paramref name="baseMoveInterval"/> when one is given. The caller disposes it.
     /// </summary>
-    public SoftwareModule FreshModule(ICommandRunner? runner = null) => new(new SoftwareModuleOptions
+    public SoftwareModule FreshModule(ICommandRunner? runner = null, TimeSpan? baseMoveInterval = null) => new(new SoftwareModuleOptions
     {
         HomePath = Home.Path,
         ProfilesPath = Home.ModuleAreaOf(SoftwareSteps.Module),
@@ -165,6 +169,7 @@ internal sealed class SoftwareNode : IAsyncDisposable
         GitHubHandler = GitHub.Handler,
         LoggerFactory = Services.GetRequiredService<ILoggerFactory>(),
         GatesCommandLimit = ModuleComposition.DefaultGatesCommandLimit,
+        BaseMoveInterval = baseMoveInterval ?? SoftwareModuleOptions.DefaultBaseMoveInterval,
     });
 
     /// <summary>Gives the software module's setting <paramref name="name"/> the value <paramref name="value"/> in <paramref name="project"/>, as the owner would.</summary>

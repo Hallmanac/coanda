@@ -35,13 +35,14 @@ internal static class ModuleComposition
     /// compose, built as <paramref name="software"/> says. The modules a new project is switched on for
     /// are those the options already name, which are the node configuration's <c>defaultModules</c>, or
     /// <see cref="DefaultModules"/> when they name none; an empty list is kept as none. A gates command
-    /// limit that is not positive is refused here, before any daemon starts.
+    /// limit or a base move interval that is not positive is refused here, before any daemon starts.
     /// </summary>
     public static DaemonOptions Compose(DaemonOptions options, SoftwareHosting software)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(software);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(software.GatesCommandLimit, TimeSpan.Zero, nameof(software));
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(software.BaseMoveInterval, TimeSpan.Zero, nameof(software));
         Func<HttpMessageHandler> gitHubHandler = software.GitHubHandler ?? (() => new NoGitHubHandler());
         ComposedModule composed = ComposedModule.Of(
             SoftwareSteps.Module,
@@ -55,6 +56,7 @@ internal static class ModuleComposition
                 GitHubHandler = gitHubHandler,
                 LoggerFactory = context.LoggerFactory,
                 GatesCommandLimit = software.GatesCommandLimit,
+                BaseMoveInterval = software.BaseMoveInterval,
             }));
         return options with
         {
@@ -89,4 +91,10 @@ internal sealed record SoftwareHosting
     /// ended and the step answers failed, so a command that never exits sends the work to its fix lap.
     /// </summary>
     public TimeSpan GatesCommandLimit { get; init; } = ModuleComposition.DefaultGatesCommandLimit;
+
+    /// <summary>
+    /// How long the module waits between checks of a watched project for parcels whose own pull request
+    /// the primary branch has moved ahead of.
+    /// </summary>
+    public TimeSpan BaseMoveInterval { get; init; } = SoftwareModuleOptions.DefaultBaseMoveInterval;
 }
