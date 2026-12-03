@@ -41,9 +41,17 @@ public sealed record CoreCredentialProfile(bool Required, string Source, string?
     public bool IsNodeDefault => string.Equals(Source, "Default", StringComparison.OrdinalIgnoreCase);
 }
 
-/// <summary>A parcel as the core's API shows it, with every field the type version it was created under declares.</summary>
-public sealed record CoreParcel(Guid Id, string Project, string Type, string Stage, string Title, Guid? LiveFlowRunId, IReadOnlyList<CoreParcelField> Fields)
+/// <summary>
+/// A parcel as the core's API shows it, with every field the type version it was created under declares.
+/// <see cref="Resolution"/> is how it was closed, and null while it is open: a parcel is closed exactly
+/// when its resolution is set, whatever its stage is named.
+/// </summary>
+public sealed record CoreParcel(
+    Guid Id, string Project, string Type, string Stage, string Title, Guid? LiveFlowRunId, IReadOnlyList<CoreParcelField> Fields, string? Resolution = null)
 {
+    /// <summary>Whether the parcel is closed, which it is exactly when its resolution is set.</summary>
+    public bool IsClosed => Resolution is not null;
+
     /// <summary>The value the parcel holds in the field <paramref name="name"/>, or null when it holds none or its type declares no such field.</summary>
     public CoreFieldValue? ValueOf(string name) => Fields.FirstOrDefault(f => string.Equals(f.Name, name, StringComparison.Ordinal))?.Value;
 }
