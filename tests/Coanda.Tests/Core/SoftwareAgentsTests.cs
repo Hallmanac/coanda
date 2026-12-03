@@ -218,6 +218,6 @@ public sealed class SoftwareAgentsTests
     public void Shipped_definitions_carry_the_agents_hashes()
     {
         Assert.Equal(SoftwareAgents.All.Select(a => (DefinitionKind.Agent, a.Name, a.Hash)), SoftwareDefinitions.Agents.Select(d => (d.Kind, d.Name, d.ContentHash)));
-        Assert.Equal(SoftwareTypes.All.Count + SoftwareFlows.All.Count + SoftwareAgents.All.Count, SoftwareDefinitions.All.Count);
+        Assert.Equal(SoftwareTypes.All.Count + SoftwareFlows.All.Count + SoftwareAgents.All.Count + SoftwareDefinitions.Triggers.Count, SoftwareDefinitions.All.Count);
     }
 }
