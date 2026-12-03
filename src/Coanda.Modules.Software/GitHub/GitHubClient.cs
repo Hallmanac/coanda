@@ -102,7 +102,9 @@ public sealed class GitHubClient
             document.MergeCommitSha,
             document.Mergeable,
             document.Base?.Ref ?? string.Empty,
-            document.Head?.Sha ?? string.Empty);
+            document.Head?.Sha ?? string.Empty,
+            document.Head?.Ref ?? string.Empty,
+            document.Head?.Repo?.FullName);
     }
 
     /// <summary>How many commits <paramref name="head"/> is behind <paramref name="baseBranch"/> by, as GitHub's comparison of the two reports.</summary>
@@ -112,6 +114,22 @@ public sealed class GitHubClient
         string path = $"{PathOf(repository)}/compare/{EscapeRef(baseBranch)}...{EscapeRef(head)}?per_page=1";
         CompareDocument document = await GetAsync<CompareDocument>(path, token, cancellationToken);
         return document.BehindBy ?? throw new HttpRequestException($"GitHub answered GET {path} with no behind_by count.");
+    }
+
+    /// <summary>
+    /// GitHub's comparison of <paramref name="baseBranch"/> with the commit <paramref name="head"/>
+    /// (<c>{base}...{head}</c>): how many commits the head is behind the base by, and the base's own
+    /// commit as the comparison reports it (<c>base_commit</c>), the branch's head when GitHub compared,
+    /// which is neither the merge base nor a pull request's base sha.
+    /// </summary>
+    public async Task<GitHubComparison> CompareAsync(GitHubRepository repository, string baseBranch, string head, string token, CancellationToken cancellationToken)
+    {
+        // The commits are paged and not read; only the counts and the base commit are.
+        string path = $"{PathOf(repository)}/compare/{EscapeRef(baseBranch)}...{EscapeRef(head)}?per_page=1";
+        CompareDocument document = await GetAsync<CompareDocument>(path, token, cancellationToken);
+        return document is { BehindBy: { } behind, BaseCommit.Sha: { Length: > 0 } baseCommit }
+            ? new GitHubComparison(behind, baseCommit)
+            : throw new HttpRequestException($"GitHub answered GET {path} with no behind_by count or no base commit.");
     }
 
     /// <summary>Every check run GitHub reports on the commit <paramref name="sha"/>, every page read.</summary>
@@ -243,7 +261,12 @@ public sealed class GitHubClient
 
     private sealed record BranchDocument(
         [property: JsonPropertyName("ref")] string? Ref,
-        [property: JsonPropertyName("sha")] string? Sha);
+        [property: JsonPropertyName("sha")] string? Sha,
+        [property: JsonPropertyName("repo")] RepoDocument? Repo);
+
+    private sealed record RepoDocument([property: JsonPropertyName("full_name")] string? FullName);
+
+    private sealed record CommitDocument([property: JsonPropertyName("sha")] string? Sha);
 
     private sealed record PullRequestStateDocument(
         [property: JsonPropertyName("number")] int Number,
@@ -254,7 +277,9 @@ public sealed class GitHubClient
         [property: JsonPropertyName("base")] BranchDocument? Base,
         [property: JsonPropertyName("head")] BranchDocument? Head);
 
-    private sealed record CompareDocument([property: JsonPropertyName("behind_by")] int? BehindBy);
+    private sealed record CompareDocument(
+        [property: JsonPropertyName("behind_by")] int? BehindBy,
+        [property: JsonPropertyName("base_commit")] CommitDocument? BaseCommit);
 
     private sealed record CheckRunDocument(
         [property: JsonPropertyName("id")] long Id,
