@@ -348,6 +348,32 @@ public sealed class DefinitionDeciderTests
     }
 
     [Fact]
+    public void A_flow_may_name_deliver_to_window_with_no_arguments_and_a_flow_validated_without_it_keeps_its_content_and_hash()
+    {
+        Flow courier = SoftwareFlows.Build with
+        {
+            Name = "courier",
+            Steps =
+            [
+                new FlowStep
+                {
+                    Name = "deliver",
+                    SystemStep = CoreSystemSteps.DeliverToWindow,
+                    Transitions = [new FlowTransition { Field = "verdict", Value = FlowValue.Of("delivered"), VisitCap = 1, Target = Flow.End }],
+                },
+            ],
+        };
+
+        Assert.Equal(courier.Hash, DraftFlow(courier).ContentHash);
+
+        var before = new HashSet<string>(ShippedSystemSteps.Names.Where(a => a != CoreSystemSteps.DeliverToWindow), StringComparer.Ordinal);
+        DefinitionDrafted earlier = DraftFlow(SoftwareFlows.Build, systemSteps: before);
+        DefinitionDrafted now = DraftFlow(SoftwareFlows.Build);
+        Assert.Equal(earlier.Content, now.Content);
+        Assert.Equal(earlier.ContentHash, now.ContentHash);
+    }
+
+    [Fact]
     public void A_flow_that_fails_validation_is_refused_quoting_the_validation_message()
     {
         Flow broken = SoftwareFlows.Build with { Budget = 0 };
