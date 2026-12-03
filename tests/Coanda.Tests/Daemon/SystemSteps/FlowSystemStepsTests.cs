@@ -5,9 +5,12 @@ using Coanda.Core.Parcels;
 using Coanda.Core.Parcels.Events;
 using Coanda.Core.Registry;
 using Coanda.Core.Types;
+using Coanda.Daemon.Attention;
+using Coanda.Daemon.Executors;
 using Coanda.Daemon.FlowRuns;
 using Coanda.Daemon.Parcels;
 using Coanda.Daemon.SystemSteps;
+using Coanda.Daemon.Windows;
 using Coanda.Modules.Software;
 using Coanda.Modules.Software.Steps;
 using Coanda.Tests.Daemon.Commands;
@@ -43,7 +46,13 @@ public sealed class FlowSystemStepsTests : IAsyncLifetime
     {
         node = await SoftwareNode.StartAsync(runner, github);
         parcels = node.Parcels;
-        core = new FlowSystemSteps(FlowSystemSteps.Core(parcels, new FlowRunService(node.Store, clock), clock));
+        core = new FlowSystemSteps(FlowSystemSteps.Core(
+            parcels,
+            new FlowRunService(node.Store, clock),
+            new WindowService(node.Store, clock),
+            new AttentionService(node.Store),
+            new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>()),
+            clock));
         systemSteps = node.Services.GetRequiredService<FlowSystemSteps>();
     }
 

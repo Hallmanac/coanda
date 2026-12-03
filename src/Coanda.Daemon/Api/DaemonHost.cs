@@ -18,6 +18,7 @@ using Coanda.Daemon.Projects;
 using Coanda.Daemon.Store;
 using Coanda.Daemon.Transport;
 using Coanda.Daemon.Triggers;
+using Coanda.Daemon.Windows;
 using Fisher;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -168,6 +169,9 @@ public sealed class DaemonHost
                     // The registered flow run service takes the advancer, which takes these steps, so the
                     // derive-parcels step reads flow runs through one of its own with no advancer.
                     new FlowRunService(services.GetRequiredService<IDocumentStore>(), services.GetRequiredService<TimeProvider>()),
+                    services.GetRequiredService<WindowService>(),
+                    services.GetRequiredService<AttentionService>(),
+                    services.GetRequiredService<IAgentExecutor>(),
                     services.GetRequiredService<TimeProvider>()),
                 .. options.SystemSteps,
             ],
@@ -183,6 +187,7 @@ public sealed class DaemonHost
         builder.Services.AddHostedService(services => services.GetRequiredService<FlowRunAdvancer>());
         builder.Services.AddSingleton<FlowRunService>();
         builder.Services.AddSingleton<AttentionService>();
+        builder.Services.AddSingleton<WindowService>();
         builder.Services.AddSingleton<LostClaims>();
         builder.Services.AddSingleton<ParcelClaimant>();
         builder.Services.AddSingleton<NodeVoucher>();
@@ -236,6 +241,7 @@ public sealed class DaemonHost
         app.MapDefinitionEndpoints();
         app.MapFlowRunEndpoints();
         app.MapAttentionEndpoints();
+        app.MapWindowEndpoints();
         app.MapProjectEndpoints();
         app.MapProjectModuleEndpoints();
         app.MapParcelEndpoints();

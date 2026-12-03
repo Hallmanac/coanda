@@ -2,11 +2,14 @@ using System.Text.Json;
 using Coanda.Core.Flows;
 using Coanda.Core.Projects;
 using Coanda.Core.Registry;
+using Coanda.Daemon.Attention;
+using Coanda.Daemon.Executors;
 using Coanda.Daemon.FlowRuns;
 using Coanda.Daemon.Modules;
 using Coanda.Daemon.Parcels;
 using Coanda.Daemon.Projects;
 using Coanda.Daemon.Store;
+using Coanda.Daemon.Windows;
 using Coanda.Sdk.Contract;
 using Fisher;
 
@@ -53,9 +56,17 @@ public sealed class FlowSystemSteps
     /// <summary>
     /// The core's system steps, with the move-parcel step writing through <paramref name="parcels"/>, the
     /// derive-parcels step reading the flow run's answers through <paramref name="flowRuns"/> and creating
-    /// parcels through <paramref name="parcels"/>, and the timer reading <paramref name="clock"/>.
+    /// parcels through <paramref name="parcels"/>, the timer reading <paramref name="clock"/>, and the
+    /// deliver-to-window step reading a project's window through <paramref name="windows"/> and its attention
+    /// through <paramref name="attention"/>, and sending through <paramref name="executor"/>.
     /// </summary>
-    public static IReadOnlyList<IFlowSystemStep> Core(ParcelService parcels, FlowRunService flowRuns, TimeProvider clock) =>
+    public static IReadOnlyList<IFlowSystemStep> Core(
+        ParcelService parcels,
+        FlowRunService flowRuns,
+        WindowService windows,
+        AttentionService attention,
+        IAgentExecutor executor,
+        TimeProvider clock) =>
     [
         new MoveParcelSystemStep(parcels),
         new TimerSystemStep(clock),
@@ -63,6 +74,7 @@ public sealed class FlowSystemSteps
         new WaitForExternalEventSystemStep(),
         new EmitOutcomeSystemStep(),
         new DeriveParcelsSystemStep(parcels, flowRuns),
+        new DeliverToWindowSystemStep(windows, attention, executor),
     ];
 
     /// <summary>
