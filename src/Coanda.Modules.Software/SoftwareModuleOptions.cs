@@ -53,4 +53,14 @@ public sealed record SoftwareModuleOptions
     /// recorded, the system clock unless the host gives another.
     /// </summary>
     public TimeProvider Clock { get; init; } = TimeProvider.System;
+
+    /// <summary>How long the module waits between checks of a watched project for moved bases, five minutes unless the host gives another.</summary>
+    public static readonly TimeSpan DefaultBaseMoveInterval = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// How long the module waits between checks of a project for parcels whose own pull request the
+    /// primary branch has moved ahead of, while it holds a watch for that, timed on <see cref="Clock"/>;
+    /// <see cref="DefaultBaseMoveInterval"/> unless the host gives another.
+    /// </summary>
+    public TimeSpan BaseMoveInterval { get; init; } = DefaultBaseMoveInterval;
 }

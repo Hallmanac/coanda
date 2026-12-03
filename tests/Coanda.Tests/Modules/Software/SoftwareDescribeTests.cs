@@ -31,6 +31,15 @@ public sealed class SoftwareDescribeTests
     }
 
     [Fact]
+    public void The_answer_lists_exactly_the_base_moved_event_kind_with_no_watchable_fields()
+    {
+        EventKindDescription kind = Assert.Single(SoftwareDescribe.Answer.EventKinds);
+
+        Assert.Equal("software/base-moved", kind.Kind);
+        Assert.Empty(kind.WatchableFields);
+    }
+
+    [Fact]
     public void The_written_describe_answer_carries_no_member_for_where_the_feed_starts()
     {
         string written = JsonSerializer.Serialize(SoftwareDescribe.Answer, ModuleJson.Options);

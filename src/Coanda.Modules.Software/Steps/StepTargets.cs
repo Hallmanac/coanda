@@ -70,12 +70,7 @@ public static class StepTargets
             return Needed<RepoTarget>.Paused(pause);
         }
 
-        CoreModuleSettings settings = await context.SettingsAsync(cancellationToken);
-        if (settings.ValueOf(SoftwareSettings.PrimaryBranch) is { ValueKind: JsonValueKind.Object } branches
-            && branches.TryGetProperty(chosen.Name, out JsonElement branch)
-            && branch.ValueKind == JsonValueKind.String
-            && branch.GetString() is { } named
-            && !string.IsNullOrWhiteSpace(named))
+        if (NamedPrimaryBranch(await context.SettingsAsync(cancellationToken), chosen.Name) is { } named)
         {
             return Needed<RepoTarget>.Ready(new RepoTarget(project.Name, chosen.Name, chosen.Remote, named));
         }
@@ -94,6 +89,38 @@ public static class StepTargets
             DefaultBranch.Unreached unreached => Needed<RepoTarget>.Paused(await context.PerformAgainAsync(
                 $"{unset}, and the default branch of the repo's remote could not be read: {unreached.Reason}", cancellationToken)),
             _ => throw new InvalidOperationException($"A default branch read ended in a way the step does not know: {remoteDefault.GetType().Name}."),
+        };
+    }
+
+    /// <summary>
+    /// The primary branch the module's <see cref="SoftwareSettings.PrimaryBranch"/> setting names for the
+    /// repo <paramref name="repo"/>, or null when it names none, which leaves the remote's default to stand.
+    /// </summary>
+    public static string? NamedPrimaryBranch(CoreModuleSettings settings, string repo) =>
+        settings.ValueOf(SoftwareSettings.PrimaryBranch) is { ValueKind: JsonValueKind.Object } branches
+            && branches.TryGetProperty(repo, out JsonElement branch)
+            && branch.ValueKind == JsonValueKind.String
+            && branch.GetString() is { } named
+            && !string.IsNullOrWhiteSpace(named)
+                ? named
+                : null;
+
+    /// <summary>
+    /// The repo the parcel works in as <see cref="RepoAsync"/> chooses it, without writing anything: the one
+    /// its repos field names, or the project's only repo when the field is empty or the parcel's type
+    /// declares none. It is null where <see cref="RepoAsync"/> would pause: a field naming no repo of the
+    /// project or more than one, and an empty or undeclared field in a project with more than one repo.
+    /// </summary>
+    public static CoreRepo? ChosenRepo(CoreParcel parcel, IReadOnlyList<CoreRepo> repos)
+    {
+        IReadOnlyList<string> named = parcel.Fields.FirstOrDefault(f => string.Equals(f.Name, SoftwareSettings.ReposField, StringComparison.Ordinal))?.Value?.Items ?? [];
+        return named.Count switch
+        {
+            0 => repos.Count == 1
+                ? repos[0]
+                : null,
+            1 => repos.FirstOrDefault(r => string.Equals(r.Name, named[0], StringComparison.Ordinal)),
+            _ => null,
         };
     }
 

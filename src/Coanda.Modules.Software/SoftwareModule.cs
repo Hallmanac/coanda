@@ -1,3 +1,4 @@
+using Coanda.Modules.Software.Events;
 using Coanda.Modules.Software.GitHub;
 using Coanda.Modules.Software.Repositories;
 using Coanda.Modules.Software.Steps;
@@ -11,7 +12,7 @@ namespace Coanda.Modules.Software;
 
 /// <summary>
 /// The software engineering module, answering the module API's calls on it: health, describe,
-/// dispatch, status, stop, and the feed. A dispatch carries only the dispatch request; the step reads the
+/// dispatch, status, stop, watch, and the feed. A dispatch carries only the dispatch request; the step reads the
 /// project's record, the module's settings in the project, the parcel, and the flow runs on it through
 /// the core's API, presenting the module's token, and writes the task's repos and pull request fields
 /// the same way. It reaches GitHub and the core
@@ -26,6 +27,11 @@ namespace Coanda.Modules.Software;
 /// health call sweeps the worktrees of every flow run that has ended or been stopped before it answers,
 /// and the core waits on health before it advances any live flow run. A worktree step that needs such a
 /// worktree's branch before then takes it over once the core shows its flow run no longer working.
+/// <para>
+/// While a project's watches hold one for <see cref="BaseMoves.Kind"/>, the module checks that project's
+/// parcels every <see cref="SoftwareModuleOptions.BaseMoveInterval"/> and records the event for each open
+/// parcel whose own pull request the primary branch has moved ahead of (<see cref="BaseMoves"/>).
+/// </para>
 /// </remarks>
 public sealed class SoftwareModule : IModule, IAsyncDisposable
 {
@@ -34,6 +40,7 @@ public sealed class SoftwareModule : IModule, IAsyncDisposable
     private readonly ProjectClones clones;
     private readonly FlowRunEnds ends = new();
     private readonly ILogger<SoftwareModule> logger;
+    private readonly BaseMoves baseMoves;
     private readonly SemaphoreSlim starting = new(1, 1);
     private bool swept;
 
@@ -53,6 +60,14 @@ public sealed class SoftwareModule : IModule, IAsyncDisposable
 
         // A typed client is resolved for each use, so it never holds a handler past its rotation.
         GitHubClient GitHub() => services.GetRequiredService<GitHubClient>();
+        baseMoves = new BaseMoves(
+            () => services.GetRequiredService<CoreApiClient>(),
+            GitHub,
+            tokens,
+            clones,
+            options.Clock,
+            options.BaseMoveInterval,
+            options.LoggerFactory.CreateLogger<BaseMoves>());
         steps = new Dictionary<string, ISoftwareStep>(StringComparer.Ordinal);
         foreach (ISoftwareStep step in new ISoftwareStep[]
         {
@@ -125,13 +140,12 @@ public sealed class SoftwareModule : IModule, IAsyncDisposable
             : Task.CompletedTask;
 
     /// <summary>
-    /// Watch: the module describes no event kinds and reports no external events, so the watches it is
-    /// handed, which are always none, need nothing of it.
+    /// Watch: the module keeps the request's watches as the project's whole set, replacing the last
+    /// request's, and checks the project for moved bases while that set holds a
+    /// <see cref="BaseMoves.Kind"/> watch, so an empty set leaves it checking nothing there.
     /// </summary>
     public Task WatchAsync(WatchRequest request, CancellationToken cancellationToken) =>
-        cancellationToken.IsCancellationRequested
-            ? Task.FromCanceled(cancellationToken)
-            : Task.CompletedTask;
+        baseMoves.WatchAsync(request, cancellationToken);
 
     /// <summary>
     /// Feed: for each flow run that ended or was stopped, notes its end, which lets a worktree step waiting
@@ -162,6 +176,7 @@ public sealed class SoftwareModule : IModule, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        await baseMoves.DisposeAsync();
         starting.Dispose();
         await services.DisposeAsync();
     }
