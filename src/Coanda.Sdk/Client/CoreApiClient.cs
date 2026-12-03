@@ -50,6 +50,13 @@ public sealed class CoreApiClient(HttpClient http, CoreApiOptions options)
     public Task<CoreParcel> ParcelAsync(string project, Guid parcelId, CancellationToken cancellationToken) =>
         GetAsync<CoreParcel>($"/parcels/{parcelId}?project={Uri.EscapeDataString(project)}", cancellationToken);
 
+    /// <summary>
+    /// Every parcel of <paramref name="project"/>, closed ones included, each with every field the type
+    /// version it was created under declares and its resolution, which is null while it is open.
+    /// </summary>
+    public Task<IReadOnlyList<CoreParcel>> ParcelsAsync(string project, CancellationToken cancellationToken) =>
+        GetAsync<IReadOnlyList<CoreParcel>>($"/parcels?project={Uri.EscapeDataString(project)}", cancellationToken);
+
     /// <summary>The flow run <paramref name="flowRunId"/> in <paramref name="project"/>, with its steps.</summary>
     public Task<CoreFlowRun> FlowRunAsync(string project, Guid flowRunId, CancellationToken cancellationToken) =>
         GetAsync<CoreFlowRun>($"/flow-runs/{flowRunId}?project={Uri.EscapeDataString(project)}", cancellationToken);
