@@ -441,6 +441,18 @@ public sealed class ClaudeCodeExecutor : IAgentExecutor
     }
 
     /// <summary>
+    /// Whether the message, framed for the inbox an inbox handle names, fits in the line the inbox reads
+    /// (<see cref="ClaudeInbox.LongestLine"/>). A handle of a session this executor spawned is refused by a
+    /// send whatever its length, so no length is checked for it.
+    /// </summary>
+    public bool Accepts(SessionHandle handle, string message)
+    {
+        ArgumentNullException.ThrowIfNull(handle);
+        ArgumentNullException.ThrowIfNull(message);
+        return handle.Inbox is not { } inbox || ClaudeInbox.Accepts(inbox, message);
+    }
+
+    /// <summary>
     /// Kills the session's process together with every process it started, removes its record, and
     /// reports its attempt in progress: the result's usage when the process printed one that no
     /// collect returned (an error result), otherwise the tokens and count of the assistant messages

@@ -96,7 +96,7 @@ public static partial class ClaudeCodeInvocation
     public const string InboxVariablesScriptName = "inbox-variables.sh";
 
     /// <summary>The variables the CLI exports to a session's hooks and Bash commands naming the session's own inbox: its socket path and its token.</summary>
-    public static IReadOnlyList<string> InboxVariables { get; } = ["CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN"];
+    public static IReadOnlyList<string> InboxVariables { get; } = [ClaudeInbox.AddressVariable, ClaudeInbox.TokenVariable];
 
     /// <summary>The script every session's Bash commands are preceded by: it removes each of <see cref="InboxVariables"/>.</summary>
     public static string InboxVariablesScript => $"unset {string.Join(' ', InboxVariables)}\n";
@@ -144,8 +144,8 @@ public static partial class ClaudeCodeInvocation
         "CLAUDECODE",
         "CLAUDE_CODE_ENTRYPOINT",
         "CLAUDE_CODE_SESSION_ID",
-        "CLAUDE_CODE_MESSAGING_SOCKET",
-        "CLAUDE_CODE_MESSAGING_TOKEN",
+        ClaudeInbox.AddressVariable,
+        ClaudeInbox.TokenVariable,
         "CLAUDE_EFFORT",
         "CLAUDE_CODE_CHILD_SESSION",
         "CLAUDE_CODE_SESSION_ATTENDED",
