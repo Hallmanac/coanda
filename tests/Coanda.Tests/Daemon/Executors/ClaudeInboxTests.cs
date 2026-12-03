@@ -131,6 +131,45 @@ public sealed class ClaudeInboxTests : IDisposable
     }
 
     [Fact]
+    public void Accepts_answers_whether_a_send_takes_the_message_for_its_length()
+    {
+        var address = new SessionInbox(Path.Combine(Path.GetTempPath(), "cc-socks", "accepts.sock"), Token);
+        SessionHandle handle = SessionHandle.ForInbox("window", address);
+        int longest = ClaudeInbox.LongestLine - ClaudeInbox.Frame(address, string.Empty).Length;
+
+        Assert.True(Executor().Accepts(handle, new string('y', longest)));
+        Assert.False(Executor().Accepts(handle, new string('y', longest + 1)));
+
+        // Each quote takes two characters in the frame.
+        Assert.False(Executor().Accepts(handle, new string('"', (longest / 2) + 1)));
+    }
+
+    [Fact]
+    public void A_sessions_inbox_is_read_from_the_variables_it_exports_and_only_when_a_send_can_address_it()
+    {
+        Dictionary<string, string> exported = new()
+        {
+            [ClaudeInbox.AddressVariable] = "/tmp/cc-socks/1234.sock",
+            [ClaudeInbox.TokenVariable] = Token,
+        };
+
+        SessionInbox? inbox = ClaudeInbox.OfSession(exported);
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Null(inbox);
+            return;
+        }
+
+        Assert.Equal("/tmp/cc-socks/1234.sock", inbox?.Address);
+        Assert.Equal(Token, inbox?.Token);
+        Assert.Null(ClaudeInbox.OfSession(new Dictionary<string, string>()));
+        Assert.Null(ClaudeInbox.OfSession(new Dictionary<string, string>(exported) { [ClaudeInbox.TokenVariable] = " " }));
+        Assert.Null(ClaudeInbox.OfSession(new Dictionary<string, string>(exported) { [ClaudeInbox.AddressVariable] = "cc-socks/1234.sock" }));
+        Assert.Null(ClaudeInbox.OfSession(new Dictionary<string, string> { [ClaudeInbox.AddressVariable] = "/tmp/cc-socks/1234.sock" }));
+        Assert.Equal([ClaudeInbox.AddressVariable, ClaudeInbox.TokenVariable], ClaudeCodeInvocation.InboxVariables);
+    }
+
+    [Fact]
     public async Task An_empty_message_is_refused_unsent_because_the_inbox_ignores_it()
     {
         if (OperatingSystem.IsWindows())

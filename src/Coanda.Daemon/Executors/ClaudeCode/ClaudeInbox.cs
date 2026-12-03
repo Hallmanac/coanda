@@ -42,7 +42,39 @@ public static class ClaudeInbox
     /// </summary>
     public static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(30);
 
+    /// <summary>The variable a session exports its inbox's address in.</summary>
+    public const string AddressVariable = "CLAUDE_CODE_MESSAGING_SOCKET";
+
+    /// <summary>The variable a session exports its inbox's token in.</summary>
+    public const string TokenVariable = "CLAUDE_CODE_MESSAGING_TOKEN";
+
     private static readonly JsonWriterOptions Lines = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    /// <summary>
+    /// The inbox of the live session whose processes see <paramref name="environment"/>, as the session
+    /// exports it to its hooks and Bash commands, or null when the environment names none this sender can
+    /// address: either variable is missing or blank, the address is not an absolute path, or the platform
+    /// is Windows, where the inbox is a named pipe this sender does not speak.
+    /// </summary>
+    public static SessionInbox? OfSession(IReadOnlyDictionary<string, string> environment)
+    {
+        ArgumentNullException.ThrowIfNull(environment);
+        if (OperatingSystem.IsWindows()
+            || !environment.TryGetValue(AddressVariable, out string? address)
+            || !environment.TryGetValue(TokenVariable, out string? token)
+            || string.IsNullOrWhiteSpace(address)
+            || string.IsNullOrWhiteSpace(token)
+            || !Path.IsPathFullyQualified(address))
+        {
+            return null;
+        }
+
+        return new SessionInbox(address, token);
+    }
+
+    /// <summary>Whether <paramref name="message"/>, framed for <paramref name="inbox"/>, is no longer than <see cref="LongestLine"/>, so a send does not refuse it for its length.</summary>
+    public static bool Accepts(SessionInbox inbox, string message) =>
+        Frame(inbox, message).Length <= LongestLine;
 
     /// <summary>The text written to the inbox: the auth line carrying the inbox's token, then the message line, each ending in a newline.</summary>
     public static string Frame(SessionInbox inbox, string message)

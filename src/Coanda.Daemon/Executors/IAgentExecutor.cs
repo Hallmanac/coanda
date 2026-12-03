@@ -42,6 +42,13 @@ public interface IAgentExecutor
     ValueTask SendAsync(SessionHandle handle, string message, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Whether <see cref="SendAsync"/> takes <paramref name="message"/> for <paramref name="handle"/> as far
+    /// as its length goes: false when the send would refuse it as longer than the session reads. An
+    /// executor that bounds no message accepts every one.
+    /// </summary>
+    bool Accepts(SessionHandle handle, string message) => true;
+
+    /// <summary>
     /// Ends the session, and reports the usage of its attempt in progress, the one no collect has
     /// returned since the last spawn or resume, or null when the executor reports none. A stop after
     /// a collect returned has no attempt in progress; a collect that failed returned nothing, so its
