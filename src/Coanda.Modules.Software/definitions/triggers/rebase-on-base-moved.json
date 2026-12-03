@@ -1,0 +1,8 @@
+{
+  "Name": "rebase-on-base-moved",
+  "EventKind": "software/base-moved",
+  "Filters": {},
+  "Target": {
+    "EventParcel": { "Flow": "rebase" }
+  }
+}

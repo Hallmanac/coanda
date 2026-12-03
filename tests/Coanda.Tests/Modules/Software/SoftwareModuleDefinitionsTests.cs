@@ -2,9 +2,11 @@ using System.Reflection;
 using Coanda.Cli;
 using Coanda.Core.Definitions;
 using Coanda.Core.Flows;
+using Coanda.Core.Triggers;
 using Coanda.Daemon.Api;
 using Coanda.Daemon.Modules;
 using Coanda.Modules.Software;
+using Coanda.Modules.Software.Events;
 using Coanda.Sdk.Contract;
 using Coanda.Tests.Sdk;
 using Coanda.Tests.Sdk.Contract;
@@ -13,7 +15,7 @@ using NJsonSchema;
 namespace Coanda.Tests.Modules.Software;
 
 /// <summary>
-/// The software module's types, flows, and agents are JSON files in its project's definitions folder,
+/// The software module's types, flows, agents, and trigger are JSON files in its project's definitions folder,
 /// one definition per file, beside a <c>module.json</c> the contract's manifest schema accepts, and no
 /// C# defines them.
 /// </summary>
@@ -45,7 +47,7 @@ public sealed class SoftwareModuleDefinitionsTests
     }
 
     [Fact]
-    public async Task The_definitions_folder_holds_the_two_types_five_flows_and_five_agents_one_per_file_named_for_it()
+    public async Task The_definitions_folder_holds_the_two_types_five_flows_five_agents_and_one_trigger_one_per_file_named_for_it()
     {
         ModuleArtifact artifact = await ModuleArtifact.ReadAsync(SoftwareDefinitions.ProjectPath, CancellationToken.None);
 
@@ -56,6 +58,7 @@ public sealed class SoftwareModuleDefinitionsTests
                 (DefinitionKind.Flow, "build"), (DefinitionKind.Flow, "discovery"), (DefinitionKind.Flow, "merge"), (DefinitionKind.Flow, "rebase"), (DefinitionKind.Flow, "review-on-assignment"),
                 (DefinitionKind.Agent, "build"), (DefinitionKind.Agent, "discovery"), (DefinitionKind.Agent, "fix"),
                 (DefinitionKind.Agent, "reviewer-adversarial"), (DefinitionKind.Agent, "reviewer-conformance"),
+                (DefinitionKind.Trigger, "rebase-on-base-moved"),
             ],
             artifact.Definitions.Select(d => (d.Definition.Kind, d.Definition.Name)));
         Assert.All(artifact.Definitions, d => Assert.Equal($"{d.Definition.Name}.json", Path.GetFileName(d.File)));
@@ -86,5 +89,19 @@ public sealed class SoftwareModuleDefinitionsTests
             Assert.DoesNotContain(everywhere, type => type.Name == name);
         }
 
+    }
+
+    [Fact]
+    public void The_trigger_on_a_moved_base_starts_the_rebase_flow_on_the_events_parcel_with_no_filters_and_no_cap()
+    {
+        TriggerDefinition trigger = SoftwareDefinitions.RebaseOnBaseMoved;
+
+        trigger.Validate();
+        Assert.Equal(("rebase-on-base-moved", BaseMoves.Kind), (trigger.Name, trigger.EventKind));
+        Assert.Empty(trigger.Filters);
+        Assert.Null(trigger.Target.CreateParcel);
+        Assert.Equal(SoftwareFlows.Rebase.Name, trigger.Target.EventParcel?.Flow);
+        Assert.Null(trigger.HourlyCap);
+        Assert.Contains(SoftwareDescribe.Answer.EventKinds, k => k.Kind == trigger.EventKind);
     }
 }

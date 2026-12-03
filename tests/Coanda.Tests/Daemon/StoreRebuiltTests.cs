@@ -86,6 +86,7 @@ public sealed class StoreRebuiltTests
         .. SoftwareTypes.All.OrderBy(t => t.Name, StringComparer.Ordinal).Select(t => (DefinitionKind.ParcelType, t.Name, t.Hash)),
         .. SoftwareFlows.All.Select(f => f.Name == "build" ? build : f).Concat(more).OrderBy(f => f.Name, StringComparer.Ordinal).Select(f => (DefinitionKind.Flow, f.Name, f.Hash)),
         .. SoftwareAgents.All.OrderBy(a => a.Name, StringComparer.Ordinal).Select(a => (DefinitionKind.Agent, a.Name, a.Name == "fix" ? OwnerFixHash : a.Hash)),
+        (DefinitionKind.Trigger, SoftwareDefinitions.RebaseOnBaseMoved.Name, SoftwareDefinitions.RebaseOnBaseMoved.Hash),
     ];
 
     private static async Task<List<(DefinitionKind Kind, string Name, string Hash)>> ResolvedAsync(IDocumentStore store, string project)
@@ -146,9 +147,9 @@ public sealed class StoreRebuiltTests
         // listing the parcels it derives), the build flow it imports as its next version, since it has
         // gained the review diff step, and the idea type and the discovery flow it imports as their next
         // versions, since the idea has come to derive tasks and the discovery flow's derive-parcels step
-        // to name the step it derives from, and the rebase flow, which main never shipped, as its first version.
+        // to name the step it derives from, and the rebase flow and its trigger, which main never shipped, as their first versions.
         List<Definition> held = await HeldAsync(store);
-        Assert.Equal(25, held.Count);
+        Assert.Equal(26, held.Count);
         Definition task = held.Where(d => d.Kind == DefinitionKind.ParcelType && d.Name == "task").MaxBy(d => d.VersionNumber)
             ?? throw new InvalidOperationException("No task type.");
         Assert.Equal((DefinitionScope.Module, SoftwareTypes.Task.Hash, DefinitionStatus.Published), (task.Scope, task.ContentHash, task.Status));
@@ -170,7 +171,9 @@ public sealed class StoreRebuiltTests
         Assert.All([.. ideas, .. discoveries], d => Assert.Equal(DefinitionScope.Module, d.Scope));
         Definition rebase = Assert.Single(held, d => d.Kind == DefinitionKind.Flow && d.Name == "rebase");
         Assert.Equal((1, DefinitionScope.Module, SoftwareFlows.Rebase.Hash, DefinitionStatus.Published), (rebase.VersionNumber, rebase.Scope, rebase.ContentHash, rebase.Status));
-        Definition[] started = [task, build, rebase, ideas[1], discoveries[1], .. agents.Where(d => d.VersionNumber == 2)];
+        Definition trigger = Assert.Single(held, d => d.Kind == DefinitionKind.Trigger && d.Name == SoftwareDefinitions.RebaseOnBaseMoved.Name);
+        Assert.Equal((1, DefinitionScope.Module, SoftwareDefinitions.RebaseOnBaseMoved.Hash), (trigger.VersionNumber, trigger.Scope, trigger.ContentHash));
+        Definition[] started = [task, build, rebase, trigger, ideas[1], discoveries[1], .. agents.Where(d => d.VersionNumber == 2)];
 
         // What main recorded in shipped scope the rebuild wrote as the software module's, at version 0.1.0, with the content and hash it was stored with.
         List<Definition> recorded = [.. held.Where(d => !started.Contains(d) && d.Scope == DefinitionScope.Module)];

@@ -201,6 +201,20 @@ flow run on the parcel has recorded a pushed head at all. It does not start a me
 task open. A merge flow run you start by hand afterwards pauses at its gated merge, because its own
 chain recorded no head for the gated merge to hold the pull request to.
 
+The rebase flow also starts on its own, when the primary branch moves ahead of a task's pull request.
+Every five minutes, on the node that watches the project, the software module checks each open task
+that names a pull request in its `pull-request` field. It reports the task when GitHub shows that pull request open against the
+repo's primary branch, opened from the task's own branch (`coanda/<short id>`, the one the build
+pushes) in the same repository, and behind the primary branch. Only a task's own pull request on the
+task's own branch is reported, so a pull request that no task names, or one a task names only so it
+can be reviewed, is never reported. The report is a `software/base-moved` event, recorded once for
+each commit the primary branch moves to, and the module's shipped trigger starts the rebase flow on
+the task the event names. A task that holds a live flow run, such as a merge flow run still waiting
+on its checks, gets no rebase flow run from that event, and the event is not acted on later: once
+that flow run ends or is stopped, the task gets a rebase flow run from the trigger only when the
+primary branch moves again. You can still start the flow by hand at any time the task has no live
+flow run.
+
 The lifecycle needs no configuring. The software engineering lifecycle is installed by default.
 
 Agent steps run on Claude Code. With no configuration at all, the daemon runs each agent step as a

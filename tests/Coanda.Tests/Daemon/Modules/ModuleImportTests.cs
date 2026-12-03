@@ -43,7 +43,7 @@ public sealed class ModuleImportTests
     /// they had before are pinned in
     /// <see cref="Coanda.Tests.Core.ParcelTypeFieldTests"/>, <see cref="Coanda.Tests.Core.SoftwareFlowsTests"/>,
     /// and <see cref="Coanda.Tests.Core.SoftwareAgentsTests"/>). The rebase flow, which main did not
-    /// have, carries the hash it first shipped with.
+    /// have, carries the hash it first shipped with, and so does the trigger on a moved base that starts it.
     /// </summary>
     public static TheoryData<DefinitionKind, string, string> HashesOnMain() => new()
     {
@@ -59,6 +59,7 @@ public sealed class ModuleImportTests
         { DefinitionKind.Agent, "reviewer-conformance", "8a5e994ba08f9e6f" },
         { DefinitionKind.Agent, "fix", "6052573ca3d9be35" },
         { DefinitionKind.Agent, "discovery", "1a81a8ffac8dc7bc" },
+        { DefinitionKind.Trigger, "rebase-on-base-moved", "a206f63bacc89ce3" },
     };
 
     private static async Task StartAndStopAsync(NodeHome home, DaemonOptions? options = null) =>
@@ -112,7 +113,7 @@ public sealed class ModuleImportTests
     }
 
     [Fact]
-    public async Task The_software_module_brings_exactly_the_twelve_definitions_and_nothing_else_is_imported()
+    public async Task The_software_module_brings_exactly_the_thirteen_definitions_and_nothing_else_is_imported()
     {
         using var temp = new TemporaryHome();
         await StartAndStopAsync(temp.Home);
@@ -162,7 +163,7 @@ public sealed class ModuleImportTests
         await StartAndStopAsync(temp.Home, options);
 
         List<Definition> held = await InNodeAsync(temp.Home);
-        Assert.Equal(13, held.Count);
+        Assert.Equal(HashesOnMain().Count + 1, held.Count);
         Definition next = Assert.Single(held, d => d.Name == "review-on-assignment" && d.VersionNumber == 2);
         Assert.Equal((SoftwareFlows.ReviewOnAssignment with { Budget = 4m }).Hash, next.ContentHash);
         Assert.Equal(("software", SoftwareDefinitions.Manifest.Version), (next.Module, next.ModuleVersion));
@@ -188,7 +189,7 @@ public sealed class ModuleImportTests
         await StartAndStopAsync(temp.Home, options);
 
         List<Definition> held = await InNodeAsync(temp.Home);
-        Assert.Equal(13, held.Count);
+        Assert.Equal(HashesOnMain().Count + 1, held.Count);
         Assert.DoesNotContain(held, d => d.Name == "review-on-assignment" && d.VersionNumber == 3);
         await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
         Definition? governing = await new DefinitionResolver(store).ResolveAsync("alpha", DefinitionKind.Flow, "review-on-assignment", None);
@@ -321,7 +322,7 @@ public sealed class ModuleImportTests
         List<Definition> held = await InNodeAsync(temp.Home);
         Definition article = Assert.Single(held, d => d.Module == "cms");
         Assert.Equal(("article", 1, "1.0.0", DefinitionScope.Module), (article.Name, article.VersionNumber, article.ModuleVersion, article.Scope));
-        Assert.Equal(13, held.Count);
+        Assert.Equal(HashesOnMain().Count + 1, held.Count);
     }
 
     [Fact]

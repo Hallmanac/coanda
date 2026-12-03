@@ -1,6 +1,6 @@
 # The software engineering module's definitions
 
-The module's types, flows, and agents are JSON in `definitions/`, one file per type, flow, and agent,
+The module's types, flows, agents, and trigger are JSON in `definitions/`, one file per definition,
 and JSON carries no comments. This file holds the reasoning behind the values in them that a reader
 cannot recover from the values alone. It sits beside `module.json` rather than inside `definitions/`,
 because the module importer reads every file in a kind folder as a definition and refuses any other
@@ -62,9 +62,8 @@ of waiting plus the rebase cap, and the merged cap is the pending cap plus the r
 `rebased`. It names no `Closes`, so its parcel stays open: a rebased branch is still a pull request
 waiting to merge, and only the merge closes a task as completed, in the same decision that merges
 it. It names no `Follow`, so it never starts because another flow ended: a rebase is wanted when the
-primary branch has moved, which no flow's outcome says, so today a person starts it with
-`coa flow start rebase`. No trigger starts it on that move yet: the producer that would record the move, and a
-trigger on it, are follow-on work. Following the build's `pr-opened` would rebase a branch the build
+primary branch has moved, which no flow's outcome says, so a person starts it with
+`coa flow start rebase`, or the trigger below starts it when the module reports the move. Following the build's `pr-opened` would rebase a branch the build
 had only just pushed, and would queue behind the merge, which follows the same outcome, or ahead of
 it. Nothing follows `rebased` either, so no merge starts when a rebase flow run ends. A flow run
 that followed one would run in the rebase's chain, where the gated merge would find the rebase's
@@ -72,6 +71,33 @@ head and merge on it, so a person who asked only for a rebase would get a merge,
 starts rebases on every move of the primary branch, every move would merge every rebased task with
 nobody having asked. The visit caps of 3 on both transitions match the merge flow's rebase lap, and
 leave room to resume either step after a pause that performing it again fixes.
+
+The module reports the move itself. While a project's watches hold one for `software/base-moved`, the
+module checks that project every five minutes (`SoftwareModuleOptions.BaseMoveInterval`, which the
+executable's `SoftwareHosting` passes on). It records one `software/base-moved` event for each open
+parcel whose `pull-request` field names a pull request that GitHub shows open against the repo's
+primary branch, from the parcel's own branch in the same repository, and behind that branch. The
+event names the parcel and carries exactly three fields: `repo`, the repo's name; `pull-request`, the
+number; and `base`, the primary branch's head commit as GitHub's comparison reported it. Its external
+id is built from the same three, so the core records one event per commit the base moves to, however
+many checks see it. A check writes no field and changes no clone; what follows the event is the
+trigger's.
+
+`definitions/triggers/rebase-on-base-moved.json` starts the rebase flow on that event:
+
+- **It acts on the event's parcel.** The event is about a parcel that already exists and already has
+  a branch to rebase, so the trigger starts the flow there rather than creating a parcel. That is
+  also why it carries no hourly cap: a cap counts the parcels a trigger creates, and this one creates
+  none. What bounds it is the external id, which allows one event per parcel per base commit, and the
+  rule that a parcel holds one live flow run at a time.
+- **It has no filters.** The module reports only a parcel's own pull request on the parcel's own
+  branch, so every event of the kind is one the rebase flow should act on, and the kind declares no
+  watchable field to filter on. A pull request a task names only for the review-on-assignment flow is
+  never on the task's own branch, so it is never reported.
+- **A parcel with a live flow run is left alone.** The trigger loop starts nothing on such a parcel and
+  keeps nothing for later, and the module does not skip it either, because whether to act is the
+  trigger's to decide. A merge flow run waiting on its checks already rebases on its own lap, so
+  nothing is lost; the next move of the base records a new event once the parcel is free.
 
 ## The project guidance sentence
 

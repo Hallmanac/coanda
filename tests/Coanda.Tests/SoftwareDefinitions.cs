@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Coanda.Core.Definitions;
+using Coanda.Core.Triggers;
 using Coanda.Daemon.Modules;
 using Coanda.Sdk.Contract;
 using Coanda.Tests.Sdk;
@@ -9,7 +10,7 @@ namespace Coanda.Tests;
 /// <summary>
 /// The software module's manifest and definitions, read from the JSON files in its project, the
 /// files the daemon imports at start: <see cref="SoftwareTypes"/>, <see cref="SoftwareFlows"/>, and
-/// <see cref="SoftwareAgents"/> hold the definitions those files describe.
+/// <see cref="SoftwareAgents"/> hold the definitions those files describe, and <see cref="Triggers"/> its trigger.
 /// The lists are read each time, since those types read their files through this one.
 /// </summary>
 public static class SoftwareDefinitions
@@ -30,8 +31,14 @@ public static class SoftwareDefinitions
     /// <summary>The module's agents, as module definitions.</summary>
     public static IReadOnlyList<ModuleDefinition> Agents => [.. SoftwareAgents.All.Select(ModuleDefinition.FromAgent)];
 
+    /// <summary>The module's one trigger, which starts the rebase flow on the parcel a moved base names, as a module definition.</summary>
+    public static IReadOnlyList<ModuleDefinition> Triggers => [ModuleDefinition.FromTrigger(RebaseOnBaseMoved)];
+
+    /// <summary>The module's trigger on <c>software/base-moved</c>, read from its triggers folder.</summary>
+    public static TriggerDefinition RebaseOnBaseMoved => TriggerDefinition.FromJson(Read("triggers", "rebase-on-base-moved"));
+
     /// <summary>Every definition the module brings, in the order the daemon imports them.</summary>
-    public static IReadOnlyList<ModuleDefinition> All => [.. ParcelTypes, .. Flows, .. Agents];
+    public static IReadOnlyList<ModuleDefinition> All => [.. ParcelTypes, .. Flows, .. Agents, .. Triggers];
 
     /// <summary><paramref name="definitions"/> as the software module brings them, at the version its manifest names.</summary>
     public static ModuleArtifact Artifact(IEnumerable<ModuleDefinition> definitions) =>
