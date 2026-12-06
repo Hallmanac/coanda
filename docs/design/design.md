@@ -267,7 +267,11 @@ unprefixed is current, since content and its hash are never changed, and so is a
 with a null agent hash, model, or launch id, since those members are nullable for records written before
 they existed. A line whose data this build's type of it would not write back
 member for member, such as one holding a member a later build added, is refused too, since storing it
-would drop what this build does not know and leave the stored event different from its signed line. The
+would drop what this build does not know and leave the stored event different from its signed line. A
+line that drafts a definition in module or owner scope is refused as well, though its shape is current:
+only a node's own module and owner definitions hold those scopes, in its node tenant, which no export
+writes, so no sound peer sends one, and resolution reads only project-scope definitions from a project's
+tenant, so one stored before this refusal governs nothing. The
 first line that fails a check, or that the store refuses,
 stops its own origin at the line before it for that round, with the fault and the line's sequence
 reported; the project's other origins and the other projects go on, and the next round tries that origin

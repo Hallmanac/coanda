@@ -14,6 +14,7 @@ using Coanda.Core.Registry;
 using Coanda.Core.Triggers;
 using Coanda.Core.Triggers.Events;
 using Coanda.Daemon.Api;
+using Coanda.Daemon.Definitions;
 using Coanda.Daemon.FlowRuns;
 using Coanda.Daemon.Parcels;
 using Coanda.Daemon.Projects;
@@ -471,6 +472,68 @@ public sealed class LedgerImportTests
         LedgerImportReport report = await peers.Node.Import.ImportAsync(Alpha, None);
 
         AssertStopped(report, peer, ImportFaultKind.EarlierShape, at: 2, stored: 1);
+    }
+
+    [Theory]
+    [InlineData(DefinitionScope.Module, "module")]
+    [InlineData(DefinitionScope.Owner, "owner")]
+    public async Task A_definition_drafted_in_module_or_owner_scope_stops_its_origin_every_round(DefinitionScope scope, string word)
+    {
+        await using Peers peers = await Peers.StartAsync();
+        PeerChain peer = peers.Vouched();
+        Fill(peer, 1);
+        Guid definition = Ids.New();
+        DefinitionDrafted drafted = scope == DefinitionScope.Module
+            ? Drafted(definition, null) with { Scope = scope, Project = null, Module = "software", ModuleVersion = "1.0.0" }
+            : Drafted(definition, null) with { Scope = scope, Project = null };
+        peer.Add(drafted, definition);
+        Fill(peer, 1);
+        await peers.PushAsync(peers.Root, peer);
+
+        LedgerImportReport report = await peers.Node.Import.ImportAsync(Alpha, None);
+
+        AssertStopped(report, peer, ImportFaultKind.NodeScope, at: 2, stored: 1);
+        Assert.Contains($"in {word} scope", Of(report, peer).Fault?.Reason, StringComparison.Ordinal);
+        Assert.DoesNotContain(await peers.Node.EventsAsync(Alpha), e => e.StreamId == definition);
+
+        LedgerImportReport again = await peers.Node.Import.ImportAsync(Alpha, None);
+
+        AssertStopped(again, peer, ImportFaultKind.NodeScope, at: 2, stored: 0, held: 1);
+        Assert.DoesNotContain(await peers.Node.EventsAsync(Alpha), e => e.StreamId == definition);
+    }
+
+    [Fact]
+    public async Task An_owner_scope_draft_of_a_kind_no_kind_names_stops_only_its_origin()
+    {
+        await using Peers peers = await Peers.StartAsync();
+        PeerChain peer = peers.Vouched();
+        Guid definition = Ids.New();
+        string drafted = peer.Stored(Drafted(definition, null) with { Scope = DefinitionScope.Owner, Project = null }).Data;
+        string unnamed = With(drafted, "kind", 99);
+        Assert.NotEqual(drafted, unnamed);
+        peer.Add(new StoredEvent("definition_drafted", unnamed), definition);
+        await peers.PushAsync(peers.Root, peer);
+
+        LedgerImportReport report = await peers.Node.Import.ImportAsync(Alpha, None);
+
+        AssertStopped(report, peer, ImportFaultKind.NodeScope, at: 1, stored: 0);
+    }
+
+    [Fact]
+    public async Task A_project_scope_definition_a_vouched_peer_drafted_and_published_is_stored_and_resolves_in_the_project()
+    {
+        await using Peers peers = await Peers.StartAsync();
+        PeerChain peer = peers.Vouched();
+        Guid definition = Ids.New();
+        peer.Add(Drafted(definition, null), definition);
+        peer.Add(new DefinitionPublished(definition, "peer", At), definition);
+        await peers.PushAsync(peers.Root, peer);
+
+        LedgerImportReport report = await peers.Node.Import.ImportAsync(Alpha, None);
+
+        Assert.Equal(new OriginImport(peer.Origin, 2, 2, null), Of(report, peer));
+        Definition? resolved = await new DefinitionResolver(peers.Node.Store).ResolveAsync(Alpha, DefinitionKind.Flow, "build", None);
+        Assert.Equal((definition, DefinitionScope.Project, DefinitionStatus.Published), (resolved?.Id, resolved?.Scope, resolved?.Status));
     }
 
     [Theory]

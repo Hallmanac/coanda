@@ -5,9 +5,12 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Coanda.Core;
+using Coanda.Core.Definitions;
+using Coanda.Core.Definitions.Events;
 using Coanda.Core.Identity;
 using Coanda.Core.Identity.Events;
 using Coanda.Core.Projects;
+using Coanda.Daemon.Definitions;
 using Coanda.Daemon.FlowRuns;
 using Coanda.Daemon.Projects;
 using Coanda.Daemon.Store;
@@ -27,7 +30,8 @@ namespace Coanda.Daemon.Transport;
 /// node is read as that node's chain in the project, from the line at the sequence this node holds for it, or
 /// from its first line when it holds none. A line is stored only when the chain verifies up to it from the
 /// held position, its signer key may sign for its origin by <see cref="IdentityTrust"/>, and its event is in
-/// this build's current shape. Each stored event is appended to the stream the line names in the project's
+/// this build's current shape and drafts no definition in module or owner scope, which only this node's own
+/// definitions hold. Each stored event is appended to the stream the line names in the project's
 /// tenant, under an event id this node's store gives it, and in the same save the node keeps the line as a
 /// <see cref="LedgerLine"/> keyed by that id, so no event is stored without its record or a record without its
 /// event, and a reader finds a stored event's origin through its record.
@@ -462,7 +466,7 @@ public sealed class LedgerImport(
         string[] signers = [.. run.Select(l => l.Parsed?.Signer).OfType<string>().Distinct(StringComparer.Ordinal)];
         ChainVerification verification = ChainVerifier.Verify([.. run.Select(l => l.Line.Bytes)], project.Id, origin, signers, position);
 
-        // The verified lines after the one held, in order, up to the first whose event is not in this build's current shape.
+        // The verified lines after the one held, in order, up to the first whose event is not in this build's current shape or is refused.
         List<Pending> candidates = [];
         ImportFault? fault = null;
         for (int index = 0; index < verification.VerifiedLines; index++)
@@ -729,8 +733,9 @@ public sealed class LedgerImport(
 
     /// <summary>
     /// The line's event as this build's type of it, or the fault that refuses it: a type this build has no event
-    /// type for, an earlier shape, data that does not read as the type, or data that holds what this build's
-    /// type of it does not, as a later version's shape would. The event is stored as this build writes it, so a
+    /// type for, an earlier shape, data that does not read as the type, data that holds what this build's
+    /// type of it does not, as a later version's shape would, or a definition drafted in module or owner scope,
+    /// which a project's record never holds. The event is stored as this build writes it, so a
     /// line is stored only when that is the line's data exactly, member for member, and the stored event and
     /// the signed line kept beside it never differ.
     /// </summary>
@@ -775,9 +780,15 @@ public sealed class LedgerImport(
             return (null, new ImportFault(sequence, ImportFaultKind.EarlierShape, $"Line {sequence}'s data does not read as this version's '{stored.Type}'."));
         }
 
-        return JsonNode.DeepEquals(JsonNode.Parse(stored.Data), JsonNode.Parse(store.Options.Serializer.ToJson(data)))
-            ? (data, null)
-            : (null, new ImportFault(sequence, ImportFaultKind.LaterShape, $"Line {sequence}'s data is not this version's '{stored.Type}' as it writes one: it holds a member this version does not know or a value it writes otherwise, as a later version's shape would, and storing it would drop that from the stored event."));
+        if (!JsonNode.DeepEquals(JsonNode.Parse(stored.Data), JsonNode.Parse(store.Options.Serializer.ToJson(data))))
+        {
+            return (null, new ImportFault(sequence, ImportFaultKind.LaterShape, $"Line {sequence}'s data is not this version's '{stored.Type}' as it writes one: it holds a member this version does not know or a value it writes otherwise, as a later version's shape would, and storing it would drop that from the stored event."));
+        }
+
+        // Only the scope is named: its converter reads nothing but a scope's name, while a kind may read as any number.
+        return data is DefinitionDrafted { Scope: not DefinitionScope.Project } drafted
+            ? (null, new ImportFault(sequence, ImportFaultKind.NodeScope, $"Line {sequence} drafts definition '{drafted.Name}' in {DefinitionWords.Of(drafted.Scope)} scope, which only this node's own module and owner definitions hold: a project's record never carries one, and import refuses it."))
+            : (data, null);
     }
 
     /// <summary>The identity events in every line this node holds a record of, each with its signer key, origin, and sequence.</summary>
