@@ -42,6 +42,12 @@ public enum ImportFaultKind
     /// </summary>
     LaterShape,
 
+    /// <summary>
+    /// The line's event is in this build's current shape and drafts a definition in a scope a project's record
+    /// never holds: module or owner, which only this node's own module and owner definitions hold.
+    /// </summary>
+    NodeScope,
+
     /// <summary>The line passed every check and the store refused to append it.</summary>
     StoreRefused,
 
