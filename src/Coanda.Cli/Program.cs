@@ -68,15 +68,15 @@ app.Configure(config =>
         {
             module.SetDescription("A module in a project: whether it is switched on, the replicated settings the project agrees on, and the credential profile this node selects.");
             module.AddCommand<ProjectModuleOnCommand>("on").WithDescription("Switch one module this node hosts on for a project, leaving its other modules as they were.")
-                .WithExample("project", "module", "on", "coanda", "software");
+                .WithExample("project", "module", "on", "coanda", "<module>");
             module.AddCommand<ProjectModuleOffCommand>("off").WithDescription("Switch one module off for a project, leaving its other modules as they were.")
-                .WithExample("project", "module", "off", "coanda", "software");
+                .WithExample("project", "module", "off", "coanda", "<module>");
             module.AddCommand<ProjectModuleSetCommand>("set").WithDescription("Give one of a module's replicated settings in a project a value.")
-                .WithExample("project", "module", "set", "coanda", "software", "required-checks", "'[\"ci (ubuntu-latest)\"]'");
+                .WithExample("project", "module", "set", "coanda", "<module>", "<setting>", "<value>");
             module.AddCommand<ProjectModuleSelectProfileCommand>("select-profile").WithDescription("Select one of this node's credential profiles for a module in a project.")
-                .WithExample("project", "module", "select-profile", "coanda", "software", "work");
+                .WithExample("project", "module", "select-profile", "coanda", "<module>", "<profile>");
             module.AddCommand<ProjectModuleShowCommand>("show").WithDescription("Show a module's settings in a project and whether it is configured on this node.")
-                .WithExample("project", "module", "show", "coanda", "software");
+                .WithExample("project", "module", "show", "coanda", "<module>");
         });
     });
 
