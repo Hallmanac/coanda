@@ -1,4 +1,5 @@
 using Coanda.Core.Definitions;
+using Coanda.Core.Registry;
 using Coanda.Daemon.Definitions;
 
 namespace Coanda.Daemon.Api.Endpoints;
@@ -47,8 +48,17 @@ public sealed record DefinitionView(
         definition.ForkBase);
 }
 
-/// <summary>One definition's row and its content, the canonical JSON its hash is the hash of.</summary>
-public sealed record DefinitionDetailView(DefinitionView Definition, string Content)
+/// <summary>
+/// One definition's row and its content, the canonical JSON its hash is the hash of; the content is null
+/// when a module reads a flow, since a module's read of a flow gives its name, version, and content hash but
+/// never its steps (design section 14.3).
+/// </summary>
+public sealed record DefinitionDetailView(DefinitionView Definition, string? Content)
 {
-    public static DefinitionDetailView From(Definition definition) => new(DefinitionView.From(definition), definition.Content);
+    /// <summary>The view of <paramref name="definition"/> that <paramref name="reader"/> is given.</summary>
+    public static DefinitionDetailView From(Definition definition, Principal reader) => new(
+        DefinitionView.From(definition),
+        reader.Role == Role.Module && definition.Kind == DefinitionKind.Flow
+            ? null
+            : definition.Content);
 }

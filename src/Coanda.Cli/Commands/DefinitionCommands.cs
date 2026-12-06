@@ -41,8 +41,12 @@ public sealed class DefinitionShowCommand : AsyncCommand<DefinitionIdSettings>
         DefinitionDetailView shown = await client.GetAsync<DefinitionDetailView>(
             $"/definitions/{id}?project={Uri.EscapeDataString(project)}", cancellationToken);
         DefinitionOutput.Write(shown.Definition);
-        AnsiConsole.WriteLine();
-        AnsiConsole.WriteLine(shown.Content);
+        if (shown.Content is { } content)
+        {
+            AnsiConsole.WriteLine();
+            AnsiConsole.WriteLine(content);
+        }
+
         return 0;
     }
 }

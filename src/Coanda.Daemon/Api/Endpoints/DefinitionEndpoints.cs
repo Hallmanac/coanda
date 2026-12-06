@@ -1,5 +1,6 @@
 using Coanda.Core;
 using Coanda.Core.Definitions;
+using Coanda.Core.Registry;
 using Coanda.Daemon.Definitions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -27,10 +28,11 @@ public static class DefinitionEndpoints
 
         group.MapGet("/{id:guid}", async (HttpContext context, DefinitionService definitions, Guid id, string project, CancellationToken cancellationToken) =>
             {
-                Definition? definition = await definitions.ShowAsync(RequestPrincipal.PrincipalOf(context), project, id, cancellationToken);
+                Principal principal = RequestPrincipal.PrincipalOf(context);
+                Definition? definition = await definitions.ShowAsync(principal, project, id, cancellationToken);
                 return definition is null
                     ? Results.NotFound(new ErrorView($"No definition {Ids.Short(id)} can govern project '{project}'."))
-                    : Results.Ok(DefinitionDetailView.From(definition));
+                    : Results.Ok(DefinitionDetailView.From(definition, principal));
             })
             .Produces<DefinitionDetailView>()
             .Produces<ErrorView>(StatusCodes.Status404NotFound);
