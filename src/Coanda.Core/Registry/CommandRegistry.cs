@@ -19,6 +19,8 @@ public static class CommandRegistry
         new("project.add", EntryKind.Command, "Register a project with its first repo's remote, and with module settings its modules' settings schemas accept.", OwnerOnly),
         new("project.set-profile", EntryKind.Command, "Name the credential profile of this node that a project's agent steps spawn with.", OwnerOnly),
         new("project.set-modules", EntryKind.Command, "Replace the set of modules switched on for a project.", OwnerOnly),
+        new("project-module.on", EntryKind.Command, "Switch one module this node hosts on for a project, leaving the project's other modules as they were.", OwnerOnly),
+        new("project-module.off", EntryKind.Command, "Switch one module off for a project, leaving the project's other modules as they were.", OwnerOnly),
         new("project-module.set", EntryKind.Command, "Give one of a module's replicated settings in a project a value its settings schema accepts, replacing the value it held.", OwnerAndModules),
         new("project-module.select-profile", EntryKind.Command, "Select, for a module in a project, one of the credential profiles this node holds for the module.", OwnerOnly),
         new("project-module.show", EntryKind.Query, "Show a module's settings in a project and whether it is configured on this node.", EveryoneAndModules),

@@ -3,6 +3,7 @@ using System.Text.Json;
 using Coanda.Daemon;
 using Coanda.Daemon.Api.Endpoints;
 using Coanda.Daemon.Modules;
+using Coanda.Daemon.Projects;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
@@ -65,6 +66,65 @@ public sealed class ProjectModuleSelectProfileCommand : AsyncCommand<ProjectModu
             cancellationToken);
         ProjectModuleShowCommand.Write(shown);
         return 0;
+    }
+}
+
+public sealed class ProjectModuleSwitchSettings : CommandSettings
+{
+    [CommandArgument(0, "<PROJECT>")]
+    [Description("The project's name.")]
+    public required string Project { get; init; }
+
+    [CommandArgument(1, "<MODULE>")]
+    [Description("The module's name.")]
+    public required string Module { get; init; }
+}
+
+/// <summary>Switches one module this node hosts on for a project and prints the project's modules after it.</summary>
+public sealed class ProjectModuleOnCommand : AsyncCommand<ProjectModuleSwitchSettings>
+{
+    protected override Task<int> ExecuteAsync(CommandContext context, ProjectModuleSwitchSettings settings, CancellationToken cancellationToken) =>
+        ProjectModuleSwitch.RunAsync("on", settings, cancellationToken);
+}
+
+/// <summary>Switches one module off for a project and prints the project's modules after it.</summary>
+public sealed class ProjectModuleOffCommand : AsyncCommand<ProjectModuleSwitchSettings>
+{
+    protected override Task<int> ExecuteAsync(CommandContext context, ProjectModuleSwitchSettings settings, CancellationToken cancellationToken) =>
+        ProjectModuleSwitch.RunAsync("off", settings, cancellationToken);
+}
+
+public static class ProjectModuleSwitch
+{
+    public static async Task<int> RunAsync(string verb, ProjectModuleSwitchSettings settings, CancellationToken cancellationToken)
+    {
+        using var client = new DaemonClient(NodeHome.Resolve());
+        ProjectModuleSwitched switched = await client.PostAsync<ProjectModuleSwitched>(
+            $"{ProjectModuleEndpoints.Path}/{verb}", new ProjectModuleSwitchRequest(settings.Project, settings.Module), cancellationToken);
+        foreach (string line in Describe(switched))
+        {
+            Console.Out.WriteLine(line);
+        }
+
+        return 0;
+    }
+
+    /// <summary>
+    /// The lines <c>coa project module on</c> and <c>off</c> print: what the switch did, or that nothing changed,
+    /// and the project's modules as they stand after it.
+    /// </summary>
+    public static IReadOnlyList<string> Describe(ProjectModuleSwitched switched)
+    {
+        string state = switched.On ? "on" : "off";
+        return
+        [
+            switched.Changed
+                ? $"Switched module {switched.Module} {state} for project {switched.Project}."
+                : $"Module {switched.Module} was already {state} for project {switched.Project}; nothing changed.",
+            switched.Modules.Count == 0
+                ? $"Project {switched.Project} has no modules on."
+                : $"Modules on for project {switched.Project}: {string.Join(", ", switched.Modules)}.",
+        ];
     }
 }
 

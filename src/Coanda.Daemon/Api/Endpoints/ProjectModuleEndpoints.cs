@@ -1,4 +1,5 @@
 using Coanda.Daemon.Modules;
+using Coanda.Daemon.Projects;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -6,9 +7,10 @@ using Microsoft.AspNetCore.Routing;
 namespace Coanda.Daemon.Api.Endpoints;
 
 /// <summary>
-/// A module's settings in a project. The project and the module are named in the query or the body, never
-/// in a path segment of the module's own, so no route names a module. Every call answers with the module's
-/// settings as they stand after it.
+/// A module in a project: whether it is switched on, and its settings. The project and the module are named in
+/// the query or the body, never in a path segment of the module's own, so no route names a module. A switch
+/// answers with the project's modules as they stand after it, and every other call with the module's settings
+/// as they stand after it.
 /// </summary>
 public static class ProjectModuleEndpoints
 {
@@ -35,6 +37,15 @@ public static class ProjectModuleEndpoints
                 Results.Ok(await modules.SelectProfileAsync(
                     RequestPrincipal.PrincipalOf(context), request.Project, request.Module, request.Profile, cancellationToken)))
             .Produces<ModuleSettingsShown>();
+
+        group.MapPost("/on", async (HttpContext context, ProjectService projects, HostedModules hosted, ProjectModuleSwitchRequest request, CancellationToken cancellationToken) =>
+                Results.Ok(await projects.SwitchOnAsync(
+                    RequestPrincipal.PrincipalOf(context), request.Project, request.Module, hosted.Names, cancellationToken)))
+            .Produces<ProjectModuleSwitched>();
+
+        group.MapPost("/off", async (HttpContext context, ProjectService projects, ProjectModuleSwitchRequest request, CancellationToken cancellationToken) =>
+                Results.Ok(await projects.SwitchOffAsync(RequestPrincipal.PrincipalOf(context), request.Project, request.Module, cancellationToken)))
+            .Produces<ProjectModuleSwitched>();
 
         return routes;
     }
