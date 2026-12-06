@@ -39,7 +39,7 @@ public sealed class ModuleImportTests
     /// since come to derive tasks: the idea type declares the task type in its derive list, the discovery
     /// flow's derive-parcels step names the step it derives from and waits behind a gate where a person
     /// answers pursue or stop, and whose carry-forward and stop transitions name the outcomes
-    /// carried-forward and stopped, so its three endings record three outcomes, and which now checks the primary branch out read-only before its agent step, and the discovery agent, which is now confined and holds only the read and search tools, and whose answer lists the parcels it derives (the hashes
+    /// carried-forward and stopped, so its three endings record three outcomes, and which now checks the primary branch out read-only before its agent step, and the discovery agent, which is now confined, holds only the read and search tools, and is told of the checkout it reads, and whose answer lists the parcels it derives (the hashes
     /// they had before are pinned in
     /// <see cref="Coanda.Tests.Core.ParcelTypeFieldTests"/>, <see cref="Coanda.Tests.Core.SoftwareFlowsTests"/>,
     /// and <see cref="Coanda.Tests.Core.SoftwareAgentsTests"/>). The rebase flow, which main did not
@@ -58,7 +58,7 @@ public sealed class ModuleImportTests
         { DefinitionKind.Agent, "reviewer-adversarial", "282d8d44b1c51255" },
         { DefinitionKind.Agent, "reviewer-conformance", "8a5e994ba08f9e6f" },
         { DefinitionKind.Agent, "fix", "6052573ca3d9be35" },
-        { DefinitionKind.Agent, "discovery", "a56fe2bf0f1df54c" },
+        { DefinitionKind.Agent, "discovery", "e0c61ce2774cf5ef" },
         { DefinitionKind.Trigger, "rebase-on-base-moved", "a206f63bacc89ce3" },
     };
 
