@@ -143,7 +143,7 @@ public sealed class AttentionService(IDocumentStore store)
                 hold.Flow,
                 string.Empty,
                 hold.Reason,
-                hold.Lever(),
+                hold.Lever(tenant),
                 hold.HeldAt));
         }
 
