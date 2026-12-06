@@ -486,7 +486,7 @@ public sealed class BlockedEntryTests
         Assert.Equal("build", listed.FlowName);
         Assert.Equal("Held by an abandoned blocker", listed.ParcelTitle);
         Assert.Contains(why, listed.Reason, StringComparison.Ordinal);
-        Assert.Equal($"Start flow 'build' on the parcel by hand (coa flow start build --parcel {Ids.Short(held)}), or close the parcel.", listed.Lever);
+        Assert.Equal($"Start flow 'build' on the parcel by hand (coa flow start build --parcel {Ids.Short(held)} --project {Project}), or close the parcel.", listed.Lever);
         await daemon.StopAsync(None);
     }
 

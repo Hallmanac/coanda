@@ -34,7 +34,10 @@ public sealed class HeldParcel
     /// <summary>When this node recorded the hold.</summary>
     public DateTimeOffset HeldAt { get; set; }
 
-    /// <summary>What a person acts on to release the parcel, as the attention query gives it.</summary>
-    public string Lever() =>
-        $"Start flow '{Flow}' on the parcel by hand (coa flow start {Flow} --parcel {Ids.Short(Id)}), or close the parcel.";
+    /// <summary>
+    /// What a person acts on to release the parcel, as the attention query gives it. The command names
+    /// <paramref name="project"/>, the parcel's project, since the attention list spans every project.
+    /// </summary>
+    public string Lever(string project) =>
+        $"Start flow '{Flow}' on the parcel by hand (coa flow start {Flow} --parcel {Ids.Short(Id)} --project {project}), or close the parcel.";
 }
