@@ -99,12 +99,12 @@ public sealed class SourceContextFlowRunTests
         string[] context = executor.Spawns[2].Context.Split('\n');
         Assert.Equal(
             [
-                $"Source flow ASK step ask: flow run {asked.Id}, visit 1, {Recorded(asked.Steps[0])}",
-                $"Source origin parcel: parcel {source.Id}, type source, stage {source.Stage}, title `Split me`",
-                $"Source origin flow run: flow run {split.Id} of flow split",
-                $"- step plan: visit 1, {Recorded(split.Steps[0])}",
-                $"- step derive: visit 1, {Recorded(split.Steps[1])}",
-                "Source open parcels of type absent: type absent is not present in this project",
+                $"Source flow `ASK` step `ask`: flow run {asked.Id}, visit 1, {Recorded(asked.Steps[0])}",
+                $"Source origin parcel: parcel {source.Id}, type `source`, stage {Fences.Inline(source.Stage)}, title `Split me`",
+                $"Source origin flow run: flow run {split.Id} of flow `split`",
+                $"- step `plan`: visit 1, {Recorded(split.Steps[0])}",
+                $"- step `derive`: visit 1, {Recorded(split.Steps[1])}",
+                "Source open parcels of type `absent`: type `absent` is not present in this project",
             ],
             context[^6..]);
         Assert.Contains("asked and answered", context[^6], StringComparison.Ordinal);

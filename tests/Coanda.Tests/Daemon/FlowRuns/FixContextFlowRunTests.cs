@@ -29,7 +29,7 @@ public sealed class FixContextFlowRunTests
         FlowRunStepView recorded = flowRun.Steps.Where(s => s.Step == step).ElementAt(visit - 1);
         string document = recorded.Answer?.GetRawText() ?? recorded.Result?.GetRawText() ?? "missing";
         string at = recorded.RecordedAt?.ToString("O", CultureInfo.InvariantCulture) ?? "missing";
-        return $"Source {step}: visit {visit}, recorded {at}: {Fences.Inline(document)}";
+        return $"Source {Fences.Inline(step)}: visit {visit}, recorded {at}: {Fences.Inline(document)}";
     }
 
     [Fact]
@@ -59,11 +59,11 @@ public sealed class FixContextFlowRunTests
         string[][] fixes = [.. executor.Spawns.Where(s => s.Agent == "fix").Select(s => s.Context.Split('\n'))];
         Assert.Equal(2, fixes.Length);
 
-        Assert.Equal([SourceLine(flowRun, "gates", 1), SourceLine(flowRun, "adversarial-review", 1), "Source conformance-review: has not run on this flow run yet"], fixes[0][^3..]);
+        Assert.Equal([SourceLine(flowRun, "gates", 1), SourceLine(flowRun, "adversarial-review", 1), "Source `conformance-review`: has not run on this flow run yet"], fixes[0][^3..]);
         Assert.Contains("""{"verdict":"done",""", fixes[0][^3], StringComparison.Ordinal);
         Assert.EndsWith("""`{"verdict":"not-clean","findings":[{"title":"The first finding."}]}`""", fixes[0][^2], StringComparison.Ordinal);
 
-        Assert.Equal([SourceLine(flowRun, "gates", 2), SourceLine(flowRun, "adversarial-review", 2), "Source conformance-review: has not run on this flow run yet"], fixes[1][^3..]);
+        Assert.Equal([SourceLine(flowRun, "gates", 2), SourceLine(flowRun, "adversarial-review", 2), "Source `conformance-review`: has not run on this flow run yet"], fixes[1][^3..]);
         Assert.EndsWith("""`{"verdict":"not-clean","findings":[{"title":"The second finding."}]}`""", fixes[1][^2], StringComparison.Ordinal);
         string second = string.Join('\n', fixes[1]);
         Assert.DoesNotContain("visit 1,", second, StringComparison.Ordinal);
@@ -96,7 +96,7 @@ public sealed class FixContextFlowRunTests
 
         Assert.Equal(["worktree", "build", "gates", "fix", "gates"], flowRun.Steps.Select(s => s.Step).Take(5));
         string[] fix = executor.Spawns.Single(s => s.Agent == "fix").Context.Split('\n');
-        Assert.Equal([SourceLine(flowRun, "gates", 1), "Source adversarial-review: has not run on this flow run yet", "Source conformance-review: has not run on this flow run yet"], fix[^3..]);
+        Assert.Equal([SourceLine(flowRun, "gates", 1), "Source `adversarial-review`: has not run on this flow run yet", "Source `conformance-review`: has not run on this flow run yet"], fix[^3..]);
         Assert.Contains("\"verdict\":\"failed\"", fix[^3], StringComparison.Ordinal);
         Assert.Contains("\"reason\":\"The test command 'dotnet test' exited with code 1. The last 1 lines of its output:\\nFailed ParserTests.ReadsEmpty\"", fix[^3], StringComparison.Ordinal);
 

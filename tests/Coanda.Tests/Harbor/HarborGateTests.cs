@@ -123,8 +123,8 @@ public sealed class HarborGateTests
         ScriptedSpawn recountSpawn = executor.Spawns[1];
         Assert.Equal("clerk", recountSpawn.Agent);
         string[] originLines = recountSpawn.Context.Split('\n');
-        Assert.Contains($"Source origin flow run: flow run {dock.Id} of flow dock", originLines);
-        Assert.Contains($"- step survey: visit 1, {Recorded(dock.Steps[3])}", originLines);
+        Assert.Contains($"Source origin flow run: flow run {dock.Id} of flow `dock`", originLines);
+        Assert.Contains($"- step `survey`: visit 1, {Recorded(dock.Steps[3])}", originLines);
         Assert.Contains("Two crates on deck", dock.Steps[3].Answer?.GetRawText() ?? string.Empty, StringComparison.Ordinal);
 
         // A later flow run of another flow on the vessel reads the dock flow run's survey through a named-flow source.
@@ -132,7 +132,7 @@ public sealed class HarborGateTests
         tally = await FlowRunDriver.UntilAsync(client, Project, tally.Id, "ended");
         ScriptedSpawn tallySpawn = executor.Spawns[2];
         Assert.Equal("clerk", tallySpawn.Agent);
-        Assert.Contains($"Source flow dock step survey: flow run {dock.Id}, visit 1, {Recorded(dock.Steps[3])}", tallySpawn.Context.Split('\n'));
+        Assert.Contains($"Source flow `dock` step `survey`: flow run {dock.Id}, visit 1, {Recorded(dock.Steps[3])}", tallySpawn.Context.Split('\n'));
 
         // The second crate waits on the first: its move into unloading starts nothing while the first is open, and the unload flow once it closes.
         (Guid first, Guid second) = (crates[0], crates[1]);

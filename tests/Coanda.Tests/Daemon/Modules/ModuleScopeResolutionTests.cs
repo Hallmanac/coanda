@@ -138,7 +138,7 @@ public sealed class ModuleScopeResolutionTests
         await FlowRunDriver.UntilAsync(client, Project, (await FlowRunDriver.StartAsync(client, Project, note.Id, read.Name)).Id, "ended");
 
         ScriptedSpawn spawn = Assert.Single(executor.Spawns);
-        Assert.Equal("Source open parcels of type task: type task is not present in this project", spawn.Context.Split('\n')[^1]);
+        Assert.Equal("Source open parcels of type `task`: type `task` is not present in this project", spawn.Context.Split('\n')[^1]);
 
         await daemon.StopAsync(None);
     }
