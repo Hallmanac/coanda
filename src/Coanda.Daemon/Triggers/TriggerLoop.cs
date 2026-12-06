@@ -5,7 +5,6 @@ using Coanda.Core.FlowRuns.Events;
 using Coanda.Core.Flows;
 using Coanda.Core.Parcels;
 using Coanda.Core.Parcels.Events;
-using Coanda.Core.Projects;
 using Coanda.Core.Registry;
 using Coanda.Core.Triggers;
 using Coanda.Core.Triggers.Events;
@@ -14,7 +13,6 @@ using Coanda.Daemon.Definitions;
 using Coanda.Daemon.FlowRuns;
 using Coanda.Daemon.Flows;
 using Coanda.Daemon.Parcels;
-using Coanda.Daemon.Projects;
 using Coanda.Daemon.Store;
 using Coanda.Daemon.Transport;
 using Fisher;
@@ -1597,15 +1595,9 @@ public sealed class TriggerLoop(
             return [];
         }
 
-        Project? registered = await ProjectService.FindAsync(store, project, cancellationToken);
         List<ResolvedTrigger> firing = [];
         foreach (Definition definition in resolved)
         {
-            if (definition.Scope == DefinitionScope.Module && !(definition.Module is { } module && registered?.IsSwitchedOn(module) == true))
-            {
-                continue;
-            }
-
             TriggerDefinition content;
             try
             {
