@@ -525,7 +525,8 @@ timer,
 emit outcome,
 move a parcel,
 derive parcels,
-deliver to a window. The software engineering module brings
+deliver to a window,
+wait for derived parcels. The software engineering module brings
 worktree,
 gates,
 review diff,
@@ -536,7 +537,7 @@ visited fewer than N times, go to step, else pause. Caps are mandatory per trans
 (budget, spawns); the daemon refuses to load a flow without them. hall9k's task run is one
 flow: build, three reviews, fix, two reviews, fix, until clean or capped. Its plan run is a
 second. Idea discovery is a third. A flow may be one step. A flow run pauses when it waits for a
-person or an external event, or when a cap or its budget is reached; a paused flow run is live and is
+person, an external event, or the parcels it derived, or when a cap or its budget is reached; a paused flow run is live and is
 resumed or stopped, and a stopped flow run is final.
 
 A trigger is a definition, drafted, published, scoped, and forked like the others, and a module
@@ -554,7 +555,34 @@ core compiles the triggers on a module's event kinds into the watch requests it
 hands that module (decision d97f5f86). A matching event also resumes a step waiting for it (section
 14.12): an external event of the kind the wait-for-external-event step's `event` argument names, naming
 the waiting flow run's parcel, and recorded after the step's own pause, resumes that flow run under the
-claim rule a start on the parcel obeys, and the resume names the event as its resumer. A person's trigger is a trigger definition in project or owner scope, which is what hall9k's
+claim rule a start on the parcel obeys, and the resume names the event as its resumer. A flow run can
+also wait on the parcels it derived, through the `wait-for-derived-parcels` step, which takes no arguments.
+It waits on exactly the parcels listed under `parcelIds` in every result a derive-parcels step recorded on
+the same flow run before the visit, each once and in the order derived, so a flow that derives, waits,
+derives again, and waits again has its second wait cover both batches. A derive result that lists no parcel
+ids contributes none, and a parcel derived from the flow run's parcel any other way, as a trigger on
+attention derives one, is not waited on. When every one of them is closed in the node's record, or the flow
+run derived none, the step answers done at once; otherwise it pauses with a reason saying how many are still
+open. Its done result carries `settled`, always present: `alike` when every child closed with the same
+resolution, which `resolution` then carries; `mixed` when every child closed, not all alike; `open` when the
+step was resumed while a child was still open in the node's record; and `none` when the flow run derived
+nothing. `resolution` is left out unless `settled` is `alike`, so a flow routes on either field through
+ordinary transitions and no resolution word is reserved. `children` lists each child's id, type, title, and
+resolution, the resolution null while it is open; a child the node's record does not hold counts as open,
+with its type, title, and resolution null. When the trigger loop reads the close of the last of those
+parcels still open, whether the close was recorded on this node or imported from another, it resumes the
+flow run; it does the same when it reads the step's own pause after every one of them closed, since the last
+one may close between the step's check and its pause. The resumer is named for the dispatch of the step's own
+wait pause, so each wait visit has a resumer of its own. That resume weighs the waiting flow run's parcel's
+claims as they stand when the loop handles the entry, and differs from the external event's resume on one
+point: on an unclaimed parcel it goes ahead whichever node recorded the close, where the external event's
+resume acts only on an event this node recorded. The wait is this node's own work, a step of a flow run this
+node started, so its end is weighed as this node's own whichever node recorded the close, as a deferred follow
+that waited for a release is. The own-event rule is for a different case, one outside happening recorded on two
+nodes as two external events, which a child's close is not. On a
+parcel this node holds the resume goes ahead too; while this node's own claim is not yet held it waits, and
+happens once the claim is held; where another node's claim wins it never happens. A person's resume of the
+step's wait pause ends the wait early, with the children as they stand. A person's trigger is a trigger definition in project or owner scope, which is what hall9k's
 personas become. A trigger that creates parcels carries an hourly cap, the most parcels it creates in a
 project in any sliding hour, and the engine creates no parcel for it past that cap. The count is by the
 trigger's name, without regard to case and whatever its scope, so a project's trigger that shadows a
@@ -581,7 +609,10 @@ of the node that recorded it. It never fires on a wait-for-external-event step's
 the step's dispatch while its `event` argument names a kind an external event may use, since that flow run
 waits on a system and resumes on its own. It does fire on any other pause at such a step, which only a person
 clears: the step refusing a missing or blank `event` argument, a dispatch failure, a person's pause, or a wait
-on a kind no external event may use. It only creates
+on a kind no external event may use. Nor does it fire on a wait-for-derived-parcels step's own wait pause,
+which resumes when the last of the step's parcels closes, while a person's pause or a dispatch failure at
+that step fires it as at any other. The attention query still lists a flow run paused at either step's own
+wait, since a person's resume is the only cap on the wait. It only creates
 a parcel, since the paused flow run's parcel still holds that live flow run and no flow can start on it, and
 it counts toward its hourly cap like any other trigger that creates parcels, which is what bounds a trigger
 whose own flow runs pause. No external event may use the kind `attention`. The parcel a trigger creates
@@ -1468,14 +1499,15 @@ credential profile. The task type gains a module-owned repos field. The shipped 
 with review requested, have not moved yet: no shipped trigger exists, and triggers as module
 definitions are phase 4 work.
 
-What stays core: the system step seam and its seven core steps
+What stays core: the system step seam and its eight core steps
 (move-parcel,
 timer,
 wait-for-human,
 wait-for-external-event,
 emit-outcome,
 derive-parcels,
-deliver-to-window), whose request and outcome types become the
+deliver-to-window,
+wait-for-derived-parcels), whose request and outcome types become the
 C# rendering of the wire contract; everything in `Executors/`, the Claude Code adapter, the tool
 guard, reattach, session tokens, and credential profiles; the registry, the store, the trigger loop,
 the definition service, the parcel and flow run services; the required-fields gate, which is a

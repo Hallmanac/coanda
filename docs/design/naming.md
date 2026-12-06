@@ -54,7 +54,7 @@ built, its entry says so.
 - system step: A system step is a step with no agent, which the daemon performs itself or, when a
   module brings it, dispatches to that module, such as worktree, gates, open-pr, gated-merge,
   rebase, timer, wait-for-human, wait-for-external-event, move-parcel, derive-parcels,
-  deliver-to-window, or emit-outcome, and it ends with a result document the flow routes on or pauses the flow run.
+  wait-for-derived-parcels, deliver-to-window, or emit-outcome, and it ends with a result document the flow routes on or pauses the flow run.
 - trigger: A trigger is what starts a flow run of a flow: an event kind plus equality filters, which
   a parcel entering a stage its type binds a flow to, a flow run ending with an outcome another flow
   follows, or, for a trigger definition, an external event, a flow run's end, or a pause of a flow
