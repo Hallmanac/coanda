@@ -26,7 +26,7 @@ namespace Coanda.Tests.Daemon.Triggers;
 
 /// <summary>
 /// A published trigger on <c>attention</c>: each pause this node records of a flow run, other than a
-/// wait-for-external-event step's own pause, creates a parcel derived from the paused flow run's parcel and flow run and starts
+/// wait-for-external-event or wait-for-derived-parcels step's own pause, creates a parcel derived from the paused flow run's parcel and flow run and starts
 /// the trigger's flow there, within the trigger's hourly cap. An imported pause and an external event of the kind
 /// fire nothing. Every pause here is seeded before the daemon starts, and the marker event recorded after them
 /// says the loop has handled every one.
@@ -227,6 +227,49 @@ public sealed class AttentionTriggerTests
         await AssertCreatedAsync(daemon, client, "waits", reserved.Pause, reserved.Parcel, reserved.FlowRun, "Waits on a reserved kind");
         await AssertCreatedAsync(daemon, client, "waits", person.Pause, person.Parcel, person.FlowRun, "Paused by a person while waiting");
         Assert.Equal(3, (await ByTriggerAsync(client, "waits")).Count);
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_wait_for_derived_parcels_steps_own_pause_fires_nothing_and_a_persons_pause_or_a_failed_dispatch_at_it_fires()
+    {
+        using var temp = new TemporaryHome();
+        (Guid Parcel, Guid FlowRun, Guid Pause) person = default;
+        (Guid Parcel, Guid FlowRun, Guid Pause) failed = default;
+        await SeedAsync(temp, async seeded =>
+        {
+            await FlowAsync(seeded.Store, DerivedWaiting.Fan);
+            await TriggerAsync(seeded.Store, OnAttention("gathering", Fields(("flow", DerivedWaiting.Fan.Name))));
+
+            async Task<(Guid, Guid)> AtWaitAsync(string title)
+            {
+                Guid parcel = await TaskAsync(seeded.Store, title);
+                Guid flowRun = (await seeded.FlowRuns.StartAsync(Principal.LocalOwner, Project, parcel, DerivedWaiting.Fan.Name, None)).Id;
+                await DerivedWaiting.DeriveAsync(seeded, flowRun, parcel, 1);
+                await DerivedWaiting.DispatchWaitAsync(seeded, flowRun);
+                return (parcel, flowRun);
+            }
+
+            // The step's own wait pause, with a child still open.
+            await DerivedWaiting.WaitingAsync(seeded, await TaskAsync(seeded.Store, "Waiting on its children"), 1);
+
+            (Guid parcel, Guid flowRun) = await AtWaitAsync("Paused by a person while gathering");
+            person = (parcel, flowRun, (await PersonPauseAsync(seeded, flowRun)).Id);
+
+            (parcel, flowRun) = await AtWaitAsync("Failed while gathering");
+            await seeded.FlowRuns.PauseAsync(
+                FlowRunAdvancer.PrincipalFor(flowRun), Project, flowRun, "Step 'wait' could not complete the system step.", FlowRunLevers.PerformAgain("wait"), None);
+            failed = (parcel, flowRun, (await LatestPauseAsync(seeded.Store, flowRun)).Id);
+            await MarkAsync(seeded.Store, "Marker");
+        });
+
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, None);
+        using var client = new DaemonClient(temp.Home);
+        await ParcelTitledAsync(client, "Marker");
+
+        await AssertCreatedAsync(daemon, client, "gathering", person.Pause, person.Parcel, person.FlowRun, "Paused by a person while gathering");
+        await AssertCreatedAsync(daemon, client, "gathering", failed.Pause, failed.Parcel, failed.FlowRun, "Failed while gathering");
+        Assert.Equal(2, (await ByTriggerAsync(client, "gathering")).Count);
         await daemon.StopAsync(None);
     }
 

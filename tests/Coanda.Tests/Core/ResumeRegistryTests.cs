@@ -5,7 +5,7 @@ namespace Coanda.Tests.Core;
 
 /// <summary>
 /// A person's resume stays open to people only, so neither a module nor an agent step's session resumes a flow
-/// run, and the resume the trigger loop writes for an external event is the daemon's own Agent-role entry.
+/// run, and the resumes the trigger loop writes, for an external event and once every derived parcel closed, are the daemon's own Agent-role entries.
 /// </summary>
 public sealed class ResumeRegistryTests
 {
@@ -28,5 +28,15 @@ public sealed class ResumeRegistryTests
         Assert.Equal([Role.Agent], entry.AllowedRoles);
         Assert.Throws<DomainException>(() => CommandRegistry.Require("flow-run.resume-on-event", Module));
         Assert.Throws<DomainException>(() => CommandRegistry.Require("flow-run.resume-on-event", Principal.LocalOwner));
+    }
+
+    [Fact]
+    public void The_resume_once_every_derived_parcel_closed_is_open_to_the_agent_role_only()
+    {
+        RegistryEntry entry = CommandRegistry.Require("flow-run.resume-on-derived-parcels", new Principal("wait-for-derived-parcels:x", Role.Agent));
+
+        Assert.Equal([Role.Agent], entry.AllowedRoles);
+        Assert.Throws<DomainException>(() => CommandRegistry.Require("flow-run.resume-on-derived-parcels", Module));
+        Assert.Throws<DomainException>(() => CommandRegistry.Require("flow-run.resume-on-derived-parcels", Principal.LocalOwner));
     }
 }
