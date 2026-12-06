@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using Coanda.Daemon;
 using Coanda.Daemon.Executors;
 using Coanda.Daemon.Executors.ClaudeCode;
@@ -33,15 +34,40 @@ public static class CoaProcess
     /// <paramref name="environment"/> set besides. The inbox a Claude Code session the tests run inside exports is
     /// never inherited, so only a test that sets it runs as though inside a window.
     /// </summary>
-    public static async Task<Ran> RunAsync(
+    public static Task<Ran> RunAsync(
         NodeHome home,
         string? project,
         string? workingDirectory,
         IReadOnlyDictionary<string, string> environment,
         CancellationToken cancellationToken,
-        params string[] arguments)
+        params string[] arguments) =>
+        RunAsync(home, project, workingDirectory, environment, outputEncoding: null, cancellationToken, arguments);
+
+    /// <summary>
+    /// Runs <c>coa</c> with <paramref name="arguments"/> against <paramref name="home"/> and decodes its standard
+    /// output as UTF-8, whatever the console's code page, for a command that writes UTF-8 bytes itself, as
+    /// <c>coa parcel list --json</c> does. Every other run decodes with the platform's default, which is the
+    /// encoding the console output it reads was written in.
+    /// </summary>
+    public static Task<Ran> RunUtf8Async(NodeHome home, CancellationToken cancellationToken, params string[] arguments) =>
+        RunAsync(home, project: null, workingDirectory: null, new Dictionary<string, string>(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), cancellationToken, arguments);
+
+    private static async Task<Ran> RunAsync(
+        NodeHome home,
+        string? project,
+        string? workingDirectory,
+        IReadOnlyDictionary<string, string> environment,
+        Encoding? outputEncoding,
+        CancellationToken cancellationToken,
+        string[] arguments)
     {
-        var start = new ProcessStartInfo(Coa) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        var start = new ProcessStartInfo(Coa)
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = outputEncoding,
+        };
         foreach (string argument in arguments)
         {
             start.ArgumentList.Add(argument);
