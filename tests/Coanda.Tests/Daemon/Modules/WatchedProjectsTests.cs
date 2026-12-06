@@ -13,6 +13,7 @@ using Coanda.Tests.Daemon.FlowRuns;
 using Fisher;
 using JasperFx.Events.Documents;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Coanda.Tests.Daemon.Modules;
 
@@ -35,16 +36,27 @@ public sealed class WatchedProjectsTests
     private static readonly Dictionary<string, string> Fields = new() { ["reviewer"] = "pat" };
 
     [Theory]
-    [InlineData("""{ "executor": "scripted", "watchedProjects": ["alpha"] }""")]
-    [InlineData("""{ "executor": "scripted", "watchedProjects": [" ALPHA ", "not-joined-yet"] }""")]
-    public async Task A_node_that_watches_one_of_two_projects_sends_the_compiled_watch_for_it_and_an_empty_set_for_the_other(string configuration)
+    [InlineData("""{ "executor": "scripted", "watchedProjects": ["alpha"] }""", "'alpha'", new string[0])]
+    [InlineData("""{ "executor": "scripted", "watchedProjects": [" ALPHA ", "not-joined-yet"] }""", "'ALPHA', 'not-joined-yet'", new[] { "not-joined-yet" })]
+    public async Task A_node_that_watches_one_of_two_projects_sends_the_compiled_watch_for_it_and_an_empty_set_for_the_other(
+        string configuration, string named, string[] unknown)
     {
         using var temp = new TemporaryHome();
         await PrepareAsync(temp);
         File.WriteAllText(temp.Home.ConfigurationPath, configuration);
         var tracker = new FeedModule([], eventKinds: TrackerKinds);
+        var log = new RecordingLogger();
 
-        await using RunningDaemon daemon = await StartAsync(temp, tracker);
+        await using RunningDaemon daemon = await StartAsync(temp, tracker, log);
+
+        Assert.Equal(
+            $"This node watches the projects {named}, which the node configuration's \"watchedProjects\" names.",
+            WatchesLine(log));
+        Assert.Equal(
+            [.. unknown.Select(u => $"The node configuration's \"watchedProjects\" names '{u}', which matches no project registered on this node.")],
+            UnknownEntryWarnings(log));
+        Assert.Single(UnwatchedLines(log, Beta));
+        Assert.Empty(UnwatchedLines(log, Alpha));
 
         Assert.Equal([Alpha, Beta], tracker.WatchRequests.Select(r => r.Project));
         Watch watch = Assert.Single(tracker.WatchRequests[0].Watches);
@@ -58,6 +70,10 @@ public sealed class WatchedProjectsTests
         await FlowRunDriver.UntilAsync(
             () => tracker.WatchRequests.Any(r => r.Project == Alpha && r.Watches.Count == 2), "the watched project's request carries the later trigger");
         Assert.All(tracker.WatchRequests.Where(r => r.Project == Beta), r => Assert.Empty(r.Watches));
+
+        // The unwatched project's empty set was compiled again and, identical to the accepted one, not sent or logged again.
+        Assert.Single(tracker.WatchRequests, r => r.Project == Beta);
+        Assert.Single(UnwatchedLines(log, Beta));
         await daemon.StopAsync(None);
     }
 
@@ -74,11 +90,16 @@ public sealed class WatchedProjectsTests
         }
 
         var tracker = new FeedModule([], eventKinds: TrackerKinds);
+        var log = new RecordingLogger();
 
-        await using RunningDaemon daemon = await StartAsync(temp, tracker);
+        await using RunningDaemon daemon = await StartAsync(temp, tracker, log);
 
         Assert.Equal([Alpha, Beta], tracker.WatchRequests.Select(r => r.Project));
         Assert.All(tracker.WatchRequests, r => Assert.Equal(TrackerKind, Assert.Single(r.Watches).Kind));
+        Assert.Equal("This node watches every project, since the node configuration gives no \"watchedProjects\".", WatchesLine(log));
+        Assert.Empty(UnknownEntryWarnings(log));
+        Assert.Empty(UnwatchedLines(log, Alpha));
+        Assert.Empty(UnwatchedLines(log, Beta));
         await daemon.StopAsync(None);
     }
 
@@ -89,11 +110,37 @@ public sealed class WatchedProjectsTests
         await PrepareAsync(temp);
         File.WriteAllText(temp.Home.ConfigurationPath, """{ "executor": "scripted", "watchedProjects": [] }""");
         var tracker = new FeedModule([], eventKinds: TrackerKinds);
+        var log = new RecordingLogger();
 
-        await using RunningDaemon daemon = await StartAsync(temp, tracker);
+        await using RunningDaemon daemon = await StartAsync(temp, tracker, log);
 
         Assert.Equal([Alpha, Beta], tracker.WatchRequests.Select(r => r.Project));
         Assert.All(tracker.WatchRequests, r => Assert.Empty(r.Watches));
+        Assert.Equal("This node watches no project, since the node configuration's \"watchedProjects\" is empty.", WatchesLine(log));
+        Assert.Empty(UnknownEntryWarnings(log));
+        Assert.Equal(
+            $"Sent module '{Tracker}' no watches for project '{Alpha}', which this node does not watch; \"watchedProjects\" in the node configuration decides which projects a node watches.",
+            Assert.Single(UnwatchedLines(log, Alpha)));
+        Assert.Single(UnwatchedLines(log, Beta));
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_module_unconfigured_for_a_project_the_node_does_not_watch_is_logged_as_unwatched_and_not_as_unconfigured()
+    {
+        using var temp = new TemporaryHome();
+        await PrepareAsync(temp);
+        File.WriteAllText(temp.Home.ConfigurationPath, """{ "executor": "scripted", "watchedProjects": ["alpha"] }""");
+        var tracker = new FeedModule(
+            [], new SettingsSchema([], new CredentialProfileSetting(Required: true, DefaultsToNodeIdentity: false)), TrackerKinds);
+        var log = new RecordingLogger();
+
+        await using RunningDaemon daemon = await StartAsync(temp, tracker, log);
+
+        Assert.All(tracker.WatchRequests, r => Assert.Empty(r.Watches));
+        Assert.Single(UnwatchedLines(log, Beta));
+        Assert.DoesNotContain(log.Entries, e => e.Message.Contains($"project '{Beta}', for which it is unconfigured", StringComparison.Ordinal));
+        Assert.Contains(log.Entries, e => e.Message.Contains($"project '{Alpha}', for which it is unconfigured", StringComparison.Ordinal));
         await daemon.StopAsync(None);
     }
 
@@ -140,11 +187,25 @@ public sealed class WatchedProjectsTests
     }
 
     /// <summary>Starts the daemon as <c>coa daemon run</c> does, from the node configuration, hosting the stand-in module.</summary>
-    private static Task<RunningDaemon> StartAsync(TemporaryHome temp, FeedModule tracker) =>
+    private static Task<RunningDaemon> StartAsync(TemporaryHome temp, FeedModule tracker, RecordingLogger? log = null) =>
         Daemons.StartAsync(
             temp.Home,
-            NodeConfiguration.Load(temp.Home) with { Modules = new Dictionary<string, IModule> { [Tracker] = tracker } },
+            NodeConfiguration.Load(temp.Home) with { Modules = new Dictionary<string, IModule> { [Tracker] = tracker }, LoggerProvider = log },
             None);
+
+    /// <summary>The Information lines saying the module was sent no watches for <paramref name="project"/> because the node does not watch it.</summary>
+    private static string[] UnwatchedLines(RecordingLogger log, string project) =>
+        [.. log.Entries
+            .Where(e => e.Level == LogLevel.Information
+                && e.Message.StartsWith($"Sent module '{Tracker}' no watches for project '{project}', which this node does not watch", StringComparison.Ordinal))
+            .Select(e => e.Message)];
+
+    /// <summary>The one line the start writes saying what the node watches.</summary>
+    private static string WatchesLine(RecordingLogger log) =>
+        Assert.Single(log.Entries, e => e.Message.StartsWith("This node watches", StringComparison.Ordinal) && e.Level == LogLevel.Information).Message;
+
+    private static string[] UnknownEntryWarnings(RecordingLogger log) =>
+        [.. log.Entries.Where(e => e.Level == LogLevel.Warning && e.Message.Contains("\"watchedProjects\" names", StringComparison.Ordinal)).Select(e => e.Message)];
 
     private static async Task PublishAsync(RunningDaemon daemon, string project, TriggerDefinition trigger)
     {
