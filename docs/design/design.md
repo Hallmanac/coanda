@@ -134,25 +134,29 @@ files are a wire format; SQLite is the truth. Events go on the wire once; there 
 and no transport bookkeeping events. Large artifacts (transcripts, logs, prompts, reports) are
 never events, only referenced. Messages between nodes are events in the same stream.
 
-Partial access inside a multi-repo project: every event carries a tag, either the names of the
-project's repos that carry it or "project-wide" (decision f11d3247). The tag comes from the field the
-parcel's type declares as its tag field, a module-owned text-list whose values are repo names (the
-software engineering module's task type marks its `repos` field), and it is read when the node
-exports the event. An event of a parcel's stream, or of the stream of one of that parcel's flow runs,
-carries the repo names the field holds at export, read from the field the type version the parcel was
-created under declares. A parcel whose type version declares no tag field, or whose field holds no
-value, is project-wide, and so is every event of no parcel: membership, definitions, decisions. A
-retag is not an event of its own: it is a field set on the tag field, and its line carries the union
-of the repos the field held before the set, the repos the set wrote, and those it holds at export, so
-the old repo set and the new one both carry it even when a later set has moved the parcel on before
-the export. The tag is inside the signed bytes, so the node keeps it with the line and
-never reads it again. Each repo's ref namespace carries the project-wide events plus the events whose
-tag names that repo; a node pushes to and imports from every repo of the project it holds, and the
-import's idempotency on origin plus sequence stores an event that arrives through two repos once
-(decision 1c6c858b). A teammate who holds one repo sees the project's membership, definitions, and
-decisions, and that repo's parcels, nothing else. In phase 3 every repo of a project carries the
-whole chain, tags included, since one chain per project cannot be verified from part of it; filtering
-by tag waits for multi-repo push and import, which arrive with multi-repo projects.
+Partial access inside a multi-repo project: every event carries a tag, either the names of the project's
+repos that carry it or "project-wide" (decision f11d3247). The tag comes from the field the parcel's
+type declares as its tag field, a module-owned text-list whose values are repo names (the software
+engineering module's task type marks its `repos` field), and it is read when the node exports the event.
+An event of a parcel's stream, or of the stream of one of that parcel's flow runs, carries the repo
+names the field holds at export, read from the field the type version the parcel keeps declares: the one
+it was created under, until a migration moves it onto a newer one. A parcel whose type version declares
+no tag field, or whose field holds no value, is project-wide, and so is every event of no parcel:
+membership, definitions, decisions. A retag is not an event of its own: it is a field set on the tag
+field, and its line carries the union of the repos the field held before the set, the repos the set
+wrote, and those it holds at export, so the old repo set and the new one both carry it even when a later
+set has moved the parcel on before the export. A migration's line, likewise, carries the repos the
+parcel's tag field holds under the version it left and those it holds under the version it keeps, so a
+repo that carried the parcel before the migration carries the migration too; it is project-wide when
+either version tags the parcel project-wide, or when the node does not hold the version the parcel left.
+The tag is inside the signed bytes, so the node keeps it with the line and never reads it again. Each
+repo's ref namespace carries the project-wide events plus the events whose tag names that repo; a node
+pushes to and imports from every repo of the project it holds, and the import's idempotency on origin
+plus sequence stores an event that arrives through two repos once (decision 1c6c858b). A teammate who
+holds one repo sees the project's membership, definitions, and decisions, and that repo's parcels,
+nothing else. In phase 3 every repo of a project carries the whole chain, tags included, since one chain
+per project cannot be verified from part of it; filtering by tag waits for multi-repo push and import,
+which arrive with multi-repo projects.
 
 A project's repos follow section 14.9. The rule: a node receives the events the repos it holds
 carry (decision f11d3247). The guidance (Brian, 2026-11-04): every member of a multi-repo project
@@ -766,13 +770,17 @@ hall9k's task types map by one rule: a new parcel type when the lifecycle or the
 (review, spike), a new flow when only the work differs (content), a field when only the prompt
 varies.
 
-Type versioning: a parcel records the content hash of its type at creation; a new type version
-applies to new parcels; an explicit migrate command moves an existing parcel only when its current
-stage exists by name in the new version. A parcel entering a stage starts the flow its own type version
-binds there, whatever a newer version binds; the flow that binding names is still the flow's current
-version when the flow run starts. A node that holds no version with the hash a parcel recorded, as when
-the parcel came from a node that imported a newer module, starts nothing for its entry and logs a warning
-naming the parcel, its type, and that hash.
+Type versioning: a parcel records the content hash of its type at creation; a new type version applies
+to new parcels; an explicit migrate command (`coa parcel migrate <id>`) moves an existing open parcel no
+flow run holds onto the version the project holds now only when its current stage exists by name in that
+version and is not its terminal stage, and every value it holds is of the kind that version declares its
+field (a value in a field the version does not declare is kept). The migration is an event on the
+parcel's stream naming both versions, and from it on the parcel's moves, gates, fields, and derives
+follow the version it keeps. A parcel entering a stage starts the flow its own type version binds there,
+whatever a newer version binds; the flow that binding names is still the flow's current version when the
+flow run starts. A node that holds no version with the hash a parcel recorded, as when the parcel came
+from a node that imported a newer module, starts nothing for its entry and logs a warning naming the
+parcel, its type, and that hash.
 
 ## 9. Definitions, scopes, and forks
 
@@ -1708,7 +1716,7 @@ Fold-in (after the first version, in order): first, before any module that is no
 archive, the owner-signed path with per-node acceptance, module sharing through a ref, module
 export and install from a file, and the credential profile commands (section 14.12); then Jira and Linear, succession commands, portal,
 ledger move and forwarding ref, fork notices and three-way diff, courier binding, challenge and walk
-flows, export and import of definitions, type migrate command, service registration, MCP.
+flows, export and import of definitions, service registration, MCP.
 
 Deferred: cross-project relations, relay (and its encryption question), template sharing between
 people, other vendors, modules under OS isolation (section 14.5), user-authored skills in the
