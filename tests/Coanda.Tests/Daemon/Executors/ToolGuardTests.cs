@@ -741,9 +741,17 @@ public sealed class ToolGuardTests : IDisposable
         {
             RefusedInConfig(bare);
 
-            // A path holding a brace is judged by the highest directory its climb may reach, here the test
-            // root, which holds the node home as well as the config directory and gives the node home's reason.
-            Assert.Equal(ToolGuardOutcome.DenyCode, braced.ExitCode);
+            // A Glob pattern holding a brace is judged by the highest directory its climb may reach, here the
+            // test root, which holds the node home as well as the config directory. A path is judged as written
+            // first, which reaches the config directory, and then by that highest directory.
+            if (field == "pattern")
+            {
+                Assert.Equal(ToolGuardOutcome.DenyCode, braced.ExitCode);
+            }
+            else
+            {
+                RefusedInConfig(braced);
+            }
         }
 
         // With the value written in its place the path stays in the work directory, so only the CLI's reading refuses it.
@@ -1041,6 +1049,81 @@ public sealed class ToolGuardTests : IDisposable
         }
 
         RefusedOutsideWork(Confined(Call("Read", new { file_path = Path.Combine(link, "notes.txt") })));
+    }
+
+    [Fact]
+    public void A_confined_read_through_a_link_whose_name_holds_a_pattern_character_is_judged_where_it_leads()
+    {
+        if (!PatternLinks())
+        {
+            return;
+        }
+
+        RefusedOutsideWork(Confined(Call("Read", new { file_path = "notes[1].md" })));
+        RefusedOutsideWork(Confined(Call("Read", new { file_path = "out[1]/notes.txt" })));
+    }
+
+    [Fact]
+    public void A_confined_edit_write_grep_or_glob_through_a_link_whose_name_holds_a_pattern_character_is_judged_where_it_leads()
+    {
+        if (!PatternLinks())
+        {
+            return;
+        }
+
+        RefusedOutsideWork(Confined(Call("Edit", new { file_path = "notes[1].md", old_string = "a", new_string = "b" })));
+        RefusedOutsideWork(Confined(Call("Write", new { file_path = "notes[1].md", content = "x" })));
+        RefusedOutsideWork(Confined(Call("Grep", new { pattern = "x", path = "out[1]" })));
+        RefusedOutsideWork(Confined(Call("Glob", new { pattern = "*.txt", path = "out[1]" })));
+    }
+
+    [Fact]
+    public void A_confined_path_holding_a_pattern_character_that_names_an_ordinary_entry_in_the_work_directory_is_allowed()
+    {
+        string page = Path.Combine(work, "app", "[id]");
+        Directory.CreateDirectory(page);
+        File.WriteAllText(Path.Combine(page, "page.tsx"), "export default 1;");
+        Directory.CreateDirectory(Path.Combine(work, "docs"));
+
+        Allowed(Confined(Call("Read", new { file_path = "app/[id]/page.tsx" })));
+        Allowed(Confined(Call("Glob", new { pattern = "*.tsx", path = "app/[id]" })));
+        Allowed(Confined(Call("Write", new { file_path = "docs/{draft}.md", content = "x" })));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_write_or_edit_into_the_skills_root_through_a_pattern_character_and_a_climb_is_refused(bool confined)
+    {
+        IReadOnlyList<string> arguments = SkillRules(confined).Arguments;
+        WriteGivenSkill();
+
+        RefusedInSkills(Run(arguments, Call("Write", new { file_path = ".coanda/*/../skills/x/SKILL.md", content = "x" })));
+        RefusedInSkills(Run(arguments, Call("Edit", new { file_path = ".coanda/*/../skills/x/SKILL.md", old_string = "a", new_string = "b" })));
+    }
+
+    /// <summary>
+    /// Makes, in the work directory, a link named <c>notes[1].md</c> to a file outside it and a link
+    /// named <c>out[1]</c> to a directory outside it; false on Windows without the privilege to create links.
+    /// </summary>
+    private bool PatternLinks()
+    {
+        string elsewhere = Path.Combine(root, "elsewhere");
+        Directory.CreateDirectory(elsewhere);
+        string notes = Path.Combine(elsewhere, "notes.txt");
+        File.WriteAllText(notes, "secret");
+        try
+        {
+            File.CreateSymbolicLink(Path.Combine(work, "notes[1].md"), notes);
+            Directory.CreateSymbolicLink(Path.Combine(work, "out[1]"), elsewhere);
+        }
+        catch (Exception unsupported) when (unsupported is IOException or UnauthorizedAccessException)
+        {
+            // Windows without the privilege to create links.
+            return false;
+        }
+
+        return true;
     }
 
     [Theory]
