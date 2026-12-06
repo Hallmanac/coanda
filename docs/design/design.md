@@ -807,6 +807,11 @@ stops its session at once, and one whose answer came from a session its visit no
 because a resume came after its launch. Its usage is every attempt the executor returned plus what
 stopping the session reported for the attempt in progress.
 
+The tokens are a total, and beside it four counts split the total into input, output, cache read,
+and cache write tokens, which sum to it. A measurement summed over several attempts carries the four
+counts only when every attempt's measurement carries them; otherwise it carries the total alone, as
+every measurement recorded before the split does.
+
 Two adapters in the first version: Claude Code headless, and a scripted adapter returning canned
 answers so flows and the interpreter are tested without a vendor or a network.
 
