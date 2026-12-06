@@ -49,10 +49,22 @@ namespace Coanda.Daemon.Modules;
 /// A request identical to the last one the module accepted for the project during this run (the same
 /// watches, in any order, each with its filters in any order) is not sent, and the log line for a trigger
 /// left out is written only when a request is sent. Requests for one module and one project are compiled
-/// and sent one at a time. A call that throws, at start or later, is logged with the module and the project
-/// and tried again, compiling afresh, after a wait of one second that doubles with each further failure up
-/// to five minutes; a change during the wait does not cut it short. A failure stops neither that module's
-/// requests for its other projects nor any other module's, and no retry holds the daemon's start.
+/// and sent one at a time, as far as the daemon waits on them. A call that throws, at start or later, is
+/// logged with the module and the project and tried again, compiling afresh, after a wait of one second that
+/// doubles with each further failure up to five minutes; a change during the wait does not cut it short. A
+/// failure stops neither that module's requests for its other projects nor any other module's, and no retry
+/// holds the daemon's start.
+/// </para>
+/// <para>
+/// A call that has not returned within the call limit (<see cref="Api.DaemonOptions.WatchCallLimit"/>) is a
+/// failure like one that threw: its cancellation token is cancelled, it is logged, and the request is tried
+/// again on the same backoff, so a hung call holds neither the start nor the pair. The daemon stops waiting on
+/// it but cannot stop a call that ignores its cancellation, so a retry may overlap it: the module may be
+/// handed the retry while the abandoned call still runs. When an abandoned call does complete, however it
+/// completes, the module's accepted request is forgotten and the pair is made due, so the module is sent the
+/// request as it compiles then and never keeps an older set than the one the daemon counts as accepted. A
+/// module that applies each request in the order it receives them, as the software module does by taking
+/// its requests one at a time, then ends on the request sent last.
 /// </para>
 /// </remarks>
 public sealed class ModuleWatches(
@@ -61,7 +73,8 @@ public sealed class ModuleWatches(
     ModuleSettingsService settings,
     WatchedProjects watched,
     TimeProvider clock,
-    ILogger<ModuleWatches> logger) : IHostedService, IDisposable
+    ILogger<ModuleWatches> logger,
+    TimeSpan callLimit) : IHostedService, IDisposable
 {
     /// <summary>The module API's watch request schema, which the daemon's project embeds from <c>schemas/module/v1/</c>.</summary>
     private const string RequestSchemaResource = "Coanda.Daemon.Modules.watch-request.schema.json";
@@ -349,7 +362,7 @@ public sealed class ModuleWatches(
                     dropped.Trigger, pair.Project, pair.Module, dropped.Reason);
             }
 
-            await adapter.WatchAsync(compiled.Request, cancellationToken);
+            await CallAsync(pair, adapter, compiled.Request, cancellationToken);
             Succeeded(pair, key);
         }
         catch (Exception) when (cancellationToken.IsCancellationRequested)
@@ -375,6 +388,49 @@ public sealed class ModuleWatches(
                 failure, "The watch request for project '{Project}' to module '{Module}' failed; it is sent again in {Wait}.",
                 pair.Project, pair.Module, wait);
         }
+    }
+
+    /// <summary>
+    /// Makes the module's watch call, waiting on it no longer than the call limit. A call that runs past it has
+    /// its token cancelled and throws a <see cref="TimeoutException"/> here, and when it completes later,
+    /// however it completes, the pair forgets its accepted request and is made due, so the module is sent its
+    /// current request again.
+    /// </summary>
+    private async Task CallAsync(Pair pair, ModuleHostAdapter adapter, WatchRequest request, CancellationToken cancellationToken)
+    {
+        // Disposed only once the call has completed, since a call left running past the limit still holds its token.
+        var call = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Task watch = adapter.WatchAsync(request, call.Token);
+        try
+        {
+            await watch.WaitAsync(callLimit, clock, cancellationToken);
+        }
+        catch (TimeoutException) when (!watch.IsCompleted)
+        {
+            // Only the wait ran out: a call that threw a timeout of its own has completed and fails as any throw does.
+            await call.CancelAsync();
+            _ = watch.ContinueWith(
+                _ =>
+                {
+                    call.Dispose();
+                    lock (gate)
+                    {
+                        pair.Accepted = null;
+                        pair.Due = true;
+                    }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+            throw new TimeoutException($"The module's watch call did not return within {callLimit}, so the daemon stopped waiting on it.");
+        }
+        catch
+        {
+            call.Dispose();
+            throw;
+        }
+
+        call.Dispose();
     }
 
     /// <summary>

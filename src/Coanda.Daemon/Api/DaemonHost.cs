@@ -218,7 +218,7 @@ public sealed class DaemonHost
 
         // Sends each hosted module the watches its projects' triggers compile to, at the start and again
         // whenever what compiles changes, retrying a request the module failed to accept.
-        builder.Services.AddSingleton<ModuleWatches>();
+        builder.Services.AddSingleton(services => ActivatorUtilities.CreateInstance<ModuleWatches>(services, options.WatchCallLimit));
         builder.Services.AddHostedService(services => services.GetRequiredService<ModuleWatches>());
 
         // Registered last, so it stops first: a delivery a stop interrupts is not counted as handled and comes again.
