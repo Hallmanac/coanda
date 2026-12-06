@@ -707,7 +707,11 @@ reads as empty in the context rather than refusing the flow. The context says so
 no recording of the step renders one line saying no flow run of it on this parcel recorded the step,
 and a type that does not resolve for the project renders one line saying it is not present, even when
 parcels of that name remain in the record. A type source lists at most the 50 most recently created
-open parcels of its type other than the step's own, with a line counting any left out. An origin
+open parcels of its type other than the step's own, in creation order, with a line counting any left
+out. It may declare how many it lists instead (`{"Type": "<type>", "Limit": <n>}`), a whole number
+from 1 to a ceiling of 100; drafting refuses a limit outside that range and a limit on a source of
+any other kind. A type source that declares no limit lists at most the default of 50 and writes and
+hashes as it did before a limit could be declared. An origin
 source reads the parcel's derived-from relation, not the key that keeps one cause from creating a
 parcel twice, and renders the parcel it came from and the flow run that caused it, each on its own
 whether or not the other is in the record. Every read stays inside the step's project. A source that names only a step writes
