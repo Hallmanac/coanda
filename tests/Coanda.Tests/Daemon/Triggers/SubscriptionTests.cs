@@ -55,6 +55,7 @@ public sealed class SubscriptionTests
         await using (RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = CleanReview() }, None))
         {
             await RegisteredProjects.AddAsync(daemon, Project, None);
+            await RegisteredProjects.AddAsync(daemon, Other, None);
             using var client = new DaemonClient(temp.Home);
             await StoredSubscriptions.RecordAsync(
                 daemon.Services.GetRequiredService<IDocumentStore>(), Project, Teammate,
@@ -199,6 +200,7 @@ public sealed class SubscriptionTests
         var triggers = new TriggerService(store, TimeProvider.System);
         var agent = new Principal("build-session", Role.Agent);
         var fields = new Dictionary<string, string> { ["assignee"] = "brian" };
+        await RegisteredProjects.AddAsync(store, Project, None);
 
         DomainException exception = await Assert.ThrowsAsync<DomainException>(() => triggers.RecordEventAsync(agent, Project, "pr-assigned", "delivery-1", null, fields, None));
         Assert.Equal("'event.record' is not open to the Agent role.", exception.Message);

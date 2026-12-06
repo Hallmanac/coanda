@@ -36,6 +36,13 @@ public sealed class ExternalEventRecordingTests
         public override DateTimeOffset GetUtcNow() => now = now.AddSeconds(1);
     }
 
+    /// <summary>Registers both projects the tests record into, since an event is recorded only in a registered project.</summary>
+    private static async Task RegisterAsync(IDocumentStore store)
+    {
+        await RegisteredProjects.AddAsync(store, Alpha, None);
+        await RegisteredProjects.AddAsync(store, Beta, None);
+    }
+
     private static async Task<IReadOnlyList<ExternalEvent>> StoredAsync(IDocumentStore store, string project)
     {
         await using IQuerySession session = store.QuerySession(project);
@@ -54,6 +61,7 @@ public sealed class ExternalEventRecordingTests
     {
         using var temp = new TemporaryHome();
         await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
+        await RegisterAsync(store);
         var triggers = new TriggerService(store, TimeProvider.System);
         Guid parcel = Ids.New();
 
@@ -80,6 +88,7 @@ public sealed class ExternalEventRecordingTests
     {
         using var temp = new TemporaryHome();
         await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
+        await RegisterAsync(store);
         var triggers = new TriggerService(store, TimeProvider.System);
 
         DomainException refused = await Assert.ThrowsAsync<DomainException>(
@@ -95,6 +104,7 @@ public sealed class ExternalEventRecordingTests
     {
         using var temp = new TemporaryHome();
         await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
+        await RegisterAsync(store);
         var triggers = new TriggerService(store, new SteppingClock());
         Guid parcel = Ids.New();
 
@@ -121,6 +131,7 @@ public sealed class ExternalEventRecordingTests
     {
         using var temp = new TemporaryHome();
         await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
+        await RegisterAsync(store);
         var triggers = new TriggerService(store, TimeProvider.System);
 
         ExternalEvent first = await triggers.RecordEventAsync(Principal.LocalOwner, Alpha, Kind, "Delivery-1", null, Fields, None);
@@ -140,6 +151,7 @@ public sealed class ExternalEventRecordingTests
     {
         using var temp = new TemporaryHome();
         await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
+        await RegisterAsync(store);
         var triggers = new TriggerService(store, TimeProvider.System);
         using var go = new ManualResetEventSlim();
 
@@ -168,6 +180,7 @@ public sealed class ExternalEventRecordingTests
         Guid earlier;
         await using (IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath))
         {
+            await RegisterAsync(store);
             earlier = (await new TriggerService(store, TimeProvider.System).RecordEventAsync(Principal.LocalOwner, Alpha, Kind, "delivery-1", null, Fields, None)).Id;
         }
 
@@ -247,6 +260,7 @@ public sealed class ExternalEventRecordingTests
     {
         using var temp = new TemporaryHome();
         await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
+        await RegisterAsync(store);
         var triggers = new TriggerService(store, TimeProvider.System);
 
         foreach (Principal recorder in new[] { Principal.LocalOwner, Teammate })
@@ -264,6 +278,7 @@ public sealed class ExternalEventRecordingTests
     {
         using var temp = new TemporaryHome();
         await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
+        await RegisterAsync(store);
         var triggers = new TriggerService(store, TimeProvider.System);
         string atCap = new('x', ExternalEventCaps.ExternalIdLength);
 
