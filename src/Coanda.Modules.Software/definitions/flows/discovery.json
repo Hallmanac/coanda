@@ -8,6 +8,23 @@
   "SpawnCap": 3,
   "Steps": [
     {
+      "Name": "checkout",
+      "Agent": null,
+      "AnswerSchema": null,
+      "SystemStep": "software/checkout",
+      "Arguments": {},
+      "Transitions": [
+        {
+          "Field": "verdict",
+          "Value": "done",
+          "VisitCap": 5,
+          "Target": "discover"
+        }
+      ],
+      "Fields": [],
+      "Sources": []
+    },
+    {
       "Name": "discover",
       "Agent": "discovery",
       "AnswerSchema": "discovery",

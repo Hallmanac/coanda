@@ -51,15 +51,24 @@ public static class PreviousFlows
     }
 
     /// <summary>
-    /// The discovery flow as main shipped it before its transitions to end named the outcomes its
-    /// endings record: today's, with every transition's outcome taken out, so each ending records the
-    /// flow's declared outcome.
+    /// The discovery flow as main shipped it before its checkout step, which a store seeded then holds as
+    /// its latest discovery version: today's, with that step taken out, so the discover step is first again.
     /// </summary>
-    public static Flow DiscoveryBeforeOutcomes => SoftwareFlows.Discovery with
+    public static Flow DiscoveryBeforeCheckout => SoftwareFlows.Discovery with
+    {
+        Steps = [.. SoftwareFlows.Discovery.Steps.Where(s => s.SystemStep != SoftwareSteps.Checkout)],
+    };
+
+    /// <summary>
+    /// The discovery flow as main shipped it before its transitions to end named the outcomes its
+    /// endings record: <see cref="DiscoveryBeforeCheckout"/>, with every transition's outcome taken out,
+    /// so each ending records the flow's declared outcome.
+    /// </summary>
+    public static Flow DiscoveryBeforeOutcomes => DiscoveryBeforeCheckout with
     {
         Steps =
         [
-            .. SoftwareFlows.Discovery.Steps.Select(s => s with
+            .. DiscoveryBeforeCheckout.Steps.Select(s => s with
             {
                 Transitions = [.. s.Transitions.Select(t => t with { Outcome = null })],
             }),

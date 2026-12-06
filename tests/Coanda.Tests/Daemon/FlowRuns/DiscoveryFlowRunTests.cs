@@ -63,7 +63,7 @@ public sealed class DiscoveryFlowRunTests
         FlowRunView paused = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "paused");
 
         Assert.Equal("gate", paused.CurrentStep);
-        Assert.Equal(["discover", "gate"], paused.Steps.Select(s => s.Step));
+        Assert.Equal(["checkout", "discover", "gate"], paused.Steps.Select(s => s.Step));
         Assert.Equal("Step 'gate' waits for a person.", paused.PauseReason);
         Assert.Equal(SoftwareFlows.DiscoveryGateLever, paused.Lever);
         IReadOnlyList<string> shown = FlowRunRendering.Show(paused);
@@ -126,8 +126,8 @@ public sealed class DiscoveryFlowRunTests
             FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
 
             Assert.Equal("parcels-derived", ended.Outcome);
-            Assert.Equal(["discover", "gate", "derive-parcels"], ended.Steps.Select(s => s.Step));
-            AssertAnswered(ended.Steps[1], "pursue");
+            Assert.Equal(["checkout", "discover", "gate", "derive-parcels"], ended.Steps.Select(s => s.Step));
+            AssertAnswered(ended.Steps[2], "pursue");
             JsonElement result = ended.Steps[^1].Result ?? throw new InvalidOperationException("The derive-parcels step recorded no result.");
             Assert.Equal(SystemStepAnswer.DoneVerdict, result.GetProperty(SystemStepAnswer.Verdict).GetString());
             List<Guid> ids = [.. result.GetProperty(DeriveParcelsSystemStep.ParcelIdsMember).EnumerateArray().Select(id => Guid.Parse(id.GetString() ?? string.Empty))];
@@ -165,8 +165,8 @@ public sealed class DiscoveryFlowRunTests
 
             Assert.Equal("stopped", ended.Outcome);
             Assert.Contains($"{"Outcome",-8}stopped", FlowRunRendering.Show(ended));
-            Assert.Equal(["discover", "gate"], ended.Steps.Select(s => s.Step));
-            AssertAnswered(ended.Steps[1], "stop");
+            Assert.Equal(["checkout", "discover", "gate"], ended.Steps.Select(s => s.Step));
+            AssertAnswered(ended.Steps[2], "stop");
             Parcel only = Assert.Single(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None));
             Assert.Equal(idea.Id, only.Id);
 
@@ -218,7 +218,7 @@ public sealed class DiscoveryFlowRunTests
 
             Assert.Equal("carried-forward", ended.Outcome);
             Assert.Contains($"{"Outcome",-8}carried-forward", FlowRunRendering.Show(ended));
-            Assert.Equal(["discover"], ended.Steps.Select(s => s.Step));
+            Assert.Equal(["checkout", "discover"], ended.Steps.Select(s => s.Step));
             Parcel only = Assert.Single(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None));
             Assert.Equal(idea.Id, only.Id);
 
