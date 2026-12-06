@@ -40,8 +40,9 @@ public sealed record TriggerDefinition
     public int? HourlyCap { get; init; }
 
     /// <summary>
-    /// Content hash of the definition, over its canonical form, in which the filters are taken in
-    /// ordinal order of their field names, so listing them in another order does not change it.
+    /// Content hash of the definition, over its canonical form, in which the filters, and the fields a
+    /// create-parcel target fills, are taken in ordinal order of their names, so listing them in another
+    /// order does not change it, and an empty map of fields is left out as an absent one is.
     /// </summary>
     [JsonIgnore]
     public string Hash => Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(Canonical(this))))[..16];
@@ -117,10 +118,39 @@ public sealed record TriggerDefinition
                         $"Trigger '{Name}' titles the parcel it creates with the field '{create.TitleField}'; an event field is a plain name (letters, digits, hyphens, and underscores).");
                 }
 
+                RequireFields(create);
                 break;
             case { EventParcel: { } onEvent }:
                 RequireNamed(onEvent.Flow, "flow", "the flow it starts on the parcel the event names");
                 break;
+        }
+    }
+
+    /// <summary>
+    /// Each member of a create-parcel target's <see cref="CreateParcelTarget.Fields"/> names a parcel field and an
+    /// event field, both plain names; neither is resolved until the trigger fires.
+    /// </summary>
+    private void RequireFields(CreateParcelTarget create)
+    {
+        foreach ((string field, string? eventField) in create.Fields ?? new Dictionary<string, string>())
+        {
+            if (!Flow.IsPlainName(field))
+            {
+                throw new DomainException(
+                    $"Trigger '{Name}' fills the field '{field}' of the parcel it creates; a parcel's field is a plain name (letters, digits, hyphens, and underscores).");
+            }
+
+            if (eventField is null)
+            {
+                throw new DomainException(
+                    $"Trigger '{Name}' fills the field '{field}' of the parcel it creates from no event field; each field it fills names the event field whose value fills it.");
+            }
+
+            if (!Flow.IsPlainName(eventField))
+            {
+                throw new DomainException(
+                    $"Trigger '{Name}' fills the field '{field}' of the parcel it creates from the event field '{eventField}'; an event field is a plain name (letters, digits, hyphens, and underscores).");
+            }
         }
     }
 
@@ -171,9 +201,21 @@ public sealed record TriggerDefinition
         }
     }
 
-    /// <summary>The trigger with its filters in ordinal order of their field names, which is how it is written and hashed.</summary>
+    /// <summary>
+    /// The trigger with its filters, and the fields a create-parcel target fills, in ordinal order of their names, and
+    /// with an empty map of fields left out as an absent one is, which is how it is written and hashed.
+    /// </summary>
     private static TriggerDefinition Canonical(TriggerDefinition trigger) =>
-        trigger with { Filters = new SortedDictionary<string, string>(trigger.Filters.ToDictionary(StringComparer.Ordinal), StringComparer.Ordinal) };
+        trigger with
+        {
+            Filters = Sorted(trigger.Filters),
+            Target = trigger.Target is { CreateParcel: { } create } target
+                ? target with { CreateParcel = create with { Fields = create.Fields is { Count: > 0 } fields ? Sorted(fields) : null } }
+                : trigger.Target,
+        };
+
+    private static SortedDictionary<string, string> Sorted(IReadOnlyDictionary<string, string> map) =>
+        new(map.ToDictionary(StringComparer.Ordinal), StringComparer.Ordinal);
 
     private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
 

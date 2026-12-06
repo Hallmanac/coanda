@@ -316,4 +316,127 @@ public sealed class TriggerDefinitionTests
 
         Assert.Equal("Build", TriggerDefinition.FromJson(TriggerDefinition.CanonicalJson(trigger)).Filters["flow"]);
     }
+
+    private static TriggerDefinition IssueOpenedFilling(params (string Field, string EventField)[] fields) =>
+        SampleTriggers.IssueOpened with
+        {
+            Target = new TriggerTarget
+            {
+                CreateParcel = new CreateParcelTarget
+                {
+                    ParcelType = "issue",
+                    TitleField = "title",
+                    Flow = "triage",
+                    Fields = fields.ToDictionary(f => f.Field, f => f.EventField, StringComparer.Ordinal),
+                },
+            },
+        };
+
+    [Fact]
+    public void A_trigger_without_fields_writes_and_hashes_as_it_did_before_fields_existed()
+    {
+        // Taken from the canonical JSON and hash of this sample at e482db06, before a create-parcel target could fill fields.
+        const string Canonical = """
+            {
+              "Name": "issue-opened",
+              "EventKind": "tracker/issue-opened",
+              "Filters": {
+                "assignee": "pat",
+                "repo": "coanda"
+              },
+              "Target": {
+                "CreateParcel": {
+                  "ParcelType": "issue",
+                  "TitleField": "title",
+                  "Flow": "triage"
+                }
+              },
+              "HourlyCap": 10
+            }
+            """;
+        const string Hash = "0f1970fdf498050d";
+
+        foreach (TriggerDefinition trigger in new[] { SampleTriggers.IssueOpened, IssueOpenedFilling() })
+        {
+            Assert.Equal(Canonical.ReplaceLineEndings("\n"), TriggerDefinition.CanonicalJson(trigger).ReplaceLineEndings("\n"));
+            Assert.Equal(Hash, trigger.Hash);
+        }
+    }
+
+    [Fact]
+    public void A_trigger_that_fills_fields_is_valid_and_reads_back_from_its_canonical_json_unchanged()
+    {
+        TriggerDefinition trigger = IssueOpenedFilling(("number", "number"), ("link", "url"));
+        trigger.Validate();
+
+        string canonical = TriggerDefinition.CanonicalJson(trigger);
+        TriggerDefinition read = TriggerDefinition.FromJson(canonical);
+
+        Assert.Equal(trigger.Hash, read.Hash);
+        Assert.Equal(canonical, TriggerDefinition.CanonicalJson(read));
+        Assert.Equal("url", read.Target.CreateParcel?.Fields?["link"]);
+    }
+
+    [Fact]
+    public void The_order_of_the_fields_a_trigger_fills_changes_neither_its_canonical_form_nor_its_hash()
+    {
+        TriggerDefinition one = IssueOpenedFilling(("number", "number"), ("link", "url"));
+        TriggerDefinition other = IssueOpenedFilling(("link", "url"), ("number", "number"));
+
+        Assert.Equal(TriggerDefinition.CanonicalJson(one), TriggerDefinition.CanonicalJson(other));
+        Assert.Equal(one.Hash, other.Hash);
+        string canonical = TriggerDefinition.CanonicalJson(other);
+        Assert.True(canonical.IndexOf("\"link\"", StringComparison.Ordinal) < canonical.IndexOf("\"number\"", StringComparison.Ordinal), canonical);
+    }
+
+    [Fact]
+    public void Changing_what_a_trigger_fills_changes_its_hash()
+    {
+        TriggerDefinition[] triggers =
+        [
+            SampleTriggers.IssueOpened,
+            IssueOpenedFilling(("number", "number")),
+            IssueOpenedFilling(("number", "id")),
+            IssueOpenedFilling(("count", "number")),
+            IssueOpenedFilling(("number", "number"), ("link", "url")),
+        ];
+
+        Assert.Equal(triggers.Length, triggers.Select(t => t.Hash).Distinct(StringComparer.Ordinal).Count());
+    }
+
+    [Theory]
+    [InlineData("pull request")]
+    [InlineData("pr.number")]
+    [InlineData("")]
+    public void A_filled_field_whose_name_is_not_plain_is_refused(string field)
+    {
+        Assert.Equal(
+            $"Trigger 'issue-opened' fills the field '{field}' of the parcel it creates; a parcel's field is a plain name (letters, digits, hyphens, and underscores).",
+            Refusal(IssueOpenedFilling((field, "number"))));
+    }
+
+    [Theory]
+    [InlineData("pull_request.number")]
+    [InlineData("pr number")]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void A_filled_field_whose_event_field_is_not_plain_is_refused(string eventField)
+    {
+        Assert.Equal(
+            $"Trigger 'issue-opened' fills the field 'number' of the parcel it creates from the event field '{eventField}'; an event field is a plain name (letters, digits, hyphens, and underscores).",
+            Refusal(IssueOpenedFilling(("number", eventField))));
+    }
+
+    [Fact]
+    public void A_filled_field_with_no_event_field_is_refused()
+    {
+        const string content = """
+            {"Name":"issue-opened","EventKind":"tracker/issue-opened",
+             "Target":{"CreateParcel":{"ParcelType":"issue","TitleField":"title","Flow":"triage","Fields":{"number":null}}},"HourlyCap":10}
+            """;
+
+        Assert.Equal(
+            "Trigger 'issue-opened' fills the field 'number' of the parcel it creates from no event field; each field it fills names the event field whose value fills it.",
+            Refusal(TriggerDefinition.FromJson(content)));
+    }
 }
