@@ -469,8 +469,10 @@ public sealed class TriggerLoop(
             switch (entry.Data)
             {
                 case ParcelCreated created:
-                    // A parcel being created has had no flow run yet, so nothing was live at this entry, and the parcel its
-                    // creation folds to lists no relation, so nothing blocks it.
+                    // A parcel being created has had no flow run yet, so nothing was live at this entry. A parcel a derive
+                    // step creates may be created blocked by the parcels of earlier entries of its list, but no blocked-by
+                    // holds back the flow bound to the entry stage a parcel is created at: those relations hold back only
+                    // the flow bound to a stage it later enters, so this entry is passed no blockers.
                     await EnteredAsync(
                         new StageEntry(created.Project, created.ParcelId, created.TypeName, created.Stage, originalId, entry.Version, null, [], own, entry.Sequence),
                         cancellationToken);

@@ -652,8 +652,11 @@ this, and it never counts a blocker it cannot see, or one closed under a type ve
 having released it. A blocker closed in a way that never releases the parcel holds it: the flow does not
 start, and the attention query lists the parcel until a person starts the flow by hand or closes the
 parcel (section 6). A blocked-by recorded after the
-entry holds nothing back, and since a parcel lists no relation at its creation, a flow bound to its entry
-stage never waits. Relations stay within a project for now; crossing projects waits until a real
+entry holds nothing back. A parcel a person creates lists no relation at its creation; a parcel the derive
+step creates may be created blocked by the parcels of earlier entries of the list it is derived from, in the
+save that creates it, so the order a list gives its entries travels as blocked-by relations. Such a relation
+holds back the flow bound to a stage the parcel later enters, but not a flow bound to the entry stage it is
+created at, so a flow bound to a parcel's entry stage never waits. Relations stay within a project for now; crossing projects waits until a real
 dependency between separately owned projects appears.
 
 The software engineering module ships two types (section 14.10). Idea, with a discovery lifecycle: open, discovery, paused, closed
@@ -663,7 +666,9 @@ it blocks only when it is closed as completed. Discovery either carries
 the idea forward or derives task parcels and closes the idea as split; each derived task starts at
 refine, as does a task created directly. A derived task may be created with field values its entry
 carries, such as its objective and criteria, recorded in the same save that creates it and held to the
-rules a set-field is held to, so it can leave refine with no person typing them. Fields are gated: an
+rules a set-field is held to, so it can leave refine with no person typing them. A derived task may also
+be created blocked by earlier tasks of the list it is derived from, so its build flow waits for them to
+complete, while a flow bound to refine, the stage it is created at, would not be held back. Fields are gated: an
 objective and criteria to leave refine, a PR to leave build. The build flow ends when its pull
 request opens: it opens the PR,
 moves the task to review, and ends with the outcome pr-opened. The merge is its own flow that
