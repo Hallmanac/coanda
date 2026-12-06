@@ -511,9 +511,20 @@ follows the flow the way a Coanda flow follows the curve of a surface. An agent 
 agent and an answer schema; the daemon spawns the agent and validates its answer. A system step
 is a deterministic effect with no agent, run by the daemon or dispatched by the daemon to the module
 that brings it, one step at a time and never a whole flow (decision 253e33e2). The core's own set is
-domain-free: wait for a human, wait for an external event, timer, emit outcome, move a parcel,
-derive parcels, deliver to a window. The software engineering module brings worktree, gates, review diff, open PR, gated
-merge, and rebase (section 14.10). Each step has transitions: a table of answer field equals value,
+domain-free:
+wait for a human,
+wait for an external event,
+timer,
+emit outcome,
+move a parcel,
+derive parcels,
+deliver to a window. The software engineering module brings
+worktree,
+gates,
+review diff,
+open PR,
+gated merge,
+and rebase (section 14.10). Each step has transitions: a table of answer field equals value,
 visited fewer than N times, go to step, else pause. Caps are mandatory per transition and per flow
 (budget, spawns); the daemon refuses to load a flow without them. hall9k's task run is one
 flow: build, three reviews, fix, two reviews, fix, until clean or capped. Its plan run is a
@@ -611,8 +622,11 @@ bindings: a gate before a transition and a flow after it. Those two extension po
 whole middleware story.
 
 The kernel fixes the meta-model and nothing below it: identity and provenance, claim with hash
-arbitration, placement on a node, budget, and generic relations (derived-from, blocked-by,
-stacked-on, member-of). An epic is member-of with a name. A type declares which types it may
+arbitration, placement on a node, budget, and generic relations
+(derived-from,
+blocked-by,
+stacked-on,
+member-of). An epic is member-of with a name. A type declares which types it may
 derive. A blocked-by holds back the start of the flow a parcel's type binds to the stage it enters:
 while any parcel blocking it at the entry is not closed, the flow waits, and it starts once the last of
 them closes, with any resolution. Only a node whose claims on the parcel let it start the flow judges
@@ -678,9 +692,14 @@ users get a notice and a three-way diff command, with fold-in an explicit act. N
 silently replaced. A shareable template is an export of a set of definitions; import recreates
 them.
 
-An agent definition holds a persona prompt (role, purpose, output, rules, prohibitions), a model
-spec (vendor, model, effort), a tool set, skills by name, MCP servers, the answer schema, and
-whether it is confined. The answer schema is its name, which a flow's agent step names too, and the
+An agent definition holds
+a persona prompt (role, purpose, output, rules, prohibitions),
+a model spec (vendor, model, effort),
+a tool set,
+skills by name,
+MCP servers,
+the answer schema,
+and whether it is confined. The answer schema is its name, which a flow's agent step names too, and the
 schema itself as JSON Schema content. The content is checked when the agent is drafted or imported:
 it is an object the answer validator's reader accepts, declares `"type": "object"`, and requires a
 `verdict` string with an `enum` of distinct verdicts. It resolves no reference outside itself, so
@@ -700,8 +719,9 @@ Per-parcel context (criteria, journal, notes, code) is assembled by the daemon p
 declared sources and never folded into the agent. An agent step's source names one of four kinds:
 a step of its own flow (`{"Step": "<step>"}`), whose latest recording on the same flow run it reads;
 a step of a named flow (`{"Flow": "<flow>", "Step": "<step>"}`), whose latest recording on the same
-parcel it reads, which may be the step's own flow and the step itself; the open parcels of a named
-type (`{"Type": "<type>"}`); and the parcel's origin (`{"Origin": true}`). Validation checks a named
+parcel it reads, which may be the step's own flow and the step itself;
+the open parcels of a named type (`{"Type": "<type>"}`);
+and the parcel's origin (`{"Origin": true}`). Validation checks a named
 flow or type only as a plain name and consults no other definition, because an absent flow or type
 reads as empty in the context rather than refusing the flow. The context says so: a named flow with
 no recording of the step renders one line saying no flow run of it on this parcel recorded the step,
@@ -745,8 +765,11 @@ confines credentials; it does not make content safer (section 14.4).
 ## 10. The executor seam
 
 One interface: spawn, collect, resume, send into a live session, stop, list, reattach after a daemon
-restart. An adapter per vendor renders an agent definition into the vendor's invocation: persona to
-system prompt, tool set to allowlist plus deny hook, model spec to flags, and the skills an agent
+restart. An adapter per vendor renders an agent definition into the vendor's invocation:
+persona to system prompt,
+tool set to allowlist plus deny hook,
+model spec to flags,
+and the skills an agent
 names to readable files, each skill's whole folder written under `.coanda/skills/` in the work
 directory before every process of the session and named, with the path of its `SKILL.md`, in the
 persona every process reads. The vendor's own skill loading is not used, so a session invokes no skill as a tool and its guard refuses its own writes into that folder; caps passed natively where the vendor has them, with the daemon's
@@ -766,7 +789,15 @@ cannot use bare mode; the Agent SDK may not use subscription logins at all, whic
 adapter as primary.
 
 Measurement on every spawn, recorded on the parcel's flow run, in the agent step's answer event and in
-the pause event: flow hash, agent hash, model spec, tokens, cost, turns, duration, answer. A
+the pause event:
+flow hash,
+agent hash,
+model spec,
+tokens,
+cost,
+turns,
+duration,
+answer. A
 agent step whose answer or pause is not recorded still records what it spent, in a usage record that
 counts toward the flow run's cost and changes nothing else: one a person's pause or stop ended, which
 stops its session at once, and one whose answer came from a session its visit no longer expects,
@@ -796,8 +827,17 @@ done with the verdict `delivered`, `no-window`, `nothing-undelivered`, or `faile
 since its own pause would be attention to deliver, and it keeps no wait between failed deliveries,
 since a failed send spends nothing; `coa window show` reports the last delivery and the last failure.
 
-The CLI, `coa`: noun-first (parcel, flow, flow run, attention, window, agent, definition, project,
-node, and module, with `coa module` for a node's modules, `coa project module` for a project's, and
+The CLI, `coa`: noun-first
+(parcel,
+flow,
+flow run,
+attention,
+window,
+agent,
+definition,
+project,
+node,
+and module, with `coa module` for a node's modules, `coa project module` for a project's, and
 `coa definition` for drafting, publishing, and retiring a parcel type, flow, agent, or trigger),
 thin, calls the daemon and starts it when needed; verbs follow the registry. Beside that noun-first rule the CLI has one
 top-level verb, `coa join`, a first-run act like `coa project add`. Sessions talk back through it,
@@ -1345,12 +1385,20 @@ that is a later reopening.
 
 ### 14.10 The software engineering module
 
-What moved into it, all under `src/Coanda.Modules.Software/`: the worktree, gates, open-pr,
-gated-merge, and rebase steps and their recorded-heads helper (the review-diff step was added there
+What moved into it, all under `src/Coanda.Modules.Software/`:
+the worktree,
+gates,
+open-pr,
+gated-merge,
+and rebase steps and their recorded-heads helper (the review-diff step was added there
 later, never having lived in the daemon), in `Steps/` (before the move they lived
 in `src/Coanda.Daemon/SystemSteps/`, which now holds only the core steps); the step name list, in
 `SoftwareSteps.cs` (before the move, `src/Coanda.Core/Software/SoftwareSystemSteps.cs`); the shipped
-idea and task types with their lifecycles, the build, merge, discovery, and review-on-assignment flows,
+idea and task types with their lifecycles,
+the build,
+merge,
+discovery,
+and review-on-assignment flows,
 and the five agents, which were C# in `src/Coanda.Core/Software/` and are now JSON in `definitions/`,
 one file per type, flow, and agent; the GitHub client, in `GitHub/` (before the move,
 `src/Coanda.Daemon/GitHub/`); and the worktree handling, in `Repositories/`: `WorktreeListing`,
@@ -1373,8 +1421,14 @@ credential profile. The task type gains a module-owned repos field. The shipped 
 with review requested, have not moved yet: no shipped trigger exists, and triggers as module
 definitions are phase 4 work.
 
-What stays core: the system step seam and its seven core steps (move-parcel, timer, wait-for-human,
-wait-for-external-event, emit-outcome, derive-parcels, deliver-to-window), whose request and outcome types become the
+What stays core: the system step seam and its seven core steps
+(move-parcel,
+timer,
+wait-for-human,
+wait-for-external-event,
+emit-outcome,
+derive-parcels,
+deliver-to-window), whose request and outcome types become the
 C# rendering of the wire contract; everything in `Executors/`, the Claude Code adapter, the tool
 guard, reattach, session tokens, and credential profiles; the registry, the store, the trigger loop,
 the definition service, the parcel and flow run services; the required-fields gate, which is a
