@@ -387,12 +387,49 @@ public sealed record Flow
             }
         }
 
+        if (string.Equals(systemStep, CoreSystemSteps.SetField, StringComparison.Ordinal))
+        {
+            ValidateSetField(step);
+        }
+
         if (stepArguments?.Invoke(systemStep, step.Arguments) is { Count: > 0 } complaints)
         {
             throw new DomainException(
                 $"Step '{step.Name}' of flow '{Name}' gives the system step '{systemStep}' arguments its argument schema refuses: {string.Join("; ", complaints)}.");
         }
     }
+
+    /// <summary>
+    /// Refuses a set-field step unless it gives its three arguments as strings: <c>from</c> naming an agent step of
+    /// this flow, and <c>member</c> and <c>field</c> as plain names. The flow fixes the field the step writes, so it is
+    /// checked here, where the flow is written, and no answer can name another.
+    /// </summary>
+    private void ValidateSetField(FlowStep step)
+    {
+        string from = SetFieldArgument(step, SetFieldStep.FromArgument);
+        if (Step(from) is not { IsAgentStep: true })
+        {
+            throw new DomainException(
+                $"Step '{step.Name}' of flow '{Name}' names '{from}' in its argument '{SetFieldStep.FromArgument}', which is not an agent step of the flow; a set-field step writes a value an agent step of its own flow answered.");
+        }
+
+        foreach (string argument in (string[])[SetFieldStep.MemberArgument, SetFieldStep.FieldArgument])
+        {
+            string name = SetFieldArgument(step, argument);
+            if (!IsPlainName(name))
+            {
+                throw new DomainException(
+                    $"Step '{step.Name}' of flow '{Name}' gives its argument '{argument}' as '{name}'; a set-field step's {argument} is a plain name: letters, digits, hyphens, and underscores, and not empty.");
+            }
+        }
+    }
+
+    /// <summary>The string a set-field step gives its argument <paramref name="argument"/>, refused when it gives none or another kind.</summary>
+    private string SetFieldArgument(FlowStep step, string argument) =>
+        step.Arguments.TryGetValue(argument, out JsonElement value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() ?? string.Empty
+            : throw new DomainException(
+                $"Step '{step.Name}' of flow '{Name}' names the system step '{CoreSystemSteps.SetField}' and gives no string as its argument '{argument}'; a set-field step gives its '{SetFieldStep.FromArgument}', '{SetFieldStep.MemberArgument}', and '{SetFieldStep.FieldArgument}' arguments as strings.");
 
     private void ValidateTransition(FlowStep step, FlowTransition transition)
     {
