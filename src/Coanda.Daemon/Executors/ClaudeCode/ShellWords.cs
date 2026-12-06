@@ -46,9 +46,9 @@ public static partial class ShellWords
         // comment's is left out of the certain arguments.
         bool plain = command.IndexOfAny(['\'', '"', '\\']) < 0 && !command.Contains("${", StringComparison.Ordinal);
 
-        // Whether the next word is the file of a redirection, and whether the words are in a comment.
+        // Whether the next word is the file of a redirection, and whether the words follow a comment's #.
         bool operand = false;
-        bool comment = false;
+        bool hashed = false;
         bool commentable = false;
         for (int i = 0; i < command.Length; i++)
         {
@@ -82,7 +82,7 @@ public static partial class ShellWords
                 EndCommand(op);
 
                 // A comment runs to the end of its line, whatever operators it holds.
-                comment = comment && c is not ('\n' or '\r');
+                hashed = hashed && c is not ('\n' or '\r');
                 switch (c)
                 {
                     case '(':
@@ -105,7 +105,7 @@ public static partial class ShellWords
                 bool single = !operand && adjacent.Length == 1 && char.IsAsciiDigit(adjacent[0]);
                 bool ambiguous = !operand && ((adjacent.Length > 1 && adjacent.All(char.IsAsciiDigit)) || DescriptorName().IsMatch(adjacent));
                 EndWord(plain && single, ambiguous || (!plain && single));
-                if (!comment)
+                if (!hashed)
                 {
                     // <( and >( are a process substitution, which the shell passes on as a file name.
                     if (i + 1 < command.Length && command[i + 1] == '(')
@@ -180,20 +180,20 @@ public static partial class ShellWords
             word.Clear();
             bool redirected = operand || descriptor;
             operand = false;
-            if (!redirected && !comment)
+            if (!redirected && !hashed)
             {
-                comment = commentable && text[0] == '#';
+                hashed = commentable && text[0] == '#';
             }
 
             // In a plain line a redirection's word or a comment's is surely not an argument; in any
             // other line it may be one, since the < or the # may have been quoted.
-            bool argument = !plain || (!redirected && !comment);
+            bool argument = !plain || (!redirected && !hashed);
             if (argument)
             {
                 arguments.Add(text);
             }
 
-            if (argument && !doubtful && (plain || !(redirected || comment)))
+            if (argument && !doubtful && (plain || !(redirected || hashed)))
             {
                 certain.Add(text);
             }
@@ -242,7 +242,7 @@ public static partial class ShellWords
         DirectoryMove? certain = Read(command.Certain);
         return read == certain
             ? read
-            : DirectoryMove.Unknown("a directory change whose words the tool guard cannot tell apart from a redirection or a comment");
+            : DirectoryMove.Unknown("a directory change whose words the tool guard cannot tell apart from a redirection or the words after a #");
 
         static DirectoryMove? Read(IReadOnlyList<string> words)
         {
@@ -331,14 +331,14 @@ public static partial class ShellWords
         for (int i = 0; i < command.Words.Count; i++)
         {
             string plain = Plain(command.Words[i]);
-            bool mention = program && i >= name;
+            bool programArgument = program && i >= name;
             string folded = plain.Replace("_", string.Empty, StringComparison.Ordinal).ToLowerInvariant();
-            if (!mention && folded.Contains("cdpath", StringComparison.Ordinal))
+            if (!programArgument && folded.Contains("cdpath", StringComparison.Ordinal))
             {
                 return "CDPATH, the directories a cd searches for a relative directory";
             }
 
-            if (!mention && DirectoryOptions.Any(option => folded.Contains(option, StringComparison.Ordinal)))
+            if (!programArgument && DirectoryOptions.Any(option => folded.Contains(option, StringComparison.Ordinal)))
             {
                 return "a shell option that changes where a cd or pushd goes";
             }

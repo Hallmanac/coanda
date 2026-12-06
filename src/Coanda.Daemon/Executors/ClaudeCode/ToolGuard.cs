@@ -158,7 +158,7 @@ public static class ToolGuard
         };
         if (named is null)
         {
-            return Unreadable($"it names the tool '{tool}' without the input the guard judges");
+            return Unreadable($"it names the tool '{tool}' without the input the guard reads");
         }
 
         // A file tool's path is also judged as the CLI itself opens it, which no shell reads first; a
@@ -167,13 +167,13 @@ public static class ToolGuard
 
         if (unknowable is not null)
         {
-            return ToolGuardOutcome.Denied($"coa refused this call: it depends on {unknowable}, which the tool guard cannot know, so it cannot judge where the call reaches.");
+            return ToolGuardOutcome.Denied($"coa refused this call: it depends on {unknowable}, which the tool guard cannot know, so it cannot tell where the call reaches.");
         }
 
-        Judge judge = new(rules, work, ConversationDirectory(rules, call, cwd), writes: tool is "Edit" or "Write");
+        Boundaries boundaries = new(rules, work, ConversationDirectory(rules, call, cwd), writes: tool is "Edit" or "Write");
         foreach (Named path in named)
         {
-            if (judge.Refusal(path) is { } reason)
+            if (boundaries.Refusal(path) is { } reason)
             {
                 return ToolGuardOutcome.Denied(reason);
             }
@@ -510,7 +510,7 @@ public static class ToolGuard
     private sealed record Level(IReadOnlyList<string> Bases, IReadOnlyList<string> Unless);
 
     /// <summary>The protected and allowed directories, resolved once per call.</summary>
-    private sealed class Judge(ToolGuardRules rules, string work, string? conversation, bool writes)
+    private sealed class Boundaries(ToolGuardRules rules, string work, string? conversation, bool writes)
     {
         private readonly string home = GuardPath.Resolve(string.Empty, rules.NodeHome);
 

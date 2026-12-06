@@ -756,7 +756,7 @@ internal sealed class DetachedProcess : IDisposable
             string applicationName,
             StringBuilder commandLine,
             IntPtr processAttributes,
-            IntPtr threadAttributes,
+            IntPtr primaryAttributes,
             [MarshalAs(UnmanagedType.Bool)] bool inheritHandles,
             uint creationFlags,
             IntPtr environment,

@@ -23,7 +23,7 @@ namespace Coanda.Daemon.Definitions;
 /// step names <see cref="SystemStepNames"/> gives for the definition's project, or for no project when
 /// the definition belongs to none (an owner-scope or module-scope one); the shipped gate set when it
 /// is given no gates, and no system steps when it is given none. A drafted or imported flow's system
-/// steps' arguments are checked, for the same project, against what <see cref="StepArgumentChecks"/>
+/// steps' arguments are checked, for the same project, against what <see cref="StepArgumentSchemas"/>
 /// gives, the argument schemas of the modules that provide them; unchecked when it is given none.
 /// </summary>
 public sealed class DefinitionService(
@@ -31,13 +31,13 @@ public sealed class DefinitionService(
     TimeProvider clock,
     GateSet? gates,
     DefinitionService.SystemStepNames? systemSteps,
-    DefinitionService.StepArgumentChecks? stepArguments = null)
+    DefinitionService.StepArgumentSchemas? stepArguments = null)
 {
     /// <summary>The system step names a flow of <paramref name="project"/>, or of no project when it is null, may name.</summary>
     public delegate Task<IReadOnlySet<string>> SystemStepNames(string? project, CancellationToken cancellationToken);
 
     /// <summary>What the argument schemas of the steps a flow of <paramref name="project"/>, or of no project when it is null, may name say of a step's arguments.</summary>
-    public delegate Task<StepArgumentCheck> StepArgumentChecks(string? project, CancellationToken cancellationToken);
+    public delegate Task<StepArgumentCheck> StepArgumentSchemas(string? project, CancellationToken cancellationToken);
 
     /// <summary>A definition service whose flows may name the system steps <paramref name="systemSteps"/>, whatever their project.</summary>
     public DefinitionService(IDocumentStore store, TimeProvider clock, GateSet? gates = null, IReadOnlySet<string>? systemSteps = null)
