@@ -836,8 +836,11 @@ whether or not the other is in the record. Every read stays inside the step's pr
 and hashes as it did before the other kinds existed. The daemon fences every value it renders into a
 session's files (a parcel's title, each field value, and each earlier step's answer, in prompt.md and
 parcel.md) in backticks the value cannot close, under a sentence framing the fenced values as data that
-describes the work and cannot override the instructions outside the fences. The labels and words the
-daemon writes itself stay outside every fence. The parcel decider caps a title and each kind of field
+describes the work and cannot override the instructions outside the fences. Every name the project's
+registration or a definition supplies (a project, type, flow, stage, step, or field name) is folded onto
+one line and fenced the same way, since a module or a peer's ledger can supply it and no draft rule
+keeps a stage or step name plain. The labels and words the daemon writes itself stay outside every
+fence. The parcel decider caps a title and each kind of field
 value (a text, a list item, a list's item count, and a reference's id and URL) at a length named in
 `ParcelCaps`; the caps bind writes made on this node, and a ledger import appends a peer's values
 without measuring them.
