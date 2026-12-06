@@ -193,6 +193,57 @@ public sealed class WatchRequestStartTests
         Assert.Equal(parcel.Id, Assert.IsType<FeedEvent.ParcelEntered>(Assert.Single(failing.Events)).ParcelId);
     }
 
+    [Fact]
+    public async Task A_watch_call_that_never_returns_is_abandoned_at_the_limit_so_the_start_finishes_and_the_request_is_sent_again_and_once_more_when_it_completes()
+    {
+        const string Hung = "hung";
+        using var temp = new TemporaryHome();
+        await using (RunningDaemon first = await Daemons.StartAsync(temp.Home, new DaemonOptions(), None))
+        {
+            await RegisteredProjects.AddAsync(first, Alpha, None);
+            await SwitchOnAsync(first, Alpha, Hung);
+            await first.StopAsync(None);
+        }
+
+        // The first call never returns and ignores its cancellation, until the test lets it complete.
+        var stuck = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationToken firstCallToken = default;
+        var hung = new FeedModule([]);
+        int calls = 0;
+        hung.OnWatch = (_, token) =>
+        {
+            if (Interlocked.Increment(ref calls) > 1)
+            {
+                return Task.CompletedTask;
+            }
+
+            firstCallToken = token;
+            return stuck.Task;
+        };
+        var log = new RecordingLogger();
+        await using RunningDaemon daemon = await Daemons.StartAsync(
+            temp.Home,
+            new DaemonOptions { Modules = new Dictionary<string, IModule> { [Hung] = hung }, LoggerProvider = log, WatchCallLimit = TimeSpan.FromMilliseconds(200) },
+            None);
+
+        Assert.True(File.Exists(temp.Home.DaemonInfoPath));
+        Assert.True(firstCallToken.IsCancellationRequested);
+        string line = Assert.Single(log.Entries, e => e.Message.StartsWith("The watch request", StringComparison.Ordinal)).Message;
+        Assert.Contains($"project '{Alpha}'", line, StringComparison.Ordinal);
+        Assert.Contains($"module '{Hung}'", line, StringComparison.Ordinal);
+        Assert.Contains("did not return within", line, StringComparison.Ordinal);
+
+        // The retry runs after the one-second backoff while the abandoned call still hangs.
+        await FlowRunDriver.UntilAsync(() => hung.WatchRequests.Count == 2, "the abandoned request is sent again after the backoff");
+        Assert.False(stuck.Task.IsCompleted);
+
+        // The abandoned call completing late makes the module be sent the current request once more.
+        stuck.SetResult();
+        await FlowRunDriver.UntilAsync(() => hung.WatchRequests.Count == 3, "the request is sent again once the abandoned call completes");
+        Assert.All(hung.WatchRequests, r => Assert.Equal(Alpha, r.Project));
+        await daemon.StopAsync(None);
+    }
+
     private static void AssertWatch(Watch watch, string kind, params (string Field, string Value)[] filters)
     {
         Assert.Equal(kind, watch.Kind);

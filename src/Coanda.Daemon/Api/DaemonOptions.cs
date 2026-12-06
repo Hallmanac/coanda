@@ -21,6 +21,8 @@ public sealed record DaemonOptions
 {
     public static readonly TimeSpan DefaultAgentStepLimit = TimeSpan.FromMinutes(30);
 
+    public static readonly TimeSpan DefaultWatchCallLimit = TimeSpan.FromMinutes(2);
+
     /// <summary>The executor agent steps run through; null runs them through a scripted executor with no entries, so every agent step pauses.</summary>
     public IAgentExecutor? Executor { get; init; }
 
@@ -119,6 +121,13 @@ public sealed record DaemonOptions
 
     /// <summary>How long one agent step, its retry included, may run before its session is stopped and the flow run pauses.</summary>
     public TimeSpan AgentStepLimit { get; init; } = DefaultAgentStepLimit;
+
+    /// <summary>
+    /// How long a hosted module's watch call may run before the daemon treats it as failed, cancels its token,
+    /// and tries the request again on the watch retry's backoff (<see cref="Modules.ModuleWatches"/>); two
+    /// minutes by default. Only a test shortens it.
+    /// </summary>
+    public TimeSpan WatchCallLimit { get; init; } = DefaultWatchCallLimit;
 
     /// <summary>
     /// What the trigger loop awaits after each follower of a flow run's end is decided and before the
