@@ -24,7 +24,8 @@ namespace Coanda.Tests.Daemon.FlowRuns;
 
 /// <summary>
 /// A session principal reads, moves parcels, sets fields, and drafts project definitions only in the
-/// project its session is bound to, at every service the registry opens to the Agent role; the owner and
+/// project its session is bound to, at every service the registry opens to the Agent role, and moves and
+/// sets fields there only on the parcel its own flow run runs on; the owner and
 /// the daemon's own Agent-role principals, which carry no session, are answered as before in every project.
 /// </summary>
 public sealed class SessionProjectScopeTests
@@ -98,7 +99,7 @@ public sealed class SessionProjectScopeTests
     }
 
     [Fact]
-    public async Task A_session_moves_parcels_sets_fields_and_drafts_project_definitions_only_in_its_bound_project_and_a_loop_principal_in_both()
+    public async Task A_session_moves_and_sets_fields_only_on_its_own_flow_runs_parcel_drafts_only_in_its_bound_project_and_a_loop_principal_acts_in_both()
     {
         await using ModuleNode node = await StartAsync();
         ParcelService parcels = node.Services.GetRequiredService<ParcelService>();
@@ -123,8 +124,34 @@ public sealed class SessionProjectScopeTests
             Assert.DoesNotContain(await elsewhere.Query<Definition>().ToListAsync(None), d => d.Status == DefinitionStatus.Draft);
         }
 
-        Assert.Equal("paused", (await parcels.MoveAsync(Session, Bound, mine.Id, "paused", None)).Stage);
-        Assert.Equal(FieldValue.OfText("Mine."), (await parcels.SetFieldAsync(Session, Bound, mine.Id, "objective", FieldValue.OfText("Mine."), None)).Fields["objective"]);
+        // Inside its bound project, a session running a flow run moves and sets fields only on that flow run's parcel.
+        (Guid ownParcelId, Guid ownFlowRunId, _) = await node.DispatchedAsync(Bound);
+        SessionBinding binding = new(Bound, ownFlowRunId, Ids.New());
+        Principal running = Principal.ForSession(binding);
+        string notOwn = $"{SessionScope.BoundRule(binding)}; parcel {Ids.Short(mine.Id)} is not parcel {Ids.Short(ownParcelId)}, and a session moves and sets fields only on the parcel its flow run runs on.";
+        DomainException moveMine = await Assert.ThrowsAsync<DomainException>(() => parcels.MoveAsync(running, Bound, mine.Id, "paused", ownFlowRunId, None));
+        DomainException setMine = await Assert.ThrowsAsync<DomainException>(
+            () => parcels.SetFieldAsync(running, Bound, mine.Id, "objective", FieldValue.OfText("Not mine."), None));
+        Assert.Equal(notOwn, moveMine.Message);
+        Assert.Equal(notOwn, setMine.Message);
+        Assert.Single(await EventsAsync(store, Bound, mine.Id));
+
+        // A session bound to a flow run the project does not hold owns no parcel at all.
+        string noFlowRun = $"{SessionScope.BoundRule(BindingOf(Session))}; project '{Bound}' holds no flow run {Ids.Short(BindingOf(Session).FlowRunId)}, so the session moves and sets fields on no parcel.";
+        DomainException unbound = await Assert.ThrowsAsync<DomainException>(() => parcels.MoveAsync(Session, Bound, ownParcelId, "paused", None));
+        Assert.Equal(noFlowRun, unbound.Message);
+        DomainException unboundSet = await Assert.ThrowsAsync<DomainException>(
+            () => parcels.SetFieldAsync(Session, Bound, ownParcelId, "objective", FieldValue.OfText("Not mine."), None));
+        Assert.Equal(noFlowRun, unboundSet.Message);
+
+        int ownEvents = (await EventsAsync(store, Bound, ownParcelId)).Count;
+        Assert.Equal(FieldValue.OfText("Mine."), (await parcels.SetFieldAsync(running, Bound, ownParcelId, "objective", FieldValue.OfText("Mine."), None)).Fields["objective"]);
+        // A move that names no flow run is still refused on a parcel a live flow run holds; one made for its own flow run moves it.
+        DomainException held = await Assert.ThrowsAsync<DomainException>(() => parcels.MoveAsync(running, Bound, ownParcelId, "paused", None));
+        Assert.StartsWith($"Parcel {Ids.Short(ownParcelId)} is held by flow run {Ids.Short(ownFlowRunId)}", held.Message, StringComparison.Ordinal);
+        Assert.Equal("paused", (await parcels.MoveAsync(running, Bound, ownParcelId, "paused", ownFlowRunId, None)).Stage);
+        Assert.Equal(ownEvents + 2, (await EventsAsync(store, Bound, ownParcelId)).Count);
+
         Assert.Equal(Session.Id, (await definitions.DraftParcelTypeAsync(Session, DefinitionScope.Project, Bound, drafted, null, None)).DraftedBy);
 
         // A daemon loop's principal carries no session, and moves and sets fields in both projects.
@@ -165,7 +192,10 @@ public sealed class SessionProjectScopeTests
 
     /// <summary>The refusal a session bound to <see cref="Bound"/> gets in <paramref name="project"/>, naming both projects.</summary>
     private static string Refusal(string project) =>
-        $"{SessionScope.BoundRule(Session.Session ?? throw new InvalidOperationException("The session principal carries no binding."))}; project '{project}' is not project '{Bound}', and a session reads, moves parcels, sets fields, and drafts project definitions only in the project its session is bound to.";
+        $"{SessionScope.BoundRule(BindingOf(Session))}; project '{project}' is not project '{Bound}', and a session reads, moves parcels, sets fields, and drafts project definitions only in the project its session is bound to.";
+
+    private static SessionBinding BindingOf(Principal principal) =>
+        principal.Session ?? throw new InvalidOperationException("The session principal carries no binding.");
 
     private static string OriginOf(string project) => $"test:{project}";
 

@@ -1,5 +1,6 @@
 using Coanda.Core;
 using Coanda.Core.Definitions;
+using Coanda.Core.FlowRuns;
 using Coanda.Core.Registry;
 
 namespace Coanda.Daemon.FlowRuns;
@@ -7,7 +8,8 @@ namespace Coanda.Daemon.FlowRuns;
 /// <summary>
 /// What narrows a session principal, one resolved from an agent step's session token, beyond the
 /// registry's role check: it reads, moves parcels, sets fields, and drafts project definitions only in
-/// the project its session is bound to, and it records on its own flow run alone
+/// the project its session is bound to, it moves and sets fields only on the parcel its own flow run runs
+/// on, and it records on its own flow run alone
 /// (<see cref="FlowRunService"/> holds it to that). The test is the principal's session binding, never
 /// its role: the daemon's own loop principals are Agent-role principals with no session, and act in
 /// every project. Every principal without a session passes each check untouched.
@@ -40,6 +42,32 @@ public static class SessionScope
         {
             throw new DomainException(
                 $"{BoundRule(bound)}; '{name.Trim()}' is drafted in {scope} scope, and a session drafts definitions only in project scope, in project '{bound.Project}'.");
+        }
+    }
+
+    /// <summary>
+    /// Refuses a session principal a move or a field set on the parcel <paramref name="parcelId"/> unless
+    /// <paramref name="boundFlowRun"/>, the flow run its session is bound to as read from the parcel's project
+    /// (null when the project holds none with that id), runs on that parcel. A chain runs on one parcel, so a
+    /// later flow run of the chain is bound to the same parcel.
+    /// </summary>
+    public static void RequireOwnParcel(Principal principal, Guid parcelId, FlowRun? boundFlowRun)
+    {
+        if (principal.Session is not { } bound)
+        {
+            return;
+        }
+
+        if (boundFlowRun is null)
+        {
+            throw new DomainException(
+                $"{BoundRule(bound)}; project '{bound.Project}' holds no flow run {Ids.Short(bound.FlowRunId)}, so the session moves and sets fields on no parcel.");
+        }
+
+        if (boundFlowRun.ParcelId != parcelId)
+        {
+            throw new DomainException(
+                $"{BoundRule(bound)}; parcel {Ids.Short(parcelId)} is not parcel {Ids.Short(boundFlowRun.ParcelId)}, and a session moves and sets fields only on the parcel its flow run runs on.");
         }
     }
 

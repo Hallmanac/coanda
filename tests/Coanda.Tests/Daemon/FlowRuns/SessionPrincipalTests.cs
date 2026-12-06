@@ -160,7 +160,7 @@ public sealed class SessionPrincipalTests
     }
 
     [Fact]
-    public async Task A_session_reads_moves_and_sets_fields_on_parcels_of_its_bound_project_only_and_a_refusal_names_both_projects()
+    public async Task A_session_reads_only_in_its_bound_project_moves_and_sets_fields_only_on_its_own_flow_runs_parcel_and_a_refusal_names_both_projects()
     {
         using var temp = new TemporaryHome();
         var executor = new GatedExecutor(BuildScript());
@@ -173,7 +173,7 @@ public sealed class SessionPrincipalTests
         await executor.Collecting.WaitAsync(Patience);
         using var session = new DaemonClient(temp.Home, AccessOf(executor, own.Id).Token);
 
-        // Neither parcel is held by a live flow run, so a move made on nobody's behalf is the decider's to allow.
+        // Neither of these parcels is held by a live flow run, so only the session scope refuses a move of either.
         ParcelView mine = await owner.PostAsync<ParcelView>("/parcels", new ParcelAddRequest(Project, "task", "Mine", null), None);
         ParcelView theirs = await owner.PostAsync<ParcelView>("/parcels", new ParcelAddRequest(Other, "task", "Theirs", null), None);
         string refusal = $"A session's principal records only on flow run {Ids.Short(own.Id)} in project '{Project}'*project '{Other}' is not project '{Project}'*";
@@ -195,15 +195,33 @@ public sealed class SessionPrincipalTests
         Assert.Single(await EventsAsync(daemon, Other, theirs.Id));
         Assert.Equal("refine", (await owner.GetAsync<ParcelView>($"/parcels/{theirs.Id}?project={Other}", None)).Stage);
 
-        Assert.Equal("paused", (await session.PostAsync<ParcelView>("/parcels/move", new ParcelMoveRequest(Project, mine.Id, "paused"), None)).Stage);
+        // Inside its bound project, the session moves and sets fields only on the parcel its own flow run runs on.
+        string notOwn = $"A session's principal records only on flow run {Ids.Short(own.Id)} in project '{Project}'*parcel {Ids.Short(mine.Id)} is not parcel {Ids.Short(own.ParcelId)}*";
+        Func<Task>[] another =
+        [
+            () => session.PostAsync<ParcelView>("/parcels/move", new ParcelMoveRequest(Project, mine.Id, "paused"), None),
+            () => session.PostAsync<ParcelView>("/parcels/set-field", new ParcelSetFieldRequest(Project, mine.Id, "objective", FieldValue.OfText("Not mine.")), None),
+        ];
+        foreach (Func<Task> call in another)
+        {
+            DomainException refused = await Assert.ThrowsAsync<DomainException>(call);
+            Assert.Matches(WildcardPattern.ToRegex(notOwn), refused.Message);
+        }
+
+        Assert.Single(await EventsAsync(daemon, Project, mine.Id));
+
         ParcelView set = await session.PostAsync<ParcelView>(
-            "/parcels/set-field", new ParcelSetFieldRequest(Project, mine.Id, "objective", FieldValue.OfText("Mine.")), None);
+            "/parcels/set-field", new ParcelSetFieldRequest(Project, own.ParcelId, "objective", FieldValue.OfText("Mine.")), None);
         Assert.Equal(FieldValue.OfText("Mine."), set.Fields.Single(f => f.Name == "objective").Value);
+        // The route's move names no flow run, so its own parcel, which its live flow run holds, does not move for it.
+        DomainException held = await Assert.ThrowsAsync<DomainException>(
+            () => session.PostAsync<ParcelView>("/parcels/move", new ParcelMoveRequest(Project, own.ParcelId, "paused"), None));
+        Assert.StartsWith($"Parcel {Ids.Short(own.ParcelId)} is held by flow run {Ids.Short(own.Id)}", held.Message, StringComparison.Ordinal);
         Assert.Equivalent(
             await owner.GetAsync<List<ParcelView>>($"/parcels?project={Project}", None),
             await session.GetAsync<List<ParcelView>>($"/parcels?project={Project}", None),
             strict: true);
-        Assert.Equivalent(set, await session.GetAsync<ParcelView>($"/parcels/{mine.Id}?project={Project}", None), strict: true);
+        Assert.Equivalent(set, await session.GetAsync<ParcelView>($"/parcels/{own.ParcelId}?project={Project}", None), strict: true);
 
         await daemon.StopAsync(None);
     }
