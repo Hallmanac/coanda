@@ -149,6 +149,38 @@ public sealed class FlowRunEndTriggerTests
     }
 
     [Fact]
+    public async Task A_trigger_titling_its_parcel_with_the_flow_run_field_names_the_ended_flow_run_and_a_flow_run_filter_matches_that_end_alone()
+    {
+        using var temp = new TemporaryHome();
+        Guid named = Guid.Empty;
+        Guid other = Guid.Empty;
+        Guid namedEnd = Guid.Empty;
+        Guid otherEnd = Guid.Empty;
+        await SeedAsync(temp, async seeded =>
+        {
+            await TriggerAsync(seeded.Store, Creating("by-id", TriggerEvent.FlowRunEndedKind, Fields(("flow", Source.Name)), titleField: "flow-run"));
+            named = await TaskAsync(seeded.Store, "Named by its id");
+            other = await TaskAsync(seeded.Store, "Not named");
+            namedEnd = await seeded.EndedAsync(named, Source);
+            otherEnd = await seeded.EndedAsync(other, Source);
+            await TriggerAsync(
+                seeded.Store,
+                Creating("one-end", TriggerEvent.FlowRunEndedKind, Fields(("flow", Source.Name), ("flow-run", namedEnd.ToString())), titleField: "flow-run"));
+            await MarkAsync(seeded.Store, "Marker");
+        });
+
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, None);
+        using var client = new DaemonClient(temp.Home);
+        await ParcelTitledAsync(client, "Marker");
+
+        await AssertCreatedAsync(daemon, client, named, namedEnd, namedEnd.ToString(), "by-id");
+        await AssertCreatedAsync(daemon, client, other, otherEnd, otherEnd.ToString(), "by-id");
+        await AssertCreatedAsync(daemon, client, named, namedEnd, namedEnd.ToString(), "one-end");
+        Assert.DoesNotContain(await CreatedAsync(client, other), p => p.CreatedBy == CreatedFor(otherEnd, "one-end"));
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
     public async Task A_trigger_fires_on_the_end_of_a_flow_that_closes_its_parcel()
     {
         using var temp = new TemporaryHome();
