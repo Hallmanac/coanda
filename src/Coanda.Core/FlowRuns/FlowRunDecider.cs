@@ -582,6 +582,28 @@ public static class FlowRunDecider
         {
             throw new DomainException("A measurement is never negative: tokens, cost, turns, and duration are zero or more.");
         }
+
+        long?[] counts = [measurement.InputTokens, measurement.OutputTokens, measurement.CacheReadTokens, measurement.CacheWriteTokens];
+        switch (counts.Count(count => count is not null))
+        {
+            case 0:
+                return;
+            case < 4:
+                throw new DomainException(
+                    "A measurement splits its tokens into input, output, cache read, and cache write counts all together; only some were given.");
+        }
+
+        if (counts.Any(count => count < 0))
+        {
+            throw new DomainException("A measurement's token counts are never negative: input, output, cache read, and cache write are zero or more.");
+        }
+
+        Int128 sum = counts.Aggregate(Int128.Zero, (total, count) => total + (count ?? 0L));
+        if (sum != measurement.Tokens)
+        {
+            throw new DomainException(
+                $"A measurement's input, output, cache read, and cache write tokens sum to its total; they sum to {sum}, and its total is {measurement.Tokens}.");
+        }
     }
 
     /// <summary>
