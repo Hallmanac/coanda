@@ -111,13 +111,23 @@ public sealed class DefinitionResolver(IDocumentStore store)
         return [.. resolved.Select(d => ParcelType.FromJson(d.Content))];
     }
 
+    /// <summary>
+    /// The published definitions of the kind that can govern <paramref name="project"/>: the project-scope
+    /// ones of the project from its tenant, and the owner-scope and module-scope ones from the node tenant. A
+    /// module-scope or owner-scope definition in the project's tenant, which an earlier import may have
+    /// stored, governs nothing: only this node's own module and owner definitions hold those scopes.
+    /// </summary>
     private async Task<IReadOnlyList<Definition>> PublishedAsync(string project, DefinitionKind kind, CancellationToken cancellationToken)
     {
         Tenants.RequireProject(project);
 
         IReadOnlyList<Definition> fromProject = await PublishedInAsync(project, kind, cancellationToken);
         IReadOnlyList<Definition> fromNode = await PublishedInAsync(Tenants.Node, kind, cancellationToken);
-        return [.. fromProject, .. fromNode];
+        return
+        [
+            .. fromProject.Where(d => d.Scope == DefinitionScope.Project && string.Equals(d.Project, project, StringComparison.Ordinal)),
+            .. fromNode.Where(d => d.Scope != DefinitionScope.Project),
+        ];
     }
 
     private async Task<IReadOnlyList<Definition>> PublishedInAsync(string tenant, DefinitionKind kind, CancellationToken cancellationToken)
