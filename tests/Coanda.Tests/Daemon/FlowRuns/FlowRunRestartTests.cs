@@ -385,7 +385,7 @@ public sealed class FlowRunRestartTests
             await flowRuns.RecordResultAsync(
                 Principal.LocalOwner, Project, flowRun.Id, "worktree", SoftwareSteps.Worktree, JsonSerializer.SerializeToElement(new { verdict = "done" }), None);
             await flowRuns.StartStepAsync(Principal.LocalOwner, Project, flowRun.Id, "build", None);
-            await flowRuns.SpawnedAsync(Principal.LocalOwner, Project, flowRun.Id, "build", SoftwareAgents.Build.Hash, SoftwareAgents.Build.Model, None);
+            await flowRuns.SpawnedAsync(Principal.LocalOwner, Project, flowRun.Id, "build", SoftwareAgents.Build.Hash, SoftwareAgents.Build.Model, [], None);
             flowRunId = flowRun.Id;
         }
 

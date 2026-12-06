@@ -764,6 +764,28 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
             given = resolved;
         }
 
+        List<LaunchedSkill> launchedSkills = [];
+        foreach (SessionSkill skill in given)
+        {
+            try
+            {
+                launchedSkills.Add(new LaunchedSkill(
+                    skill.Name,
+                    skill.Module,
+                    skill.Version ?? throw new InvalidOperationException($"The skill '{skill.Name}' of module '{skill.Module}' was resolved without its module's version."),
+                    FolderHash.Of(skill.Source)));
+            }
+            catch (Exception unreadable) when (unreadable is IOException or UnauthorizedAccessException)
+            {
+                await PauseAsync(
+                    principal, project, flowRun.Id,
+                    $"Step '{step.Name}' cannot record the skill '{skill.Name}' of module '{skill.Module}' its session is given, because the skill's folder could not be read to hash it: {unreadable.Message}",
+                    FlowRunLevers.PerformAgain(step.Name),
+                    cancellationToken);
+                return null;
+            }
+        }
+
         Parcel parcel = await parcels.ShowAsync(principal, project, flowRun.ParcelId, cancellationToken)
             ?? throw new DomainException($"No parcel {Ids.Short(flowRun.ParcelId)} in project '{project}'.");
         ParcelType type = await parcels.TypeVersionAsync(principal, project, parcel.TypeHash, cancellationToken)
@@ -803,7 +825,8 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
         Guid? launch = null;
         try
         {
-            FlowRun spawned = await flowRuns.SpawnedAsync(principal, project, flowRun.Id, step.Name, published.ContentHash, agent.Model, cancellationToken);
+            FlowRun spawned = await flowRuns.SpawnedAsync(
+                principal, project, flowRun.Id, step.Name, published.ContentHash, agent.Model, launchedSkills, cancellationToken);
             launch = spawned.Current?.LaunchId
                 ?? throw new InvalidOperationException($"The launch of step '{step.Name}' on flow run {Ids.Short(flowRun.Id)} was recorded without a launch id.");
             Launching(launch.Value, here: true);

@@ -631,6 +631,37 @@ public sealed class LedgerImportTests
     }
 
     [Fact]
+    public async Task A_peers_agent_step_spawned_carrying_skills_imports_with_every_entry_intact_and_one_written_before_skills_imports_with_none()
+    {
+        await using Peers peers = await Peers.StartAsync();
+        PeerChain peer = peers.Vouched();
+        Guid flowRun = Ids.New();
+        LaunchedSkill[] skills =
+        [
+            new("check", "lint", "2.0.0", FileHash.Of("check"u8)),
+            new("greet", "docs", "1.0.0", FileHash.Of("greet"u8)),
+        ];
+        var model = new ModelSpec("claude-code", "claude-sonnet-5-5", "high");
+        peer.Add(new FlowRunStarted(flowRun, Ids.New(), "build", 1, "sha256:flow", "peer", "implement", StepKind.AgentStep, "implementer", At), flowRun);
+        peer.Add(new AgentStepSpawned(flowRun, "implement", "implementer", "sha256:agent", model, At, Ids.New(), skills), flowRun);
+        peer.Add(new AgentStepSpawned(flowRun, "implement", "implementer", "sha256:agent", model, At, Ids.New(), []), flowRun);
+        StoredEvent current = peer.Stored(new AgentStepSpawned(flowRun, "implement", "implementer", "sha256:agent", model, At, Ids.New()));
+        JsonObject earlier = JsonNode.Parse(current.Data)?.AsObject() ?? throw new InvalidOperationException("The event is not a JSON object.");
+        earlier.Remove("skills");
+        peer.Add(new StoredEvent(current.Type, earlier.ToJsonString()), flowRun);
+        await peers.PushAsync(peers.Root, peer);
+
+        LedgerImportReport report = await peers.Node.Import.ImportAsync(Alpha, None);
+
+        Assert.Equal(new OriginImport(peer.Origin, 4, 4, null), Of(report, peer));
+        AgentStepSpawned[] spawned = [.. (await peers.Node.EventsAsync(Alpha)).Select(e => e.Data).OfType<AgentStepSpawned>()];
+        Assert.Equal(3, spawned.Length);
+        Assert.Equal(skills, spawned[0].Skills);
+        Assert.Equal([], spawned[1].Skills);
+        Assert.Null(spawned[2].Skills);
+    }
+
+    [Fact]
     public async Task An_external_event_imported_from_a_peer_is_the_event_a_later_recording_of_its_kind_and_external_id_returns()
     {
         await using Peers peers = await Peers.StartAsync();

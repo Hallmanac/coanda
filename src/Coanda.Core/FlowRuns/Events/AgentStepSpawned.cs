@@ -10,7 +10,10 @@ namespace Coanda.Core.FlowRuns.Events;
 /// performs the resume the visit held, if any. <paramref name="LaunchId"/> is the value the daemon
 /// assigned this launch, which tells it apart from every other launch of the visit. A launch
 /// recorded before the hash and the model spec were carried replays with both null, and one
-/// recorded before launches carried an id replays with none.
+/// recorded before launches carried an id replays with none. <paramref name="Skills"/> lists every
+/// skill the launch gave its session, in the order the agent names them, and is empty when the agent
+/// names none; a launch recorded before launches carried skills replays with no list at all, so
+/// "given no skills" and "not recorded" read apart.
 /// </summary>
 public sealed record AgentStepSpawned(
     Guid FlowRunId,
@@ -19,4 +22,5 @@ public sealed record AgentStepSpawned(
     string? AgentHash,
     ModelSpec? Model,
     DateTimeOffset SpawnedAt,
-    Guid? LaunchId = null);
+    Guid? LaunchId = null,
+    IReadOnlyList<LaunchedSkill>? Skills = null);

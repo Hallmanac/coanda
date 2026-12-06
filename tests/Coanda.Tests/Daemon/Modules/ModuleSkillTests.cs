@@ -2,6 +2,8 @@ using Coanda.Cli;
 using Coanda.Core;
 using Coanda.Core.Agents;
 using Coanda.Core.Definitions;
+using Coanda.Core.FlowRuns;
+using Coanda.Core.FlowRuns.Events;
 using Coanda.Core.Flows;
 using Coanda.Core.Registry;
 using Coanda.Daemon;
@@ -13,6 +15,8 @@ using Coanda.Daemon.FlowRuns;
 using Coanda.Daemon.Modules;
 using Coanda.Daemon.Projects;
 using Coanda.Tests.Daemon.FlowRuns;
+using Fisher;
+using JasperFx.Events;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Coanda.Tests.Daemon.Modules;
@@ -186,9 +190,16 @@ public sealed class ModuleSkillTests
         Assert.Equal("written", ended.Outcome);
         ScriptedSpawn spawn = Assert.Single(executor.Spawns);
         Assert.Equal(["check", "greet"], spawn.Skills);
+        string check = Path.Combine(lint.SkillsPath, "check");
+        string greet = Path.Combine(docs.SkillsPath, "greet");
         Assert.Equal(
-            [new SessionSkill("check", "lint", Path.Combine(lint.SkillsPath, "check")), new SessionSkill("greet", "docs", Path.Combine(docs.SkillsPath, "greet"))],
+            [new SessionSkill("check", "lint", check, "2.0.0"), new SessionSkill("greet", "docs", greet, "1.0.0")],
             daemon.Services.GetRequiredService<ModuleSkills>().Resolve("writer", ["check", "greet"], Project, ["docs", "lint"], out _));
+
+        // the launch records every skill it gave, in the order the agent names them, and the visit holds them
+        LaunchedSkill[] given = [new("check", "lint", "2.0.0", FolderHash.Of(check)), new("greet", "docs", "1.0.0", FolderHash.Of(greet))];
+        Assert.Equal(given, Assert.Single(await LaunchesAsync(daemon, ended.Id)).Skills);
+        Assert.Equal(given, (await VisitAsync(daemon, ended.Id)).Skills);
 
         await daemon.StopAsync(None);
     }
@@ -210,10 +221,17 @@ public sealed class ModuleSkillTests
         await Publishing.FlowAsync(daemon, Project, OneAgentStep with { Name = "plain", Steps = [OneAgentStep.Steps[0] with { Agent = SoftwareAgents.Build.Name }] });
         using var client = new DaemonClient(temp.Home);
 
-        await RunAsync(client, "Composed skill", "ended");
-        await RunAsync(client, "No skill", "ended", "plain");
+        FlowRunView composed = await RunAsync(client, "Composed skill", "ended");
+        FlowRunView plain = await RunAsync(client, "No skill", "ended", "plain");
 
         Assert.Equal([["review-style"], []], executor.Spawns.Select(s => s.Skills));
+        string version = (await ModuleArtifact.ReadAsync(software, None)).Version;
+        Assert.Equal(
+            [new LaunchedSkill("review-style", "software", version, FolderHash.Of(Path.Combine(software, "skills", "review-style")))],
+            Assert.Single(await LaunchesAsync(daemon, composed.Id)).Skills);
+        // a launch whose agent names no skills records an empty list, not none
+        Assert.Equal([], Assert.Single(await LaunchesAsync(daemon, plain.Id)).Skills);
+        Assert.Equal([], (await VisitAsync(daemon, plain.Id)).Skills);
         Assert.Equal([new ModuleSkill("review-style", Path.Combine(software, "skills", "review-style"))], daemon.Services.GetRequiredService<ModuleSkills>().Of("software"));
 
         await daemon.StopAsync(None);
@@ -264,6 +282,85 @@ public sealed class ModuleSkillTests
         }
 
         await daemon.StopAsync(None);
+    }
+
+    [Theory]
+    [InlineData("gone")]
+    [InlineData("link")]
+    public async Task A_skill_folder_that_cannot_be_read_to_hash_it_pauses_before_the_launch_leaving_its_spawn_unused(string unreadable)
+    {
+        if (unreadable == "link" && OperatingSystem.IsWindows())
+        {
+            return; // Creating a link there needs a privilege the test runner may not hold.
+        }
+
+        using var temp = new TemporaryHome();
+        using StandInModuleDirectory docs = StandInModuleDirectory.Write("docs", "1.0.0");
+        using StandInModuleDirectory lint = StandInModuleDirectory.Write("lint", "2.0.0");
+        string greet = docs.WriteSkill("greet", "Say hello.");
+        string check = lint.WriteSkill("check", "Check it.");
+        ScriptedExecutor executor = Writes(1);
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor, ModulePaths = [docs.Path, lint.Path] }, None);
+        await PrepareAsync(daemon, Writer("greet", "check"), "software", "docs", "lint");
+        using var client = new DaemonClient(temp.Home);
+
+        // after the daemon read the skills at start, so resolution still finds the folder
+        string moved = check + "-aside";
+        string link = Path.Combine(check, "secret.md");
+        if (unreadable == "gone")
+        {
+            Directory.Move(check, moved);
+        }
+        else
+        {
+            File.CreateSymbolicLink(link, Path.Combine(greet, "SKILL.md"));
+        }
+
+        FlowRunView paused = await RunAsync(client, "Unreadable", "paused");
+
+        Assert.StartsWith(
+            "Step 'write' cannot record the skill 'check' of module 'lint' its session is given, because the skill's folder could not be read to hash it: ",
+            paused.PauseReason,
+            StringComparison.Ordinal);
+        Assert.Equal(FlowRunLevers.PerformAgain("write"), paused.Lever);
+        Assert.Equal(1, paused.Spawns);
+        Assert.Empty(executor.Spawns);
+        Assert.Empty(await LaunchesAsync(daemon, paused.Id));
+
+        // once the folder reads again, performing the step again uses that spawn and records what it read
+        if (unreadable == "gone")
+        {
+            Directory.Move(moved, check);
+        }
+        else
+        {
+            File.Delete(link);
+        }
+
+        await daemon.Services.GetRequiredService<FlowRunService>().ResumeAsync(Principal.LocalOwner, Project, paused.Id, "The folder is back.", null, None);
+        FlowRunView resumed = await FlowRunDriver.UntilAsync(client, Project, paused.Id, "ended");
+        Assert.Equal(1, resumed.Spawns);
+        Assert.Equal(
+            [new LaunchedSkill("greet", "docs", "1.0.0", FolderHash.Of(greet)), new LaunchedSkill("check", "lint", "2.0.0", FolderHash.Of(check))],
+            Assert.Single(await LaunchesAsync(daemon, paused.Id)).Skills);
+
+        await daemon.StopAsync(None);
+    }
+
+    /// <summary>The launches the flow run recorded, in order.</summary>
+    private static async Task<IReadOnlyList<AgentStepSpawned>> LaunchesAsync(RunningDaemon daemon, Guid flowRunId)
+    {
+        await using IQuerySession events = daemon.Services.GetRequiredService<IDocumentStore>().QuerySession(Project);
+        IReadOnlyList<IEvent> stream = await events.Events.FetchStreamAsync(flowRunId, token: None);
+        return [.. stream.Select(e => e.Data).OfType<AgentStepSpawned>()];
+    }
+
+    /// <summary>The flow run's latest step visit.</summary>
+    private static async Task<FlowRunStepEntry> VisitAsync(RunningDaemon daemon, Guid flowRunId)
+    {
+        FlowRun flowRun = await daemon.Services.GetRequiredService<FlowRunService>().ShowAsync(Principal.LocalOwner, Project, flowRunId, None)
+            ?? throw new InvalidOperationException("The flow run is gone.");
+        return flowRun.Steps[^1];
     }
 
     private static ScriptedExecutor Writes(int answers) => new(new Dictionary<string, IReadOnlyList<ScriptEntry>>

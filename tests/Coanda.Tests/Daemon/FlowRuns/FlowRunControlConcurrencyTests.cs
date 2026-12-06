@@ -113,7 +113,7 @@ public sealed class FlowRunControlConcurrencyTests
         await flowRuns.RecordResultAsync(
             Runner, Project, flowRun.Id, "worktree", SoftwareSteps.Worktree, JsonSerializer.SerializeToElement(new { verdict = "done" }), None);
         await flowRuns.StartStepAsync(Runner, Project, flowRun.Id, "build", None);
-        return await flowRuns.SpawnedAsync(Runner, Project, flowRun.Id, "build", SoftwareAgents.Build.Hash, SoftwareAgents.Build.Model, None);
+        return await flowRuns.SpawnedAsync(Runner, Project, flowRun.Id, "build", SoftwareAgents.Build.Hash, SoftwareAgents.Build.Model, [], None);
     }
 
     private static async Task<IReadOnlyList<Type>> EventsAsync(IDocumentStore store, Guid flowRunId)

@@ -23,6 +23,13 @@ public sealed record FlowRunStepEntry
     /// <summary>The model spec of the agent an agent step visit last launched or recorded its answer from.</summary>
     public ModelSpec? Model { get; init; }
 
+    /// <summary>
+    /// The skills an agent step visit's latest launch gave its session, as that launch recorded them:
+    /// empty when the agent named none, and null until the visit launches or when its launch was
+    /// recorded before launches carried skills. A later launch of the visit replaces them.
+    /// </summary>
+    public IReadOnlyList<LaunchedSkill>? Skills { get; init; }
+
     public JsonElement? Answer { get; init; }
     public Measurement? Measurement { get; init; }
 

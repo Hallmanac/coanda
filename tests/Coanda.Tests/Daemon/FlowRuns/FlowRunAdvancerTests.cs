@@ -768,7 +768,7 @@ public sealed class FlowRunAdvancerTests
                 Principal.LocalOwner, Project, flowRun.Id, "worktree", SoftwareSteps.Worktree, JsonSerializer.SerializeToElement(new { verdict = "done" }), None);
             await flowRuns.StartStepAsync(Principal.LocalOwner, Project, flowRun.Id, "build", None);
             Guid session = Ids.New();
-            await flowRuns.SpawnedAsync(Principal.LocalOwner, Project, flowRun.Id, "build", SoftwareAgents.Build.Hash, SoftwareAgents.Build.Model, None);
+            await flowRuns.SpawnedAsync(Principal.LocalOwner, Project, flowRun.Id, "build", SoftwareAgents.Build.Hash, SoftwareAgents.Build.Model, [], None);
             await flowRuns.SessionOpenedAsync(Principal.LocalOwner, Project, flowRun.Id, "build", session, None);
             await flowRuns.RecordAnswerAsync(
                 Principal.LocalOwner, Project, flowRun.Id, "build", "build", session, SoftwareAgents.Build.Hash, SoftwareAgents.Build.Model,

@@ -100,7 +100,7 @@ public sealed class AttentionListTests
         FlowRun flowRun = await flowRuns.StartAsync(Owner, project, parcelId, "build", None);
         await flowRuns.RecordResultAsync(Owner, project, flowRun.Id, "worktree", SoftwareSteps.Worktree, Json("""{"verdict":"done","path":"/tmp/wt","reused":false}"""), None);
         await flowRuns.StartStepAsync(Owner, project, flowRun.Id, "build", None);
-        return await flowRuns.SpawnedAsync(Owner, project, flowRun.Id, "build", "agenthash", Model, None);
+        return await flowRuns.SpawnedAsync(Owner, project, flowRun.Id, "build", "agenthash", Model, [], None);
     }
 
     /// <summary>Gives every event of <paramref name="stream"/> in <paramref name="project"/> the record the import saves with another node's line.</summary>

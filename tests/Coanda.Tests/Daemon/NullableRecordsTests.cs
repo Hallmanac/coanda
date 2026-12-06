@@ -21,7 +21,7 @@ namespace Coanda.Tests.Daemon;
 
 /// <summary>
 /// Two records earlier builds wrote are current shapes, not earlier ones, so a home holding them starts
-/// and reads normally: an <c>agent_step_spawned</c> with no agent hash, model, or launch id, and a deferred
+/// and reads normally: an <c>agent_step_spawned</c> with no agent hash, model, launch id, or skills, and a deferred
 /// follow with no closes flag, which reads as not closing. A <c>flow_run_resumed</c> recorded before
 /// resumes carried answers is a current shape too, and reads with no answer.
 /// </summary>
@@ -32,7 +32,7 @@ public sealed class NullableRecordsTests
     private static readonly CancellationToken None = CancellationToken.None;
 
     [Fact]
-    public async Task A_home_holding_an_agent_step_spawned_with_no_agent_hash_model_or_launch_id_starts_and_reads_it()
+    public async Task A_home_holding_an_agent_step_spawned_with_no_agent_hash_model_launch_id_or_skills_starts_and_reads_it()
     {
         using var temp = new TemporaryHome();
         NodeHome home = temp.Home;
@@ -56,12 +56,12 @@ public sealed class NullableRecordsTests
             await session.SaveChangesAsync(None);
         }
 
-        // As the builds before the agent hash, model, and launch id wrote it: without those members at all.
+        // As the builds before the agent hash, model, launch id, and skills wrote it: without those members at all.
         SqliteConnection.ClearAllPools();
         using (SqliteConnection connection = RecordHomes.Open(home.DatabasePath))
         using (SqliteCommand earlier = connection.CreateCommand())
         {
-            earlier.CommandText = "UPDATE fi_events SET data = json_remove(data, '$.agentHash', '$.model', '$.launchId') WHERE type = 'agent_step_spawned'";
+            earlier.CommandText = "UPDATE fi_events SET data = json_remove(data, '$.agentHash', '$.model', '$.launchId', '$.skills') WHERE type = 'agent_step_spawned'";
             Assert.Equal(1, earlier.ExecuteNonQuery());
         }
 
@@ -69,12 +69,46 @@ public sealed class NullableRecordsTests
         FlowRun read = await daemon.Services.GetRequiredService<FlowRunService>().ShowAsync(Principal.LocalOwner, Alpha, flowRunId, None)
             ?? throw new InvalidOperationException("The flow run is gone.");
         FlowRunStepEntry step = Assert.Single(read.Steps);
-        Assert.Equal(("implement", "implementer", null, null), (step.Step, step.Performer, step.AgentHash, step.Model));
+        Assert.Equal(("implement", "implementer", null, null, null), (step.Step, step.Performer, step.AgentHash, step.Model, step.Skills));
 
         await using IQuerySession events = daemon.Services.GetRequiredService<IDocumentStore>().QuerySession(Alpha);
         IReadOnlyList<IEvent> stream = await events.Events.FetchStreamAsync(flowRunId, token: None);
         AgentStepSpawned spawned = Assert.Single(stream.Select(e => e.Data).OfType<AgentStepSpawned>());
-        Assert.Equal((null, null, null), (spawned.AgentHash, spawned.Model, spawned.LaunchId));
+        Assert.Equal((null, null, null, null), (spawned.AgentHash, spawned.Model, spawned.LaunchId, spawned.Skills));
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_launch_carrying_skills_reads_back_from_the_store_with_every_entry_intact_and_an_empty_list_stays_empty()
+    {
+        using var temp = new TemporaryHome();
+        NodeHome home = temp.Home;
+        RecordHomes.Restore(home, RecordHomes.RebuiltByEe75e50);
+        Guid flowRunId = Ids.New();
+        var at = new DateTimeOffset(2026, 12, 6, 6, 0, 0, TimeSpan.Zero);
+        LaunchedSkill[] skills =
+        [
+            new("check", "lint", "2.0.0", FileHash.Of("check"u8)),
+            new("greet", "docs", "1.0.0-beta.1", FileHash.Of("greet"u8)),
+        ];
+        await using (IDocumentStore store = StoreConfiguration.Open(home.DatabasePath))
+        {
+            await using IDocumentSession session = store.LightweightSession(Alpha);
+            session.Events.StartStream<FlowRun>(
+                flowRunId,
+                new FlowRunStarted(flowRunId, Ids.New(), "build", 1, "sha256:flow", Principal.LocalOwner.Id, "implement", StepKind.AgentStep, "implementer", at),
+                new AgentStepSpawned(flowRunId, "implement", "implementer", "sha256:agent", new ModelSpec("claude-code", "claude-sonnet-5-5", "high"), at, Ids.New(), skills),
+                new AgentStepSpawned(flowRunId, "implement", "implementer", "sha256:agent", new ModelSpec("claude-code", "claude-sonnet-5-5", "high"), at, Ids.New(), []));
+            await session.SaveChangesAsync(None);
+        }
+
+        await using RunningDaemon daemon = await Daemons.StartAsync(home, None);
+        await using IQuerySession events = daemon.Services.GetRequiredService<IDocumentStore>().QuerySession(Alpha);
+        IReadOnlyList<IEvent> stream = await events.Events.FetchStreamAsync(flowRunId, token: None);
+        AgentStepSpawned[] spawned = [.. stream.Select(e => e.Data).OfType<AgentStepSpawned>()];
+        Assert.Equal(2, spawned.Length);
+        Assert.Equal(skills, spawned[0].Skills);
+        Assert.Equal([], spawned[1].Skills);
         await daemon.StopAsync(None);
     }
 

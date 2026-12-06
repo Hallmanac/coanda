@@ -135,13 +135,20 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
 
     /// <summary>
     /// Records that the agent step <paramref name="step"/> launched its agent, with the agent's content
-    /// hash and model spec, on the spawn its visit last counted.
+    /// hash and model spec and the skills it gave its session, on the spawn its visit last counted.
     /// </summary>
     public Task<FlowRun> SpawnedAsync(
-        Principal principal, string project, Guid flowRunId, string step, string agentHash, ModelSpec model, CancellationToken cancellationToken) =>
+        Principal principal,
+        string project,
+        Guid flowRunId,
+        string step,
+        string agentHash,
+        ModelSpec model,
+        IReadOnlyList<LaunchedSkill> skills,
+        CancellationToken cancellationToken) =>
         WriteAsync(
             "flow-run.spawn", principal, project, flowRunId,
-            (flow, flowRun) => FlowRunDecider.Spawn(flow, flowRun, step, agentHash, model, clock.GetUtcNow()),
+            (flow, flowRun) => FlowRunDecider.Spawn(flow, flowRun, step, agentHash, model, skills, clock.GetUtcNow()),
             (flowRun, spawned) => flowRun.Apply(spawned),
             cancellationToken);
 

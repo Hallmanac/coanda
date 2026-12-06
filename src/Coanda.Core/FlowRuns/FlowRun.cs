@@ -181,8 +181,8 @@ public sealed class FlowRun
     /// <summary>
     /// The current visit launched its agent on the spawn it last counted; nothing more is counted.
     /// The launch performs the resume the visit held, so a restart that launches it again is not a
-    /// resume. The visit holds the launched agent's hash and model spec, and no session until the
-    /// executor returns one for this launch.
+    /// resume. The visit holds the launched agent's hash and model spec and the skills the launch
+    /// gave its session, and no session until the executor returns one for this launch.
     /// </summary>
     public void Apply(AgentStepSpawned spawned)
     {
@@ -192,6 +192,7 @@ public sealed class FlowRun
             ResumedAt = null,
             AgentHash = spawned.AgentHash,
             Model = spawned.Model,
+            Skills = spawned.Skills,
             SessionId = null,
             LaunchId = spawned.LaunchId,
         });
