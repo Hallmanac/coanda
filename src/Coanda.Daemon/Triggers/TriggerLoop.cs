@@ -1665,8 +1665,9 @@ public sealed class TriggerLoop(
     /// the target's flow on it, both as a Member-role principal whose id is <paramref name="key"/>. Before anything is
     /// created, the target's type must resolve in the project, its flow be a published flow of the project that accepts
     /// the type, and <paramref name="fields"/> carry the field the target titles the parcel with, within a parcel title's
-    /// cap; the value is never shortened. When the project already has a parcel recording that origin, from this node or
-    /// another, nothing is created; when this node created it and it has no flow run, as after a stop between the
+    /// cap, and every event field the target fills a field of its parcel from (<see cref="FieldValues"/>); the value is
+    /// never shortened. The parcel holds those values from its creation, recorded in the same save. When the project
+    /// already has a parcel recording that origin, from this node or another, nothing is created; when this node created it and it has no flow run, as after a stop between the
     /// creation and the start, the target's flow starts on it, whatever the trigger's hourly cap. Otherwise a trigger at its
     /// hourly cap in the project creates nothing (<see cref="WithinCapAsync"/>).
     /// </summary>
@@ -1714,11 +1715,49 @@ public sealed class TriggerLoop(
                 $"It titles its parcel with the field '{titleField}' of {cause}, whose value is {length} characters long, and a parcel's title holds at most {ParcelCaps.TitleLength}; the value is not shortened, so no parcel was created and no flow run started.");
         }
 
-        Parcel parcel = await parcels.AddAsync(principal, project, type.Name, title, null, key, derivedFrom, cancellationToken);
+        IReadOnlyList<(string Field, FieldValue Value)> values = FieldValues(target, type, fields, cause);
+        Parcel parcel = await parcels.AddAsync(principal, project, type.Name, title, null, key, derivedFrom, values, blockedBy: [], cancellationToken);
         logger.LogInformation(
             "Trigger {Trigger} created parcel {Parcel} of type '{Type}' in project {Project} for {Cause}.",
             trigger.Key, Ids.Short(parcel.Id), type.Name, project, cause);
         await StartAsync(principal, project, parcel.Id, flow.Name, $"trigger {trigger.Key}", cancellationToken);
+    }
+
+    /// <summary>
+    /// The values <paramref name="target"/> fills the fields of its parcel with: for each field it names, the value of the
+    /// event field named for it in <paramref name="fields"/>, shaped as the field's kind on <paramref name="type"/> takes it:
+    /// the text itself, a list holding that one value, or a reference whose identifier is the value, with no URL. It refuses
+    /// a field the type does not declare, matched exactly as the type spells it, and an event field the event does not
+    /// carry. Every other rule a value is held to (no empty value, the caps, a field a module owns) is the creation's
+    /// (<see cref="ParcelService.AddAsync(Principal, string, string, string, string?, string?, DerivedFrom?, IReadOnlyList{ValueTuple{string, FieldValue}}, IReadOnlyList{Guid}, CancellationToken)"/>),
+    /// which refuses it before anything is saved.
+    /// </summary>
+    private static IReadOnlyList<(string Field, FieldValue Value)> FieldValues(
+        CreateParcelTarget target, ParcelType type, IReadOnlyDictionary<string, string> fields, string cause)
+    {
+        List<(string Field, FieldValue Value)> values = [];
+        foreach ((string field, string eventField) in (target.Fields ?? new Dictionary<string, string>()).OrderBy(f => f.Key, StringComparer.Ordinal))
+        {
+            FieldDeclaration declared = type.Field(field)
+                ?? throw new DomainException(
+                    $"It fills the field '{field}' of its parcel, which parcel type '{type.Name}' does not declare, so no parcel was created.");
+            if (!fields.TryGetValue(eventField, out string? carried))
+            {
+                throw new DomainException(
+                    $"It fills the field '{field}' of its parcel from the event field '{eventField}', which {cause} does not carry, so no parcel was created.");
+            }
+
+            // An event read from the wire can carry a field with no value at all; the creation refuses it as empty.
+            string value = carried ?? string.Empty;
+            values.Add((field, declared.Kind switch
+            {
+                FieldKinds.TextList => FieldValue.OfItems(value),
+                FieldKinds.Reference => FieldValue.OfReference(value),
+                _ => FieldValue.OfText(value),
+            }));
+        }
+
+        return values;
     }
 
     /// <summary>
