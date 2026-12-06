@@ -129,6 +129,12 @@ public sealed class ParcelShowCommand : AsyncCommand<ParcelIdSettings>
         }
 
         table.AddRow("Flow run", parcel.LiveFlowRunId is Guid flowRun ? flowRun.ToString() : "none");
+        table.AddRow(ParcelRendering.OriginRow(parcel));
+        foreach (string[] row in ParcelRendering.RelationRows(parcel))
+        {
+            table.AddRow(row);
+        }
+
         foreach (string[] row in ParcelRendering.FieldRows(parcel))
         {
             table.AddRow(row);
@@ -228,6 +234,35 @@ public sealed class ParcelCloseCommand : AsyncCommand<ParcelCloseSettings>
         ParcelView parcel = await client.PostAsync<ParcelView>(
             "/parcels/close", new ParcelCloseRequest(project, found.Id, settings.Resolution, settings.Reason), cancellationToken);
         AnsiConsole.MarkupLineInterpolated($"Closed {Ids.Short(parcel.Id)} as {parcel.Resolution}.");
+        return 0;
+    }
+}
+
+public sealed class ParcelRelateSettings : ParcelIdSettings
+{
+    [CommandOption("--blocked-by <OTHER>")]
+    [Description("The parcel that blocks this one, by its id or its short form: while it is open, a flow bound to a stage this parcel enters waits.")]
+    public required string BlockedBy { get; init; }
+}
+
+/// <summary>
+/// Records that one parcel is blocked by another. A full id for the other parcel goes to the daemon as it is,
+/// so a parcel the project does not hold is refused there, with the rule's own words; a short form is looked
+/// up among the project's parcels first.
+/// </summary>
+public sealed class ParcelRelateCommand : AsyncCommand<ParcelRelateSettings>
+{
+    protected override async Task<int> ExecuteAsync(CommandContext context, ParcelRelateSettings settings, CancellationToken cancellationToken)
+    {
+        using var client = new DaemonClient(NodeHome.Resolve());
+        string project = settings.ResolveProject();
+        ParcelView found = await ParcelLookup.FindAsync(client, project, settings.Id, cancellationToken);
+        Guid blocker = Guid.TryParse(settings.BlockedBy, out Guid id)
+            ? id
+            : (await ParcelLookup.FindAsync(client, project, settings.BlockedBy, cancellationToken)).Id;
+        ParcelView parcel = await client.PostAsync<ParcelView>(
+            "/parcels/relate", new ParcelRelateRequest(project, found.Id, RelationKinds.BlockedBy, blocker), cancellationToken);
+        AnsiConsole.MarkupLineInterpolated($"Recorded that {Ids.Short(parcel.Id)} is blocked by {Ids.Short(blocker)}.");
         return 0;
     }
 }
