@@ -44,8 +44,9 @@ public sealed class HostedModules(IReadOnlyDictionary<string, ModuleHostAdapter>
     }
 
     /// <summary>
-    /// Waits on every module's health and asks it to describe itself, refusing an answer that names a
-    /// step without the module's own prefix, or an argument, result, or setting's schema the daemon
+    /// Waits on every module's health and asks it to describe itself, refusing an answer that gives a module
+    /// API version other than the one the daemon speaks (<see cref="ModuleApi.Version"/>), that names a step
+    /// or an external event kind without the module's own prefix, or an argument, result, or setting's schema the daemon
     /// cannot read or that refers to anything outside its own document, and a hosted module that a
     /// stand-in's settings schema also names. Each schema is read from its own text alone: nothing is
     /// fetched or read to resolve a reference.
@@ -56,6 +57,18 @@ public sealed class HostedModules(IReadOnlyDictionary<string, ModuleHostAdapter>
         {
             await adapter.HealthAsync(cancellationToken);
             DescribeAnswer answer = await adapter.DescribeAsync(cancellationToken);
+            if (answer.ModuleApiVersion != ModuleApi.Version)
+            {
+                throw new DomainException(
+                    $"Module '{module}' speaks module API version {answer.ModuleApiVersion}; this daemon speaks version {ModuleApi.Version}.");
+            }
+
+            if (answer.EventKinds.FirstOrDefault(k => !string.Equals(ModuleNames.PrefixOf(k.Kind), module, StringComparison.Ordinal)) is { } foreign)
+            {
+                throw new DomainException(
+                    $"Module '{module}' describes the external event kind '{foreign.Kind}'; a module's event kinds carry its own name before a slash, '{module}/<name>'.");
+            }
+
             Dictionary<string, JsonSchema> results = new(StringComparer.Ordinal);
             Dictionary<string, JsonSchema> arguments = new(StringComparer.Ordinal);
             foreach (StepDescription step in answer.Steps)
