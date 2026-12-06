@@ -26,7 +26,7 @@ public sealed class FlowRunListCommand : AsyncCommand<FlowRunListSettings>
 
         if (flowRuns.Count == 0)
         {
-            AnsiConsole.MarkupLineInterpolated($"Parcel {Ids.Short(parcel.Id)} has no flow runs.");
+            AnsiConsole.MarkupLine(Printable.Interpolated($"Parcel {Ids.Short(parcel.Id)} has no flow runs."));
             return 0;
         }
 
@@ -38,7 +38,7 @@ public sealed class FlowRunListCommand : AsyncCommand<FlowRunListSettings>
 
         foreach (FlowRunView flowRun in flowRuns)
         {
-            table.AddRow([.. FlowRunRendering.ListRow(flowRun).Select(Markup.Escape)]);
+            table.AddRow([.. FlowRunRendering.ListRow(flowRun).Select(Printable.Markup)]);
         }
 
         AnsiConsole.Write(table);
@@ -87,7 +87,7 @@ public sealed class FlowRunPauseCommand : AsyncCommand<FlowRunPauseSettings>
         // A missing reason goes to the daemon as an empty one, so the service decides whether the flow run can pause before asking for it.
         FlowRunView flowRun = await client.PostAsync<FlowRunView>(
             $"/flow-runs/{found.Id}/pause", new FlowRunPauseRequest(project, settings.Reason ?? string.Empty), cancellationToken);
-        AnsiConsole.MarkupLineInterpolated($"Flow run {Ids.Short(flowRun.Id)} is {flowRun.Status} at {flowRun.CurrentStep}; resume it to perform that step again.");
+        AnsiConsole.MarkupLine(Printable.Interpolated($"Flow run {Ids.Short(flowRun.Id)} is {flowRun.Status} at {flowRun.CurrentStep}; resume it to perform that step again."));
         return 0;
     }
 }
@@ -108,7 +108,7 @@ public sealed class FlowRunStopCommand : AsyncCommand<FlowRunStopSettings>
         FlowRunView found = await FlowRunLookup.FindAsync(client, project, settings.Id, cancellationToken);
         FlowRunView flowRun = await client.PostAsync<FlowRunView>(
             $"/flow-runs/{found.Id}/stop", new FlowRunStopRequest(project, settings.Reason ?? string.Empty), cancellationToken);
-        AnsiConsole.MarkupLineInterpolated($"Flow run {Ids.Short(flowRun.Id)} is {flowRun.Status}; parcel {Ids.Short(flowRun.ParcelId)} is free to move or close.");
+        AnsiConsole.MarkupLine(Printable.Interpolated($"Flow run {Ids.Short(flowRun.Id)} is {flowRun.Status}; parcel {Ids.Short(flowRun.ParcelId)} is free to move or close."));
         return 0;
     }
 }
@@ -133,7 +133,7 @@ public sealed class FlowRunResumeCommand : AsyncCommand<FlowRunResumeSettings>
         FlowRunView found = await FlowRunLookup.FindAsync(client, project, settings.Id, cancellationToken);
         FlowRunView flowRun = await client.PostAsync<FlowRunView>(
             $"/flow-runs/{found.Id}/resume", new FlowRunResumeRequest(project, settings.Note, settings.Answer), cancellationToken);
-        AnsiConsole.MarkupLineInterpolated($"Flow run {Ids.Short(flowRun.Id)} is {flowRun.Status} at {flowRun.CurrentStep}; the daemon advances it from there.");
+        AnsiConsole.MarkupLine(Printable.Interpolated($"Flow run {Ids.Short(flowRun.Id)} is {flowRun.Status} at {flowRun.CurrentStep}; the daemon advances it from there."));
         return 0;
     }
 }
@@ -158,7 +158,7 @@ public sealed class FlowStartCommand : AsyncCommand<FlowStartSettings>
         ParcelView parcel = await ParcelLookup.FindAsync(client, project, settings.Parcel, cancellationToken);
         FlowRunView flowRun = await client.PostAsync<FlowRunView>(
             "/flow-runs", new FlowRunStartRequest(project, parcel.Id, settings.Flow), cancellationToken);
-        AnsiConsole.MarkupLineInterpolated($"Started flow run {Ids.Short(flowRun.Id)} of {flowRun.FlowName} on parcel {Ids.Short(parcel.Id)}.");
+        AnsiConsole.MarkupLine(Printable.Interpolated($"Started flow run {Ids.Short(flowRun.Id)} of {flowRun.FlowName} on parcel {Ids.Short(parcel.Id)}."));
         return 0;
     }
 }

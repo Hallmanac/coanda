@@ -95,4 +95,19 @@ public sealed class AttentionCommandTests
         Assert.Equal("/attention", AttentionRendering.PathFor(null));
         Assert.Equal("/attention?project=a%20b", AttentionRendering.PathFor("a b"));
     }
+
+    [Fact]
+    public void A_pause_reason_holding_an_escape_sequence_prints_as_escaped_text()
+    {
+        var entry = new AttentionView(
+            "alpha", Guid.Parse("0192a3b4-0000-7000-8000-00000000abcd"), Guid.Parse("0192a3b4-0000-7000-8000-00000000ef01"),
+            "A [bracketed] title", "build", "review", "Waiting \u001B[2J\u001B]0;owned\u0007 on [someone]", "coa flow-run resume",
+            new DateTimeOffset(2026, 11, 20, 9, 10, 0, TimeSpan.Zero));
+
+        string[] row = AttentionRendering.Row(entry);
+
+        Assert.Equal(@"Waiting \u001B[2J\u001B]0;owned\u0007 on [someone]", row[6]);
+        Assert.Equal("A [bracketed] title", row[3]);
+        Assert.All(row, cell => Assert.DoesNotContain(cell, PrintableTests.IsControl));
+    }
 }

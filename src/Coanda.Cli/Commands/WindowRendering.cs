@@ -5,7 +5,8 @@ namespace Coanda.Cli.Commands;
 
 /// <summary>
 /// What <c>coa window attach</c> and <c>coa window show</c> print, as plain text built from the daemon's
-/// views alone, which carry neither the window's inbox address nor its token.
+/// views alone, which carry neither the window's inbox address nor its token. Every line has its control
+/// characters escaped, so a delivery's recorded failure cannot drive the terminal.
 /// </summary>
 internal static class WindowRendering
 {
@@ -17,28 +18,28 @@ internal static class WindowRendering
     public static IReadOnlyList<string> Attached(WindowAttachedView attached) =>
         attached.ReplacedAttachedAt is { } replaced
             ? [
-                $"This session is now the window of project '{attached.Project}', attached at {Time(attached.AttachedAt)}.",
+                $"This session is now the window of project '{Printable.Text(attached.Project)}', attached at {Time(attached.AttachedAt)}.",
                 $"It replaces the window attached at {Time(replaced)}.",
             ]
-            : [$"This session is now the window of project '{attached.Project}', attached at {Time(attached.AttachedAt)}."];
+            : [$"This session is now the window of project '{Printable.Text(attached.Project)}', attached at {Time(attached.AttachedAt)}."];
 
     /// <summary>What a show prints: whether a window is attached and since when, and its latest delivery and failure.</summary>
     public static IReadOnlyList<string> Shown(WindowView window)
     {
         if (window.AttachedAt is not { } attachedAt)
         {
-            return [$"No window is attached to project '{window.Project}'."];
+            return [$"No window is attached to project '{Printable.Text(window.Project)}'."];
         }
 
         string delivered = window.LastDeliveredAt is { } deliveredAt
             ? $"Last delivered: {Time(deliveredAt)}."
             : "Nothing has been delivered to it yet.";
         string failed = window.LastFailedAt is { } failedAt
-            ? $"Last failed delivery: {Time(failedAt)}: {window.LastFailure}"
+            ? $"Last failed delivery: {Time(failedAt)}: {Printable.Text(window.LastFailure)}"
             : "No delivery to it has failed.";
         return
         [
-            $"A window has been attached to project '{window.Project}' since {Time(attachedAt)}.",
+            $"A window has been attached to project '{Printable.Text(window.Project)}' since {Time(attachedAt)}.",
             delivered,
             failed,
         ];

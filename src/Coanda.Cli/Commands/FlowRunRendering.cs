@@ -7,7 +7,8 @@ namespace Coanda.Cli.Commands;
 
 /// <summary>
 /// What <c>coa flow-run list</c> and <c>coa flow-run show</c> print, as plain text built from the
-/// daemon's views alone, so a test over the endpoints can read exactly what a person would.
+/// daemon's views alone, so a test over the endpoints can read exactly what a person would. The lines
+/// <see cref="Show"/> returns are printable as they are; the list's cells are escaped where they are printed.
 /// </summary>
 internal static class FlowRunRendering
 {
@@ -59,7 +60,9 @@ internal static class FlowRunRendering
             lines.AddRange(Entries(step));
         }
 
-        return lines;
+        // An answer or a result is an agent's or a module's text, member names included, so every line is
+        // printed with its control characters escaped and a line break in a value cannot start a new line.
+        return [.. lines.Select(Printable.Text)];
     }
 
     /// <summary>The step, the agent or system step it names, and, once recorded, what came back.</summary>

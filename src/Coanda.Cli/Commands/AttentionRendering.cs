@@ -6,7 +6,8 @@ namespace Coanda.Cli.Commands;
 
 /// <summary>
 /// What <c>coa attention list</c> asks the daemon and prints, as plain text built from the daemon's views
-/// alone, so a test over the endpoint can read exactly what a person would.
+/// alone, so a test over the endpoint can read exactly what a person would. Every row and sentence it returns
+/// has its control characters escaped; the command escapes the row's cells as markup where it prints them.
 /// </summary>
 internal static class AttentionRendering
 {
@@ -27,7 +28,7 @@ internal static class AttentionRendering
             ? "/attention"
             : $"/attention?project={Uri.EscapeDataString(project)}";
 
-    public static string[] Row(AttentionView entry) =>
+    public static string[] Row(AttentionView entry) => Escaped(
     [
         entry.Project,
         Ids.Short(entry.FlowRunId),
@@ -38,11 +39,13 @@ internal static class AttentionRendering
         entry.Reason,
         entry.Lever,
         entry.PausedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
-    ];
+    ]);
 
     /// <summary>The sentence printed when nothing is paused, in <paramref name="project"/> when one was named.</summary>
     public static string Nothing(string? project) =>
         project is null
             ? "No flow run this node started is paused."
-            : $"No flow run this node started is paused in project '{project.Trim()}'.";
+            : $"No flow run this node started is paused in project '{Printable.Text(project.Trim())}'.";
+
+    private static string[] Escaped(string[] cells) => [.. cells.Select(Printable.Text)];
 }

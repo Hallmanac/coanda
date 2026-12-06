@@ -72,6 +72,37 @@ public sealed class ParcelRenderingTests
         Assert.Equal(["Origin", ParcelRendering.NoOrigin], ParcelRendering.OriginRow(added));
     }
 
+    [Fact]
+    public void Show_prints_a_title_and_a_text_value_holding_an_escape_sequence_as_escaped_text_and_a_line_feed_across_two_lines()
+    {
+        var parcel = new ParcelView(
+            Guid.Empty, "coanda", "task", "0123456789abcdef", "refine", "Title \u001B[2J cleared", "brian", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch,
+            null, null, null,
+            [
+                new ParcelFieldView("objective", FieldKinds.Text, FieldValue.OfText("Objective \u001B]0;owned\u0007 titled")),
+                new ParcelFieldView("notes", FieldKinds.Text, FieldValue.OfText("First [line]\nSecond line")),
+            ],
+            [],
+            null);
+
+        List<string[]> rows = [.. ParcelRendering.ShowRows(parcel)];
+        Assert.Contains(["Title", @"Title \u001B[[2J cleared"], rows);
+        Assert.Contains(["objective", @"Objective \u001B]]0;owned\u0007 titled"], rows);
+        Assert.Contains(["notes", "First [[line]]\nSecond line"], rows);
+
+        string printed = PrintableTests.Written(console =>
+        {
+            console.Write(ParcelRendering.ShowTable(parcel));
+            return 0;
+        }, out _);
+        Assert.DoesNotContain(printed, character => PrintableTests.IsControl(character) && character is not '\n' and not '\r');
+        Assert.Contains(@"Title \u001B[2J cleared", printed, StringComparison.Ordinal);
+        Assert.Contains(@"Objective \u001B]0;owned\u0007 titled", printed, StringComparison.Ordinal);
+        string first = Assert.Single(printed.Split('\n'), line => line.Contains("First [line]", StringComparison.Ordinal));
+        Assert.DoesNotContain("Second line", first, StringComparison.Ordinal);
+        Assert.Single(printed.Split('\n'), line => line.Contains("Second line", StringComparison.Ordinal));
+    }
+
     private static ParcelView Parcel(IReadOnlyList<ParcelRelation> relations, string? origin) => new(
         Guid.Empty, "coanda", "task", "0123456789abcdef", "refine", "x", "brian", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, null, null, null,
         [], relations, origin);
