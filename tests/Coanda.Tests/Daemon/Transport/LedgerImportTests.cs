@@ -472,6 +472,13 @@ public sealed class LedgerImportTests
         LedgerImportReport report = await peers.Node.Import.ImportAsync(Alpha, None);
 
         AssertStopped(report, peer, ImportFaultKind.EarlierShape, at: 2, stored: 1);
+        if (shape == "unknown-type")
+        {
+            // A type this version has no event type for may come from a version before or after this one.
+            Assert.Equal(
+                "Line 2 is a 'project_required_checks_set', a type this version of coa has no event type for: an earlier or a later shape, which import refuses.",
+                Of(report, peer).Fault?.Reason);
+        }
     }
 
     [Theory]

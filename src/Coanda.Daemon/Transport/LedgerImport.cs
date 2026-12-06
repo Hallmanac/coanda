@@ -745,7 +745,7 @@ public sealed class LedgerImport(
         long sequence = line.Content.Sequence;
         if (!eventTypes.Value.TryGetValue(stored.Type, out Type? type))
         {
-            return (null, new ImportFault(sequence, ImportFaultKind.EarlierShape, $"Line {sequence} is a '{stored.Type}', a type this version of coa has no event type for: an earlier shape, which import refuses."));
+            return (null, new ImportFault(sequence, ImportFaultKind.EarlierShape, $"Line {sequence} is a '{stored.Type}', a type this version of coa has no event type for: an earlier or a later shape, which import refuses."));
         }
 
         // The line is judged before its signer is, so its data may be anything a key put in it: whatever
