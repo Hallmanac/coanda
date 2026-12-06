@@ -7,14 +7,16 @@ namespace Coanda.Daemon.Windows;
 
 /// <summary>
 /// How the deliver-to-window step names an entry of a project's attention and renders entries into the one
-/// message it sends. Each parcel title, reason, and lever is set inside the fences an agent step's context
-/// uses (<see cref="Fences.Inline"/>), under a sentence saying the fenced values are data
-/// (<see cref="Fences.MessageFraming"/>), and is first shortened to <see cref="LongestValue"/> characters
-/// and marked as shortened, so a message holding one entry stays far inside what an inbox reads.
+/// message it sends. Every string the daemon does not compose itself (the project name, each parcel title,
+/// reason, and lever, and the flow and step names that registration or a definition supplies) is folded onto
+/// one line and set inside the fences an agent step's context uses (<see cref="Fences.Inline"/>), below the
+/// sentence that opens the message and says the fenced values are data (<see cref="Fences.MessageFraming"/>),
+/// and is first shortened to <see cref="LongestValue"/> characters and marked as shortened, so no value can
+/// start a line of its own and a message holding one entry stays far inside what an inbox reads.
 /// </summary>
 public static class WindowEntries
 {
-    /// <summary>The most characters of a parcel title, a reason, or a lever a message carries.</summary>
+    /// <summary>The most characters of any one fenced value a message carries: the project name, a parcel title, a flow or step name, a reason, or a lever.</summary>
     public const int LongestValue = 2_000;
 
     /// <summary>
@@ -31,12 +33,12 @@ public static class WindowEntries
     public static string MessageOf(string project, IReadOnlyList<AttentionEntry> entries)
     {
         var message = new StringBuilder();
+        message.Append(Fences.MessageFraming).Append('\n');
         string count = entries.Count.ToString(CultureInfo.InvariantCulture);
         string opening = entries.All(e => e.FlowRunId is not null)
-            ? $"Coanda has {(entries.Count == 1 ? "1 paused flow run" : $"{count} paused flow runs")} in project '{project}' that this node started and this window has not been sent, oldest pause first. Each one waits on a person; its lever says what resumes it."
-            : $"Coanda has {(entries.Count == 1 ? "1 entry" : $"{count} entries")} of attention in project '{project}' that this window has not been sent, oldest first: paused flow runs this node started, and parcels held because a parcel blocking them closed without releasing them. Each one waits on a person; its lever says what moves it.";
+            ? $"Coanda has {(entries.Count == 1 ? "1 paused flow run" : $"{count} paused flow runs")} in project {Fenced(project)} that this node started and this window has not been sent, oldest pause first. Each one waits on a person; its lever says what resumes it."
+            : $"Coanda has {(entries.Count == 1 ? "1 entry" : $"{count} entries")} of attention in project {Fenced(project)} that this window has not been sent, oldest first: paused flow runs this node started, and parcels held because a parcel blocking them closed without releasing them. Each one waits on a person; its lever says what moves it.";
         message.Append(opening).Append('\n');
-        message.Append(Fences.MessageFraming).Append('\n');
         int position = 0;
         foreach (AttentionEntry entry in entries)
         {
@@ -47,12 +49,12 @@ public static class WindowEntries
             {
                 message.Append(CultureInfo.InvariantCulture, $"{position}. Flow run {flowRun}, paused at {at}\n");
                 message.Append(CultureInfo.InvariantCulture, $"   Parcel {entry.ParcelId}, titled {Fenced(entry.ParcelTitle)}\n");
-                message.Append(CultureInfo.InvariantCulture, $"   Flow {entry.FlowName}, step {entry.Step}\n");
+                message.Append(CultureInfo.InvariantCulture, $"   Flow {Fenced(entry.FlowName)}, step {Fenced(entry.Step)}\n");
             }
             else
             {
                 message.Append(CultureInfo.InvariantCulture, $"{position}. Parcel {entry.ParcelId}, held at {at}, titled {Fenced(entry.ParcelTitle)}\n");
-                message.Append(CultureInfo.InvariantCulture, $"   Flow {entry.FlowName}, not started\n");
+                message.Append(CultureInfo.InvariantCulture, $"   Flow {Fenced(entry.FlowName)}, not started\n");
             }
 
             message.Append(CultureInfo.InvariantCulture, $"   Reason: {Fenced(entry.Reason)}\n");
