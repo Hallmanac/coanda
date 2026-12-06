@@ -125,6 +125,39 @@ public sealed class SkillRetryTests : IDisposable
     }
 
     [Fact]
+    public async Task A_retry_onto_changed_skills_stops_the_session_before_the_flow_run_shows_the_pause()
+    {
+        Guid flowRunId = Guid.Empty;
+        List<string> statusesAtStop = [];
+        var executor = new GatedExecutor(new ScriptedExecutor(Answers()))
+        {
+            BeforeStop = async _ =>
+            {
+                using var reader = new DaemonClient(temp.Home);
+                FlowRunView now = await FlowRunDriver.ShowAsync(reader, Project, flowRunId);
+                lock (statusesAtStop)
+                {
+                    statusesAtStop.Add(now.Status);
+                }
+            },
+        };
+        await using RunningDaemon daemon = await StartAsync(executor, docs, lint);
+        using var client = new DaemonClient(temp.Home);
+        flowRunId = await StartFlowRunAsync(client, "Stopped first");
+        await executor.Holding.WaitAsync(TestPatience.Bound);
+
+        Change(greet, "edited", "scripts/run.sh");
+        executor.Open();
+        await FlowRunDriver.UntilAsync(client, Project, flowRunId, "paused");
+
+        SessionHandle session = Assert.Single(executor.Inner.Spawns).Handle;
+        Assert.Equal([session], executor.Inner.Stops);
+        Assert.Equal(["running"], statusesAtStop);
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
     public async Task A_retry_whose_skill_folder_is_gone_pauses_naming_that_skill_alone()
     {
         var executor = new GatedExecutor(new ScriptedExecutor(Answers()));
