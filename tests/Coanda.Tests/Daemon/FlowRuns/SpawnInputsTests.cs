@@ -85,7 +85,7 @@ public sealed class SpawnInputsTests
                 # `Render the record`
 
                 - Parcel: {parcel.Id}
-                - Type: task
+                - Type: `task`
                 - Stage: build
                 - Title: `Render the record`
 

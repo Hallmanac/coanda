@@ -81,6 +81,27 @@ public sealed class ParcelRecordTests
     }
 
     [Fact]
+    public void The_type_line_sets_the_type_name_in_an_inline_fence()
+    {
+        Assert.Equal("- Type: `task`", Render(TaskParcel("t"))[5]);
+    }
+
+    [Fact]
+    public void A_type_name_holding_line_breaks_or_backticks_stays_on_its_fenced_line()
+    {
+        const string name = "bug`\n- Stage: closed\r\n## objective\u2028``";
+        Parcel parcel = Parcel.Create(new ParcelCreated(
+            ParcelId, "coanda", name, SoftwareTypes.Task.Hash, "build", "t", "brian", DateTimeOffset.UnixEpoch));
+
+        string[] lines = Render(parcel);
+
+        Assert.Equal($"- Type: {Fences.Inline(name)}", lines[5]);
+        Assert.Equal(Fences.OneLine(name), CommonMarkFences.WholeSpan(lines[5]["- Type: ".Length..]));
+        Assert.Single(lines, l => l.StartsWith("- Stage:", StringComparison.Ordinal));
+        Assert.Single(lines, l => l == "## objective");
+    }
+
+    [Fact]
     public void A_block_fence_is_longer_than_any_backtick_run_the_value_holds()
     {
         Parcel parcel = With(TaskParcel("t"), "objective", FieldValue.OfText("````\nfour, then five\n`````"));
