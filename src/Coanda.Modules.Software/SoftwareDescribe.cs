@@ -24,7 +24,9 @@ public static class SoftwareDescribe
     /// repo's primary branch, as an object from a repo's name to its branch; the build and test commands,
     /// which default to <see cref="SoftwareSettings.DefaultBuild"/> and <see cref="SoftwareSettings.DefaultTest"/>;
     /// and the checks a merge waits for. None is required, so a project missing one is still configured. A
-    /// step that needs a primary branch for its repo pauses naming the setting when it has none; the
+    /// step that needs a primary branch for a repo the setting names none for uses the default branch the
+    /// repo's remote reports; it pauses naming the setting only when the remote reports none the step can
+    /// use, and pauses to be performed again when the remote cannot be read. The
     /// build and test commands fall back to their defaults; and a merge with no checks named waits on every
     /// check reported on the head instead, under the settle rule <see cref="GatedMergeStep"/> states for a
     /// head with none reported, so naming checks is how a project makes it wait for a check that has not

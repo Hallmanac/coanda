@@ -291,7 +291,11 @@ public sealed class ParcelService(IDocumentStore store, TimeProvider clock, Gate
         return await definitions.ResolveParcelTypesAsync(tenant, cancellationToken);
     }
 
-    /// <summary>A parcel is created only in a registered project, so the software system steps have a repository to act on.</summary>
+    /// <summary>
+    /// A parcel is created only in a registered project. A registered project may have no repo, which this
+    /// check does not prevent: a software step that acts on a repo pauses when it finds none, and the checkout
+    /// step answers done without a checkout for a parcel whose type names no repo.
+    /// </summary>
     private async Task RequireRegisteredAsync(string project, CancellationToken cancellationToken)
     {
         if (await ProjectService.FindAsync(store, project, cancellationToken) is null)
