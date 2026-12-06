@@ -15,9 +15,10 @@ public static class CoreSystemSteps
     public const string MoveParcel = "move-parcel";
     public const string DeriveParcels = "derive-parcels";
     public const string DeliverToWindow = "deliver-to-window";
+    public const string WaitForDerivedParcels = "wait-for-derived-parcels";
 
     public static readonly IReadOnlyList<string> All =
     [
-        WaitForHuman, WaitForExternalEvent, Timer, EmitOutcome, MoveParcel, DeriveParcels, DeliverToWindow,
+        WaitForHuman, WaitForExternalEvent, Timer, EmitOutcome, MoveParcel, DeriveParcels, DeliverToWindow, WaitForDerivedParcels,
     ];
 }
