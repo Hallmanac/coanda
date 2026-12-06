@@ -36,4 +36,12 @@ public static class FlowRunLevers
     /// </summary>
     public static string TypeVersionKept(string type) =>
         $"Stop the flow run and add a new '{type}' parcel to derive from; the flow run's parcel keeps the earlier version of type '{type}' it was created under, so a resume pauses again.";
+
+    /// <summary>
+    /// Names the way out of a flow run whose step <paramref name="step"/> may not write the field <paramref name="field"/>
+    /// of its parcel at all: the parcel's type version declares no such field, a module owns it, or the parcel is
+    /// closed. No answer and no change a resume makes lets the step write it, so a resume pauses again.
+    /// </summary>
+    public static string FieldUnwritable(string step, string field) =>
+        $"Stop the flow run; step '{step}' may not write field '{field}' of the flow run's parcel, and no answer changes that, so a resume pauses again.";
 }
