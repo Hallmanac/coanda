@@ -29,8 +29,14 @@ namespace Coanda.Daemon.SystemSteps;
 /// entry stage it is created at, which starts as it would on a parcel blocked by nothing. Every entry is checked
 /// before any is created: its type is one the type version the flow run's parcel recorded may derive, and one the
 /// project resolves, its title is one the parcel decider accepts, each of its field values is one the parcel decider
-/// would let the step's principal set, and its <c>blockedBy</c> names distinct earlier positions; an entry refused
-/// pauses the flow run and creates nothing.
+/// would let the step's principal set, and its <c>blockedBy</c> names distinct earlier positions. A list refused
+/// creates nothing. When the step has a transition on the verdict <c>failed</c>, a refusal a different list could
+/// pass answers <c>failed</c> with a <c>reason</c> naming the step and, for an entry, its position and what refused
+/// it, so the flow can send the list back to the step that wrote it; otherwise it pauses the flow run with that
+/// reason. Four refusals always pause, since no list fixes them: a <c>from</c> step that has recorded no answer, a
+/// parcel that keeps an earlier type version which may not derive the entry's type, a parcel whose type version
+/// declares no type it may derive, and an entry naming a type the parcel's type may derive but the project resolves
+/// no parcel type of. A failure while the parcels are being created is not a refusal of the list.
 /// <para>
 /// Each derived parcel records an origin naming the answer it came from (<see cref="OriginOf"/>), so
 /// performing the step again on an answer already derived from, after a restart or a resume, reuses the
@@ -80,20 +86,20 @@ public sealed class DeriveParcelsSystemStep(ParcelService parcels, FlowRunServic
 
         if (FlowRunAnswers.Latest(flowRun, from) is not (JsonElement answer, int visit))
         {
-            return Paused(request, from, $"step '{from}' has recorded no answer on flow run {Ids.Short(request.FlowRunId)}.");
+            return Paused(request, from, $"step '{from}' has recorded no answer on flow run {Ids.Short(request.FlowRunId)}.", lever: null);
         }
 
         if (answer.ValueKind != JsonValueKind.Object
             || !answer.TryGetProperty(ParcelsMember, out JsonElement listed)
             || listed.ValueKind != JsonValueKind.Array)
         {
-            return Paused(request, from, $"the answer of step '{from}' has no '{ParcelsMember}' array.");
+            return Refused(request, from, new Refusal($"the answer of step '{from}' has no '{ParcelsMember}' array."));
         }
 
         int count = listed.GetArrayLength();
         if (count > MaxEntries)
         {
-            return Paused(request, from, $"the answer of step '{from}' lists {count} parcels, and at most {MaxEntries} are derived from one answer.");
+            return Refused(request, from, new Refusal($"the answer of step '{from}' lists {count} parcels, and at most {MaxEntries} are derived from one answer."));
         }
 
         Parcel parcel = await parcels.ShowAsync(request.Principal, request.Project, request.ParcelId, cancellationToken)
@@ -107,13 +113,13 @@ public sealed class DeriveParcelsSystemStep(ParcelService parcels, FlowRunServic
         foreach (JsonElement listedEntry in listed.EnumerateArray())
         {
             position++;
-            (Entry? entry, string? refusal, string? lever) = await CheckAsync(request, parcelType, listedEntry, position, cancellationToken);
-            if (entry is null)
+            (Entry? entry, Refusal? refusal) = await CheckAsync(request, parcelType, listedEntry, position, cancellationToken);
+            if (refusal is not null)
             {
-                return Paused(request, from, $"entry {position} of the answer of step '{from}' {refusal}", lever);
+                return Refused(request, from, refusal with { Reason = $"entry {position} of the answer of step '{from}' {refusal.Reason}" });
             }
 
-            entries.Add(entry);
+            entries.Add(entry ?? throw new InvalidOperationException("An entry the check did not refuse was not returned."));
         }
 
         Principal creator = PrincipalFor(request.FlowRunId);
@@ -138,7 +144,7 @@ public sealed class DeriveParcelsSystemStep(ParcelService parcels, FlowRunServic
     }
 
     /// <summary>
-    /// The type, the trimmed title, the field values, and the blocking positions an entry derives, or what refuses it:
+    /// The type, the trimmed title, the field values, and the blocking positions an entry derives, or the refusal of it:
     /// an entry that is not an object with a string <c>type</c> and a string <c>title</c>, a type
     /// <paramref name="parcelType"/> does not list as one it may derive or the project does not resolve, a title the
     /// parcel decider refuses, a <c>fields</c> member <see cref="CheckFields"/> refuses, or a <c>blockedBy</c> member
@@ -146,24 +152,25 @@ public sealed class DeriveParcelsSystemStep(ParcelService parcels, FlowRunServic
     /// <paramref name="parcelType"/> is an earlier version of a type whose version the project holds now may
     /// derive the entry's type, the refusal says so, since a parcel keeps the type version it was created under,
     /// and it carries the lever <see cref="FlowRunLevers.TypeVersionKept"/> in place of a resume no change can
-    /// make succeed.
+    /// make succeed. That refusal, a refusal because <paramref name="parcelType"/> declares no type it may derive,
+    /// and a type the project does not resolve are ones no list fixes (<see cref="Refusal.AnotherListPasses"/>).
     /// </summary>
-    private async Task<(Entry? Entry, string? Refusal, string? Lever)> CheckAsync(
+    private async Task<(Entry? Entry, Refusal? Refusal)> CheckAsync(
         SystemStepDispatch request, ParcelType parcelType, JsonElement entry, int position, CancellationToken cancellationToken)
     {
         if (entry.ValueKind != JsonValueKind.Object)
         {
-            return (null, "is not an object.", null);
+            return (null, new Refusal("is not an object."));
         }
 
         if (!entry.TryGetProperty("type", out JsonElement typeValue) || typeValue.ValueKind != JsonValueKind.String)
         {
-            return (null, "has no string 'type'.", null);
+            return (null, new Refusal("has no string 'type'."));
         }
 
         if (!entry.TryGetProperty("title", out JsonElement titleValue) || titleValue.ValueKind != JsonValueKind.String)
         {
-            return (null, "has no string 'title'.", null);
+            return (null, new Refusal("has no string 'title'."));
         }
 
         string typeName = typeValue.GetString() ?? string.Empty;
@@ -175,16 +182,17 @@ public sealed class DeriveParcelsSystemStep(ParcelService parcels, FlowRunServic
             ParcelType? current = await parcels.ResolveTypeAsync(request.Principal, request.Project, parcelType.Name, cancellationToken);
             string refusal = $"names the type '{typeName}', which the flow run's parcel's type '{parcelType.Name}' does not list as one it may derive; it {derives}.";
             return current is not null && current.Hash != parcelType.Hash && MayDerive(current, typeName)
-                ? (null,
+                ? (null, new Refusal(
                     $"{refusal} The parcel was created under version {parcelType.Hash} of its type and keeps that version, so the version {current.Hash} the project holds now, which may derive '{typeName}', does not apply to it; resuming cannot derive from this parcel.",
-                    FlowRunLevers.TypeVersionKept(parcelType.Name))
-                : (null, refusal, null);
+                    AnotherListPasses: false,
+                    FlowRunLevers.TypeVersionKept(parcelType.Name)))
+                : (null, new Refusal(refusal, AnotherListPasses: parcelType.Derives.Count > 0));
         }
 
         ParcelType? type = await parcels.ResolveTypeAsync(request.Principal, request.Project, typeName, cancellationToken);
         if (type is null)
         {
-            return (null, $"names the type '{typeName}', which project '{request.Project}' resolves no parcel type of.", null);
+            return (null, new Refusal($"names the type '{typeName}', which project '{request.Project}' resolves no parcel type of.", AnotherListPasses: false));
         }
 
         string title;
@@ -194,19 +202,19 @@ public sealed class DeriveParcelsSystemStep(ParcelService parcels, FlowRunServic
         }
         catch (DomainException refused)
         {
-            return (null, $"has a title the parcel decider refuses: {refused.Message}", null);
+            return (null, new Refusal($"has a title the parcel decider refuses: {refused.Message}"));
         }
 
         (IReadOnlyList<(string Field, FieldValue Value)> fields, string? fieldRefusal) = CheckFields(request, type, entry);
         if (fieldRefusal is not null)
         {
-            return (null, fieldRefusal, null);
+            return (null, new Refusal(fieldRefusal));
         }
 
         (IReadOnlyList<int> blockedBy, string? blockedByRefusal) = CheckBlockedBy(entry, position);
         return blockedByRefusal is null
-            ? (new Entry(type, title, fields, blockedBy), null, null)
-            : (null, blockedByRefusal, null);
+            ? (new Entry(type, title, fields, blockedBy), null)
+            : (null, new Refusal(blockedByRefusal));
     }
 
     /// <summary>
@@ -376,6 +384,25 @@ public sealed class DeriveParcelsSystemStep(ParcelService parcels, FlowRunServic
     private static bool MayDerive(ParcelType parcelType, string typeName) =>
         parcelType.Derives.Any(derived => DefinitionResolution.SameName(derived, typeName));
 
-    private static SystemStepAnswer.Paused Paused(SystemStepDispatch request, string from, string reason, string? lever = null) =>
-        new($"Step '{request.Step.Name}' could not derive parcels: {reason}", lever ?? FlowRunLevers.AnswerReadAgain(request.Step.Name, from));
+    /// <summary>
+    /// Why the step refused the list: the <paramref name="Reason"/>, whether a different list could pass
+    /// (<paramref name="AnotherListPasses"/>), and the lever a pause carries, or null for
+    /// <see cref="FlowRunLevers.AnswerReadAgain"/>.
+    /// </summary>
+    private sealed record Refusal(string Reason, bool AnotherListPasses = true, string? Lever = null);
+
+    /// <summary>
+    /// The answer to <paramref name="refusal"/>: <c>failed</c> with the reason a pause would carry when a different list
+    /// could pass and the step routes on <c>failed</c>, and that pause otherwise.
+    /// </summary>
+    private SystemStepAnswer Refused(SystemStepDispatch request, string from, Refusal refusal) =>
+        refusal.AnotherListPasses && SystemStepAnswer.RoutesOn(request.Step, SystemStepAnswer.FailedVerdict)
+            ? SystemStepAnswer.FailedWith(Name, ReasonFor(request, refusal.Reason))
+            : Paused(request, from, refusal.Reason, refusal.Lever);
+
+    private static SystemStepAnswer.Paused Paused(SystemStepDispatch request, string from, string reason, string? lever) =>
+        new(ReasonFor(request, reason), lever ?? FlowRunLevers.AnswerReadAgain(request.Step.Name, from));
+
+    private static string ReasonFor(SystemStepDispatch request, string reason) =>
+        $"Step '{request.Step.Name}' could not derive parcels: {reason}";
 }

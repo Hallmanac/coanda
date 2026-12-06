@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Coanda.Cli;
+using Coanda.Cli.Commands;
 using Coanda.Core.FlowRuns;
 using Coanda.Core.Flows;
 using Coanda.Core;
@@ -641,6 +642,182 @@ public sealed class DeriveParcelsFlowRunTests
         };
 
         await AssertPausesAsync(PlanAnswer, Source, flow, "step 'wait' has recorded no answer on flow run", lever: FlowRunLevers.AnswerReadAgain("derive", "wait"));
+    }
+
+    /// <summary>
+    /// <paramref name="flow"/> with its derive step also routing the verdict <c>failed</c> to <paramref name="onFailed"/>,
+    /// so a list the step refuses answers failed rather than pausing.
+    /// </summary>
+    private static Flow RoutingFailed(Flow flow, string onFailed = Flow.Pause) => flow with
+    {
+        Steps =
+        [
+            .. flow.Steps.Select(step => step.Name == "derive"
+                ? step with
+                {
+                    Transitions =
+                    [
+                        .. step.Transitions,
+                        new FlowTransition { Field = "verdict", Value = FlowValue.Of(SystemStepAnswer.FailedVerdict), VisitCap = 3, Target = onFailed },
+                    ],
+                }
+                : step),
+        ],
+    };
+
+    /// <summary>Every refusal a different list could pass, from the answer as a whole to an entry's fields and blockers.</summary>
+    public static TheoryData<string, string> RefusedLists()
+    {
+        TheoryData<string, string> all = [];
+        foreach (TheoryData<string, string> refused in new[] { RefusedAnswers(), RefusedFields(), RefusedBlockers() })
+        {
+            foreach (object[] row in refused)
+            {
+                all.Add((string)row[0], (string)row[1]);
+            }
+        }
+
+        return all;
+    }
+
+    [Theory]
+    [MemberData(nameof(RefusedLists))]
+    public async Task A_list_the_step_refuses_in_a_flow_routing_failed_answers_failed_with_the_reason_a_pause_would_carry_and_creates_no_parcel(string answer, string refusal)
+    {
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await StartAsync(temp, answer);
+        using var client = new DaemonClient(temp.Home);
+        (_, Guid flowRunId) = await StartedAsync(daemon, client, RoutingFailed(Split(Flow.End)));
+
+        FlowRunView paused = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "paused");
+
+        Assert.Equal(["plan", "derive"], paused.Steps.Select(s => s.Step));
+        JsonElement result = paused.Steps[^1].Result ?? throw new InvalidOperationException("The derive step recorded no result.");
+        Assert.Equal(SystemStepAnswer.FailedVerdict, result.GetProperty(SystemStepAnswer.Verdict).GetString());
+        Assert.StartsWith($"Step 'derive' could not derive parcels: {refusal}", result.GetProperty("reason").GetString(), StringComparison.Ordinal);
+        Assert.Single(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None));
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_refused_list_routed_back_to_the_step_that_wrote_it_derives_from_the_corrected_answer()
+    {
+        const string refused = """{"verdict":"done","parcels":[{"type":"piece","title":"Fine"},{"type":"piece"}]}""";
+        const string corrected = """{"verdict":"done","parcels":[{"type":"piece","title":"Fine"},{"type":"piece","title":"Fixed"}]}""";
+        const string reason = "Step 'derive' could not derive parcels: entry 2 of the answer of step 'plan' has no string 'title'.";
+        using var temp = new TemporaryHome();
+        var executor = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
+        {
+            ["build"] =
+            [
+                new ScriptEntry(refused, "/transcripts/1.jsonl", Scripts.Usage(1)),
+                new ScriptEntry(corrected, "/transcripts/2.jsonl", Scripts.Usage(2)),
+            ],
+        });
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
+        await RegisteredProjects.AddAsync(daemon, Project, None);
+        await Publishing.TypeAsync(daemon, Project, Piece);
+        await Publishing.TypeAsync(daemon, Project, Source);
+        using var client = new DaemonClient(temp.Home);
+        Flow split = RoutingFailed(Split(Flow.End), onFailed: "plan");
+        Flow retried = split with
+        {
+            Accepts = [Source.Name],
+            SpawnCap = 2,
+            Steps = [split.Steps[0] with { Transitions = [new FlowTransition { Field = "verdict", Value = FlowValue.Of("done"), VisitCap = 2, Target = "derive" }] }, split.Steps[1]],
+        };
+        (_, Guid flowRunId) = await StartedAsync(daemon, client, retried);
+
+        FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
+
+        Assert.Equal(["plan", "derive", "plan", "derive"], ended.Steps.Select(s => s.Step));
+        JsonElement failed = ended.Steps[1].Result ?? throw new InvalidOperationException("The first derive visit recorded no result.");
+        Assert.Equal(SystemStepAnswer.FailedVerdict, failed.GetProperty(SystemStepAnswer.Verdict).GetString());
+        Assert.Equal(reason, failed.GetProperty("reason").GetString());
+        Assert.Contains($"reason={reason}", FlowRunRendering.Step(ended.Steps[1]), StringComparison.Ordinal);
+        IReadOnlyList<Guid> ids = ParcelIdsOf(ended.Steps[3].Result);
+        ParcelService parcels = daemon.Services.GetRequiredService<ParcelService>();
+        IReadOnlyList<Parcel> derived = await ShowAllAsync(parcels, ids);
+        Assert.Equal(["Fine", "Fixed"], derived.Select(p => p.Title));
+        Assert.Equal(
+            [DeriveParcelsSystemStep.OriginOf(flowRunId, "plan", 2, 1), DeriveParcelsSystemStep.OriginOf(flowRunId, "plan", 2, 2)],
+            derived.Select(p => p.Origin));
+        // the refused answer's valid first entry created nothing: only the flow run's own parcel and the two derived
+        Assert.Equal(3, (await parcels.ListAsync(Principal.LocalOwner, Project, None)).Count);
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task An_entry_naming_a_derivable_type_the_project_does_not_resolve_pauses_in_a_flow_routing_failed()
+    {
+        await AssertPausesAsync(
+            """{"verdict":"done","parcels":[{"type":"piece","title":"Fine"},{"type":"ghost","title":"Boo"}]}""",
+            Haunted,
+            RoutingFailed(Split(Flow.End)),
+            "entry 2 of the answer of step 'plan' names the type 'ghost', which project 'alpha' resolves no parcel type of.");
+    }
+
+    [Fact]
+    public async Task A_parcel_whose_type_declares_no_derive_list_pauses_in_a_flow_routing_failed()
+    {
+        await AssertPausesAsync(
+            PlanAnswer,
+            Barren,
+            RoutingFailed(Split(Flow.End)),
+            "entry 1 of the answer of step 'plan' names the type 'piece', which the flow run's parcel's type 'barren' does not list as one it may derive; it declares no type it may derive.");
+    }
+
+    [Fact]
+    public async Task A_parcel_that_keeps_an_earlier_type_version_pauses_with_its_lever_in_a_flow_routing_failed()
+    {
+        ParcelType before = Source with { Name = "elder", Derives = [] };
+        ParcelType after = before with { Derives = ["piece"] };
+        Flow flow = RoutingFailed(Split(Flow.End)) with { Accepts = [before.Name] };
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await StartAsync(temp);
+        using var client = new DaemonClient(temp.Home);
+        await Publishing.TypeAsync(daemon, Project, before);
+        await Publishing.FlowAsync(daemon, Project, flow);
+        ParcelView elder = await client.PostAsync<ParcelView>("/parcels", new ParcelAddRequest(Project, before.Name, "Split me", null), None);
+        await Publishing.TypeAsync(daemon, Project, after);
+        FlowRunView started = await FlowRunDriver.StartAsync(client, Project, elder.Id, flow.Name);
+
+        FlowRunView paused = await FlowRunDriver.UntilAsync(client, Project, started.Id, "paused");
+
+        Assert.Equal("derive", paused.CurrentStep);
+        Assert.Null(paused.Steps[^1].Result);
+        Assert.StartsWith(
+            "Step 'derive' could not derive parcels: entry 1 of the answer of step 'plan' names the type 'piece', which the flow run's parcel's type 'elder' ",
+            paused.PauseReason,
+            StringComparison.Ordinal);
+        Assert.Equal(FlowRunLevers.TypeVersionKept(before.Name), paused.Lever);
+        Assert.Single(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None));
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_from_step_with_no_recorded_answer_pauses_in_a_flow_routing_failed()
+    {
+        Flow flow = Split(Flow.End, from: "wait") with
+        {
+            Steps =
+            [
+                new FlowStep
+                {
+                    Name = "wait",
+                    SystemStep = CoreSystemSteps.Timer,
+                    Arguments = new Dictionary<string, JsonElement> { [TimerSystemStep.SecondsArgument] = FlowValue.Of(0) },
+                    Transitions = [new FlowTransition { Field = "verdict", Value = FlowValue.Of("done"), VisitCap = 1, Target = "derive" }],
+                },
+                .. Split(Flow.End, from: "wait").Steps.Skip(1),
+            ],
+        };
+
+        await AssertPausesAsync(
+            PlanAnswer, Source, RoutingFailed(flow, onFailed: "wait"), "step 'wait' has recorded no answer on flow run", lever: FlowRunLevers.AnswerReadAgain("derive", "wait"));
     }
 
     private static async Task AssertPausesAsync(string answer, ParcelType type, Flow flow, string refusal, string? lever = null)
