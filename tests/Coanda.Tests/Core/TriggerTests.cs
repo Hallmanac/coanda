@@ -113,6 +113,29 @@ public sealed class TriggerTests
     }
 
     [Fact]
+    public void A_trigger_definition_on_a_flow_run_end_or_on_attention_matches_its_type_without_regard_to_case_and_leaves_the_events_type_as_spelled()
+    {
+        Trigger onEnd = Trigger.ForDefinition(SampleTriggers.EvaluateBuild with { Filters = SampleTriggers.Filters(("type", "Task")) });
+        Trigger onAttention = Trigger.ForDefinition(
+            SampleTriggers.EvaluateBuild with { EventKind = TriggerEvent.AttentionKind, Filters = SampleTriggers.Filters(("type", "Task")) });
+        TriggerEvent ended = TriggerEvent.FlowRunEnded("build", "pr-opened", "task", "A title");
+
+        Assert.True(onEnd.Matches(ended));
+        Assert.False(onEnd.Matches(TriggerEvent.FlowRunEnded("build", "pr-opened", "tasks", "A title")));
+        Assert.True(onAttention.Matches(TriggerEvent.Attention("build", "draft", "task", "A title")));
+        Assert.Equal("task", ended.Fields["type"]);
+    }
+
+    [Fact]
+    public void A_type_filter_on_an_external_event_compares_exactly_as_written()
+    {
+        Trigger matcher = Trigger.ForDefinition(SampleTriggers.IssueOpened with { Filters = SampleTriggers.Filters(("type", "Task")) });
+
+        Assert.True(matcher.Matches(Event("tracker/issue-opened", ("type", "Task"))));
+        Assert.False(matcher.Matches(Event("tracker/issue-opened", ("type", "task"))));
+    }
+
+    [Fact]
     public void A_trigger_definition_on_an_external_event_compares_every_filter_exactly_as_written()
     {
         TriggerDefinition opened = SampleTriggers.IssueOpened with { Filters = SampleTriggers.Filters(("flow", "Triage")) };

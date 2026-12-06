@@ -125,6 +125,30 @@ public sealed class FlowRunEndTriggerTests
     }
 
     [Fact]
+    public async Task A_type_filter_spelled_in_another_case_matches_the_end_and_the_type_field_titles_the_parcel_in_the_types_own_spelling()
+    {
+        using var temp = new TemporaryHome();
+        Guid parcelId = Guid.Empty;
+        Guid ended = Guid.Empty;
+        TriggerDefinition byType = Creating(
+            "by-type", TriggerEvent.FlowRunEndedKind, Fields(("flow", Source.Name), ("outcome", "approved"), ("type", "Task")), titleField: "type");
+        await SeedAsync(temp, async seeded =>
+        {
+            await TriggerAsync(seeded.Store, byType);
+            parcelId = await TaskAsync(seeded.Store, "Ended on a task");
+            ended = await seeded.EndedAsync(parcelId, Source);
+            await MarkAsync(seeded.Store, "Marker");
+        });
+
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, None);
+        using var client = new DaemonClient(temp.Home);
+        await ParcelTitledAsync(client, "Marker");
+
+        await AssertCreatedAsync(daemon, client, parcelId, ended, "task", byType.Name);
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
     public async Task A_trigger_fires_on_the_end_of_a_flow_that_closes_its_parcel()
     {
         using var temp = new TemporaryHome();
