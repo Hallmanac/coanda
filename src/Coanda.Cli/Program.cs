@@ -1,6 +1,5 @@
 using Coanda.Cli;
 using Coanda.Cli.Commands;
-using Coanda.Core;
 using Coanda.Daemon.Executors.ClaudeCode;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -26,17 +25,7 @@ app.Configure(config =>
 {
     config.SetApplicationName("coa");
     config.SetApplicationVersion(Coanda.Daemon.Api.DaemonHost.Version);
-    config.SetExceptionHandler((exception, _) =>
-    {
-        if (exception is DomainException domain)
-        {
-            AnsiConsole.MarkupLineInterpolated($"[red]{domain.Message}[/]");
-            return 2;
-        }
-
-        AnsiConsole.WriteException(exception, ExceptionFormats.ShortenEverything);
-        return 1;
-    });
+    config.SetExceptionHandler((exception, _) => Refusal.Write(AnsiConsole.Console, exception));
 
     config.AddBranch("daemon", daemon =>
     {

@@ -143,7 +143,7 @@ public sealed class DaemonClient : IDisposable
 
             if (daemon.HasExited)
             {
-                throw new DomainException(ExitedBeforeReady(daemon.ExitCode, logStart, outputStart));
+                throw new DaemonStartFailure(ExitedBeforeReady(daemon.ExitCode, logStart, outputStart));
             }
         }
 
