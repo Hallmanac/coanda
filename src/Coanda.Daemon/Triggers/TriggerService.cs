@@ -1,8 +1,10 @@
+using Coanda.Core;
 using Coanda.Core.Registry;
 using Coanda.Core.Triggers;
 using Coanda.Core.Triggers.Events;
 using Coanda.Daemon.FlowRuns;
 using Coanda.Daemon.Modules;
+using Coanda.Daemon.Projects;
 using Coanda.Daemon.Store;
 using Fisher;
 using JasperFx.Events.Documents;
@@ -19,6 +21,7 @@ namespace Coanda.Daemon.Triggers;
 /// project its module is switched on for, and only kinds prefixed with its own module's name; a kind
 /// prefixed with a module's name is recorded by that module alone. A Module principal also records only
 /// in a project this node watches (<see cref="WatchedProjects"/>); no other principal is held to that.
+/// Every principal records only in a project this node holds a record for.
 /// </summary>
 public sealed class TriggerService(IDocumentStore store, TimeProvider clock, WatchedProjects? watched = null)
 {
@@ -47,6 +50,7 @@ public sealed class TriggerService(IDocumentStore store, TimeProvider clock, Wat
         CommandRegistry.Require("event.record", principal);
         string tenant = Tenants.RequireProject(project);
         await ModuleScope.RequireSwitchedOnAsync(store, principal, tenant, cancellationToken);
+        await RequireRegisteredAsync(principal, tenant, cancellationToken);
         watched.RequireWatchedForModule(principal, tenant);
         ModuleScope.RequireOwnKind(principal, kind);
         ExternalEventRecorded recorded = TriggerDecider.RecordExternalEvent(tenant, kind, externalId, parcelId, fields, principal, clock.GetUtcNow());
@@ -72,6 +76,19 @@ public sealed class TriggerService(IDocumentStore store, TimeProvider clock, Wat
         finally
         {
             writes.Release();
+        }
+    }
+
+    /// <summary>
+    /// Refuses a principal that is not a Module principal in a project this node holds no record for, with the
+    /// refusal <c>parcel.add</c> gives. A Module principal is refused there already, since an unregistered
+    /// project has no module switched on (<see cref="ModuleScope.RequireSwitchedOnAsync"/>).
+    /// </summary>
+    private async Task RequireRegisteredAsync(Principal principal, string tenant, CancellationToken cancellationToken)
+    {
+        if (principal.Role != Role.Module && await ProjectService.FindAsync(store, tenant, cancellationToken) is null)
+        {
+            throw new DomainException(ProjectService.Unregistered(tenant));
         }
     }
 
