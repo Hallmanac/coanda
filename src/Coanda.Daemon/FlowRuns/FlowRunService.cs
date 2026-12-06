@@ -408,6 +408,108 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
     }
 
     /// <summary>
+    /// The parcel and the waiting dispatch of the flow run <paramref name="flowRunId"/> when, as the store now holds it, its
+    /// own wait-for-derived-parcels step's wait pause holds it (<see cref="DerivedParcelsWait.WaitingDispatch"/>), every one
+    /// of its children is closed in this node's record, <paramref name="closed"/>, when given, is one of them, and this node
+    /// started it, so only this node may resume it; otherwise null. The trigger loop reads this before it weighs the
+    /// parcel's claims, and <see cref="ResumeOnDerivedParcelsAsync"/> decides again inside its write.
+    /// </summary>
+    public async Task<(Guid ParcelId, Guid DispatchId)?> AwaitingDerivedParcelsAsync(
+        Principal principal, string project, Guid flowRunId, Guid? closed, CancellationToken cancellationToken)
+    {
+        CommandRegistry.Require("flow-run.show", principal);
+        string tenant = Tenants.RequireProject(project);
+        SessionScope.RequireBoundProject(principal, tenant);
+        await ModuleScope.RequireSwitchedOnAsync(store, principal, tenant, cancellationToken);
+
+        await using IQuerySession session = store.QuerySession(tenant);
+        if (await session.LoadAsync<FlowRun>(flowRunId, cancellationToken) is not { Status: FlowRunStatus.Paused } flowRun
+            || await ImportedEvents.StartedElsewhereAsync(store, session, flowRun.Id, cancellationToken) is not null)
+        {
+            return null;
+        }
+
+        IReadOnlyList<Guid> children = DerivedParcelsWait.Children(flowRun);
+        if (closed is Guid parcel && !children.Contains(parcel))
+        {
+            return null;
+        }
+
+        Flow flow = await RequireStartedUnderFlowAsync(tenant, flowRun, cancellationToken);
+        IReadOnlyList<IEvent> stream = await session.Events.FetchStreamAsync(flowRun.Id, token: cancellationToken);
+        return DerivedParcelsWait.WaitingDispatch(flow, flowRun, stream) is Guid dispatchId
+            && await AllClosedAsync(session, children, cancellationToken)
+                ? (flowRun.ParcelId, dispatchId)
+                : null;
+    }
+
+    /// <summary>
+    /// The trigger loop's resume of a flow run its own wait-for-derived-parcels step paused, once every child has closed.
+    /// Whether the step's wait pause still holds the flow run, under the dispatch <paramref name="principal"/>'s id names
+    /// (<see cref="DerivedParcelsWait.ResumerFor"/>), with no resume naming that resumer yet, is decided inside the write,
+    /// against the flow run's stream as the write fetched it, and again on every concurrent write, and so is whether every
+    /// child is closed in this node's record. The resume is recorded with <paramref name="principal"/>'s id as its
+    /// resumer and a note saying every child closed, and gives no answer; on that visit the step answers done. Null,
+    /// writing nothing, when the wait no longer holds the flow run or a child is open. It is open only to the daemon's own
+    /// Agent-role entry, which no route or command reaches, and like every write refused on a flow run another node started.
+    /// </summary>
+    public async Task<FlowRun?> ResumeOnDerivedParcelsAsync(
+        Principal principal, string project, Guid flowRunId, CancellationToken cancellationToken)
+    {
+        CommandRegistry.Require("flow-run.resume-on-derived-parcels", principal);
+        string tenant = Tenants.RequireProject(project);
+        RequireBoundFlowRun(principal, tenant, flowRunId);
+
+        FlowRun? resumed = await DecidingAgainAsync<FlowRun?>(
+            async token =>
+            {
+                await using IDocumentSession session = store.LightweightSession(tenant);
+                var flowRunStream = await session.Events.FetchForWriting<FlowRun>(flowRunId, token);
+                FlowRun flowRun = flowRunStream.Aggregate ?? throw FlowRunNotFound(flowRunId, tenant);
+                RequireBoundLaunch(principal, flowRun);
+                await RequireStartedHereAsync(session, flowRun, token);
+                Flow flow = await RequireStartedUnderFlowAsync(tenant, flowRun, token);
+
+                // Read after the fetch for writing: an event past the version it fetched fails the save, which decides again.
+                IReadOnlyList<IEvent> stream = await session.Events.FetchStreamAsync(flowRunId, token: token);
+                if (DerivedParcelsWait.WaitingDispatch(flow, flowRun, stream) is not Guid dispatchId
+                    || !string.Equals(DerivedParcelsWait.ResumerFor(dispatchId).Id, principal.Id, StringComparison.Ordinal)
+                    || !await AllClosedAsync(session, DerivedParcelsWait.Children(flowRun), token))
+                {
+                    return null;
+                }
+
+                string note = $"Every parcel this flow run derived is closed, which step '{flowRun.Current?.Step}' waits for.";
+                FlowRunResumed recorded = FlowRunDecider.Resume(flow, flowRun, note, null, principal.Id, clock.GetUtcNow());
+                flowRunStream.AppendOne(recorded);
+                await session.SaveChangesAsync(token);
+
+                flowRun.Apply(recorded);
+                return flowRun;
+            },
+            $"Flow run {Ids.Short(flowRunId)} kept changing while its resume for its closed derived parcels was being recorded, so nothing was.",
+            cancellationToken);
+
+        if (resumed is not null)
+        {
+            _ = advancer?.RequestAdvance(tenant, resumed.Id);
+        }
+
+        return resumed;
+    }
+
+    private static async Task<bool> AllClosedAsync(IQuerySession session, IReadOnlyList<Guid> children, CancellationToken cancellationToken)
+    {
+        List<Parcel?> held = [];
+        foreach (Guid child in children)
+        {
+            held.Add(await session.LoadAsync<Parcel>(child, cancellationToken));
+        }
+
+        return DerivedParcelsWait.AllClosed(held);
+    }
+
+    /// <summary>
     /// Ends a running flow run with <paramref name="outcome"/>, releases its parcel, and closes the
     /// parcel when the flow run may: with <paramref name="closes"/>, the resolution the transition it
     /// ended through names, or with its flow's declared closing resolution when that is null. The

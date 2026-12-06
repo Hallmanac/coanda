@@ -69,6 +69,11 @@ namespace Coanda.Daemon.Triggers;
 /// act-on-parcel trigger's flow only on a parcel this node holds. An external event naming a parcel whose live flow run
 /// its own wait-for-external-event step paused, waiting for the event's kind, before the event's entry, resumes that
 /// flow run under the same claims, as the event's resumer (<see cref="ResumerFor"/>), and only on the node that started it.
+/// A parcel's close, recorded here or imported, resumes the flow run its derived-from relation names when that flow run's
+/// own wait-for-derived-parcels step paused waiting on the parcel and every parcel the step waits on is now closed; the
+/// step's own pause, read after every one of them closed, resumes it the same way. Both weigh the waiting flow run's
+/// parcel's claims as an external event's resume does, except that on an unclaimed parcel they resume whichever node
+/// recorded the close, and both act only on a flow run this node started (<see cref="ResumeDerivedAsync"/>).
 /// </summary>
 /// <remarks>
 /// The position is a document in the node tenant, written after each entry is handled, and fixed
@@ -85,7 +90,8 @@ namespace Coanda.Daemon.Triggers;
 /// is given its flow run then; an act-on-parcel trigger's start acts as a principal naming the trigger and the event,
 /// and is skipped when the parcel already has a flow run that principal started, live or ended, on any node; a resume
 /// for an external event writes nothing once the flow run's latest pause is no longer its waiting step's own from before
-/// the event, or a resume already names the event; a
+/// the event, or a resume already names the event; a resume once every derived parcel closed writes nothing once the
+/// flow run's latest pause is no longer its wait step's own, or a resume already names that pause's resumer; a
 /// follow's start acts as a principal whose id
 /// names the ended flow run, and is skipped when that flow run already has a follower of the flow. A
 /// replayed entry that was refused is refused again, since the parcel's stage at the entry does not
@@ -481,7 +487,12 @@ public sealed class TriggerLoop(
                     await EndHoldAsync(entry.TenantId, moved.ParcelId, entry.Version, cancellationToken);
                     await MovedAsync(entry.TenantId, moved, entry, originalId, own, cancellationToken);
                     break;
+                case ParcelClosed closed when replaying is Guid parent && parent != closed.ParcelId:
+                    // Held back on the claim of a parcel whose flow run waits on the closed one: only that wait is handled again.
+                    await ChildClosedAsync(entry.TenantId, closed.ParcelId, entry.Sequence, parent, cancellationToken);
+                    break;
                 case ParcelClosed closed:
+                    await ChildClosedAsync(entry.TenantId, closed.ParcelId, entry.Sequence, null, cancellationToken);
                     await EndHoldAsync(entry.TenantId, closed.ParcelId, long.MaxValue, cancellationToken);
                     await ClosedAsync(entry.TenantId, closed.ParcelId, cancellationToken);
                     break;
@@ -1064,9 +1075,12 @@ public sealed class TriggerLoop(
     /// project and matches it creates a parcel of its target's type, derived from the paused flow run's parcel and the
     /// paused flow run, and starts its target's flow on it, whether or not the flow run is still paused. Only a pause this
     /// node recorded is attention here: a node writes only to the flow runs it started, so such a pause is of a flow run
-    /// this node started, and an imported pause is the attention of the node that recorded it. A wait-for-external-event
+    /// this node started, and an imported pause is the attention of the node that recorded it. A wait-for-derived-parcels
+    /// step's own wait pause (<see cref="DerivedParcelsWait.IsWaitPause"/>) is not attention either: it resumes the flow
+    /// run when every parcel the step waits on has closed by now (<see cref="ResumeDerivedAsync"/>), and fires nothing.
+    /// A wait-for-external-event
     /// step's own pause (<see cref="AwaitedEvent.IsWaitPause"/>) is not attention: that flow run waits on a system, not a
-    /// person. Any other pause at such a step is, since only a person clears it: the step refusing its arguments, a
+    /// person. Any other pause at either step is, since only a person clears it: the step refusing its arguments, a
     /// dispatch failure, a person's pause, or a wait on a kind no external event may be recorded under. No
     /// claim is weighed, since the parcel a trigger creates is a new one, and no trigger acts on the paused flow run's own
     /// parcel, which still holds that flow run. A trigger refused, or failing for any other reason, is logged and the next
@@ -1079,16 +1093,25 @@ public sealed class TriggerLoop(
             return;
         }
 
-        IReadOnlyList<ResolvedTrigger> attention = await FiringTriggersAsync(project, TriggerEvent.AttentionKind, cancellationToken);
-        if (attention.Count == 0)
+        FlowRun atPause = await flowRuns.ShowAtAsync(LoopPrincipal, project, paused.FlowRunId, entry.Version, cancellationToken)
+            ?? throw new DomainException($"No flow run {Ids.Short(paused.FlowRunId)} in project '{project}'.");
+        Flow flow = await flowRuns.FlowOfAsync(LoopPrincipal, project, atPause, cancellationToken);
+        if (DerivedParcelsWait.IsWaitPause(flow, atPause, paused))
+        {
+            // The last child may have closed after the step checked and before its pause was recorded, which the close's
+            // own entry, read while the flow run was not yet paused, could not resume.
+            await ResumeDerivedAsync(
+                project, paused.FlowRunId, null, entry.Sequence, $"the wait pause of flow run {Ids.Short(paused.FlowRunId)}", cancellationToken);
+            return;
+        }
+
+        if (AwaitedEvent.IsWaitPause(flow, atPause, paused))
         {
             return;
         }
 
-        FlowRun atPause = await flowRuns.ShowAtAsync(LoopPrincipal, project, paused.FlowRunId, entry.Version, cancellationToken)
-            ?? throw new DomainException($"No flow run {Ids.Short(paused.FlowRunId)} in project '{project}'.");
-        Flow flow = await flowRuns.FlowOfAsync(LoopPrincipal, project, atPause, cancellationToken);
-        if (AwaitedEvent.IsWaitPause(flow, atPause, paused))
+        IReadOnlyList<ResolvedTrigger> attention = await FiringTriggersAsync(project, TriggerEvent.AttentionKind, cancellationToken);
+        if (attention.Count == 0)
         {
             return;
         }
@@ -1115,6 +1138,68 @@ public sealed class TriggerLoop(
             {
                 LogTriggerFailed(trigger, cause, failure);
             }
+        }
+    }
+
+    /// <summary>
+    /// A parcel closed: every flow run its derived-from relations name, on <paramref name="onParent"/> alone when given, is
+    /// resumed when its own wait-for-derived-parcels step waits on the closed parcel and every one of the step's parcels is
+    /// now closed (<see cref="ResumeDerivedAsync"/>). Whether this node or another recorded the close does not matter. A
+    /// flow run refused or failing is logged and the next one goes on.
+    /// </summary>
+    private async Task ChildClosedAsync(string project, Guid closedId, long sequence, Guid? onParent, CancellationToken cancellationToken)
+    {
+        Parcel? closed = await parcels.ShowAsync(LoopPrincipal, project, closedId, cancellationToken);
+        Guid[] derivedBy = [.. (closed?.Relations ?? [])
+            .Where(r => string.Equals(r.Kind, RelationKinds.DerivedFrom, StringComparison.Ordinal) && (onParent is null || r.RelatedParcelId == onParent))
+            .Select(r => r.FlowRunId)
+            .OfType<Guid>()
+            .Distinct()];
+        foreach (Guid flowRunId in derivedBy)
+        {
+            await ResumeDerivedAsync(project, flowRunId, closedId, sequence, $"the close of parcel {Ids.Short(closedId)}", cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Resumes <paramref name="flowRunId"/> when its own wait-for-derived-parcels step's wait pause holds it, every parcel
+    /// the step waits on is closed in this node's record, <paramref name="closed"/>, when given, is one of them, and this
+    /// node started it, as the resumer that pause's dispatch names (<see cref="DerivedParcelsWait.ResumerFor"/>). The flow
+    /// run's parcel's claims are weighed first, as they stand now, as a binding's are, except that an unclaimed parcel
+    /// resumes whichever node recorded the entry at <paramref name="sequence"/>: the wait is this node's own, a step of a
+    /// flow run this node started, so its end is weighed as this node's own, as a deferred follow is. The rule that only
+    /// this node's own event acts on an unclaimed parcel is for one outside happening recorded on two nodes as two
+    /// external events. On a parcel this node holds, or an unclaimed one, the
+    /// resume goes ahead; while this node's own claim is not yet held, the entry is held back and handled again once it is
+    /// held or lost; on one another node's claim wins, never. The flow run service decides again inside the write, so a
+    /// handling again, a resume since, or a child open again writes nothing. A refusal or a failure is logged.
+    /// </summary>
+    private async Task ResumeDerivedAsync(
+        string project, Guid flowRunId, Guid? closed, long sequence, string cause, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (await flowRuns.AwaitingDerivedParcelsAsync(LoopPrincipal, project, flowRunId, closed, cancellationToken) is not var (parcelId, dispatchId)
+                || await GateAsync(project, parcelId, own: true, sequence, cause, cancellationToken) is not Gate.Starts)
+            {
+                return;
+            }
+
+            FlowRun? resumed = await flowRuns.ResumeOnDerivedParcelsAsync(DerivedParcelsWait.ResumerFor(dispatchId), project, flowRunId, cancellationToken);
+            if (resumed is not null)
+            {
+                logger.LogInformation(
+                    "Flow run {FlowRun} on parcel {Parcel} in project {Project} resumed on {Cause}, since every parcel its step '{Step}' waits on is closed.",
+                    Ids.Short(flowRunId), Ids.Short(parcelId), project, cause, resumed.CurrentStep);
+            }
+        }
+        catch (DomainException refused) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning("Flow run {FlowRun} did not resume on {Cause}: {Rule}", Ids.Short(flowRunId), cause, refused.Message);
+        }
+        catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError(failure, "Resuming flow run {FlowRun} on {Cause} failed.", Ids.Short(flowRunId), cause);
         }
     }
 
