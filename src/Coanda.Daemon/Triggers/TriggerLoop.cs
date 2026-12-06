@@ -929,11 +929,12 @@ public sealed class TriggerLoop(
     /// parcel's type, it starts on that parcel every published flow of the project whose follow
     /// matches it and which accepts the type. The first starts now; the parcel then holds a live
     /// flow run, so each of the others waits for a release, in name order, except that a follower whose
-    /// flow declares <c>closes</c> starts after every follower that does not: its end closes the
-    /// parcel, and no follow starts on a closed parcel. Once one follower of the end waits, every
-    /// later follower of it that has not already started waits behind it, even if the parcel is free
-    /// again by the time the loop reaches it: a closing follower started ahead of a waiting one would
-    /// close the parcel, and the waiting one's start would then be refused, and a later follower
+    /// flow may close the parcel (it declares <c>closes</c>, or one of its transitions to end names
+    /// one) starts after every follower that does not: its end may close the parcel, and no follow
+    /// starts on a closed parcel. Once one follower of the end waits, every later follower of it that
+    /// has not already started waits behind it, even if the parcel is free again by the time the loop
+    /// reaches it: a closing follower started ahead of a waiting one would close the parcel, and the
+    /// waiting one's start would then be refused, and a later follower
     /// started ahead of an earlier one would break the name order. A closing follower also waits
     /// whenever follows of an earlier end are already waiting on the parcel, behind every one of them
     /// that does not close. A follower whose decision is refused, or fails for any other reason, is logged
@@ -962,7 +963,7 @@ public sealed class TriggerLoop(
             .Where(flow => flow.Follow is { } follow
                 && Trigger.ForFollow(follow).Matches(candidate)
                 && flow.Accepts.Any(type => DefinitionResolution.SameName(type, parcel.TypeName)))
-            .OrderBy(flow => flow.Closes is not null);
+            .OrderBy(flow => flow.MayClose);
 
         List<PendingFollow> waiting = [];
         foreach (Flow follower in followers)
@@ -976,13 +977,13 @@ public sealed class TriggerLoop(
                 // parcel, so a closing one started now would leave every waiting follow to be refused.
                 // A follower that does not close is not held by follows of an earlier end.
                 bool held = waiting.Count > 0
-                    || (follower.Closes is not null && await HasDeferredFollowsAsync(project, parent.ParcelId, cancellationToken));
+                    || (follower.MayClose && await HasDeferredFollowsAsync(project, parent.ParcelId, cancellationToken));
                 waits = held
                     ? !await FollowedAsync(project, parent, follower.Name, cancellationToken)
                     : await FollowAsync(project, parent, follower.Name, fromQueue: false, cancellationToken);
                 if (waits)
                 {
-                    waiting.Add(new PendingFollow(parent.Id, follower.Name, follower.Closes is not null));
+                    waiting.Add(new PendingFollow(parent.Id, follower.Name, follower.MayClose));
                 }
             }
             catch (DomainException refused) when (!cancellationToken.IsCancellationRequested)
