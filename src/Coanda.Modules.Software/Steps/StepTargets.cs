@@ -134,6 +134,14 @@ public static class StepTargets
         CoreParcel parcel = await context.ParcelAsync(cancellationToken);
         CoreParcelField? field = parcel.Fields.FirstOrDefault(f => string.Equals(f.Name, SoftwareSettings.ReposField, StringComparison.Ordinal));
         IReadOnlyList<CoreRepo> repos = project.Repos;
+        if (repos.Count == 0)
+        {
+            return Needed<CoreRepo>.Paused(await context.PausedAsync(
+                NoRepos(project.Name, ShortId.Of(parcel.Id), field),
+                step => Levers.NoRepos(step, project.Name),
+                cancellationToken));
+        }
+
         string held = string.Join(", ", repos.Select(r => $"'{r.Name}'"));
         if (field is null)
         {
@@ -166,6 +174,22 @@ public static class StepTargets
 
         async Task<Needed<CoreRepo>> NameRepoAsync(string what) =>
             Needed<CoreRepo>.Paused(await context.PausedAsync(what, step => Levers.NameRepo(step, project.Name, ShortId.Of(parcel.Id), [.. repos.Select(r => r.Name)]), cancellationToken));
+    }
+
+    /// <summary>
+    /// Why a step that acts on a repo pauses in a project with no repos, by what the parcel's repos field
+    /// holds: no field in its type version, an empty field, one repo named, or more than one.
+    /// </summary>
+    private static string NoRepos(string project, string parcel, CoreParcelField? field)
+    {
+        IReadOnlyList<string> named = field?.Value?.Items ?? [];
+        return (field, named.Count) switch
+        {
+            (null, _) => $"has no repo to act on: project '{project}' has no repos, and parcel {parcel}'s type version declares no '{SoftwareSettings.ReposField}' field.",
+            (_, 0) => $"has no repo to act on: project '{project}' has no repos, and the task's '{SoftwareSettings.ReposField}' field names none.",
+            (_, 1) => $"has no repo to act on: the task's '{SoftwareSettings.ReposField}' field names '{named[0]}', and project '{project}' has no repos.",
+            _ => $"acts on one repo, and the task's '{SoftwareSettings.ReposField}' field names {named.Count}: {string.Join(", ", named.Select(n => $"'{n}'"))}; project '{project}' has no repos.",
+        };
     }
 
     /// <summary>
