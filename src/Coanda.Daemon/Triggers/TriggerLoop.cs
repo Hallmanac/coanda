@@ -296,7 +296,7 @@ public sealed class TriggerLoop(
         long to = Math.Min(position + PageSize, head);
         foreach ((IEvent entry, bool own, Guid originalId) in await ReadAsync(position, to, cancellationToken))
         {
-            if (entry.Data is ParcelCreated or ParcelMoved or ParcelClosed or ParcelFlowRunReleased or FlowRunEnded or FlowRunPaused or ExternalEventRecorded)
+            if (entry.Data is ParcelCreated or ParcelMoved or ParcelMigrated or ParcelClosed or ParcelFlowRunReleased or FlowRunEnded or FlowRunPaused or ExternalEventRecorded)
             {
                 await HandleAsync(entry, own, originalId, cancellationToken);
                 await SavePositionAsync(entry.Sequence, cancellationToken);
@@ -487,6 +487,10 @@ public sealed class TriggerLoop(
                     await EndHoldAsync(entry.TenantId, moved.ParcelId, entry.Version, cancellationToken);
                     await MovedAsync(entry.TenantId, moved, entry, originalId, own, cancellationToken);
                     break;
+                case ParcelMigrated migrated:
+                    // A hold names the flow the version the parcel left binds, so a migration ends any hold on an entry before it.
+                    await EndHoldAsync(entry.TenantId, migrated.ParcelId, entry.Version, cancellationToken);
+                    break;
                 case ParcelClosed closed when replaying is Guid parent && parent != closed.ParcelId:
                     // Held back on the claim of a parcel whose flow run waits on the closed one: only that wait is handled again.
                     await ChildClosedAsync(entry.TenantId, closed.ParcelId, entry.Sequence, parent, cancellationToken);
@@ -564,10 +568,21 @@ public sealed class TriggerLoop(
     /// (<see cref="ClosedAsync"/>). An entry handled again once its last blocker has released it
     /// starts the flow, as the same principal a start at the entry would have used, unless the parcel
     /// is closed, holds a live flow run, or has moved since the entry; it no longer waits either way.
+    /// An entry the parcel has migrated since (<see cref="MigratedSinceAsync"/>), whether it waits or the loop reads
+    /// it late, starts nothing and no longer waits.
     /// </summary>
     private async Task EnteredAsync(StageEntry entry, CancellationToken cancellationToken)
     {
         (string project, Guid parcelId, string stage) = (entry.Project, entry.ParcelId, entry.Stage);
+        if (await MigratedSinceAsync(project, parcelId, entry.Version, cancellationToken))
+        {
+            await StopWaitingAsync(project, parcelId, entry.Version, cancellationToken);
+            logger.LogInformation(
+                "Parcel {Parcel} in project {Project} entered '{Stage}' under version {TypeHash} of its type '{Type}', but it has migrated onto another version since, so that entry starts nothing and no longer waits.",
+                Ids.Short(parcelId), project, stage, entry.TypeHash, entry.TypeName);
+            return;
+        }
+
         ParcelType? type = await parcels.TypeVersionAsync(LoopPrincipal, project, entry.TypeHash, cancellationToken);
         if (type is null)
         {
@@ -808,8 +823,9 @@ public sealed class TriggerLoop(
     }
 
     /// <summary>
-    /// Ends the parcel's hold (<see cref="HeldParcel"/>), if it has one, since the parcel closed, released a flow run, or
-    /// moved: any hold at a version of its stream below <paramref name="before"/>, which a move gives as its own version so that it ends only a hold on an entry before it.
+    /// Ends the parcel's hold (<see cref="HeldParcel"/>), if it has one, since the parcel closed, released a flow run,
+    /// moved, or migrated: any hold at a version of its stream below <paramref name="before"/>, which a move or a
+    /// migration gives as its own version so that it ends only a hold on an entry before it.
     /// </summary>
     private async Task EndHoldAsync(string project, Guid parcelId, long before, CancellationToken cancellationToken)
     {
@@ -825,7 +841,7 @@ public sealed class TriggerLoop(
 
     /// <summary>
     /// Why nothing starts for the parcel's entry at <paramref name="version"/> once its blockers have all released it, as the
-    /// parcel stands now, or null when the flow starts: the parcel is closed, holds a live flow run, or has moved since.
+    /// parcel stands now, or null when the flow starts: the parcel is closed, holds a live flow run, or has moved or migrated since.
     /// </summary>
     private async Task<string?> WhyNothingStartsAsync(string project, Guid parcelId, long version, CancellationToken cancellationToken)
     {
@@ -838,8 +854,20 @@ public sealed class TriggerLoop(
             { IsClosed: true } => $"the parcel is closed ({parcel.Resolution})",
             { LiveFlowRunId: Guid live } => $"the parcel holds flow run {Ids.Short(live)} live",
             _ when events.Any(e => e.Version > version && e.Data is ParcelMoved) => "the parcel has moved since that entry",
+            _ when events.Any(e => e.Version > version && e.Data is ParcelMigrated) => "the parcel has migrated onto another version of its type since that entry",
             _ => null,
         };
+    }
+
+    /// <summary>
+    /// Whether the parcel recorded a migration after its entry at <paramref name="version"/>. Such an entry was made under
+    /// the version the parcel left, whose binding no longer governs the parcel, so it starts nothing.
+    /// </summary>
+    private async Task<bool> MigratedSinceAsync(string project, Guid parcelId, long version, CancellationToken cancellationToken)
+    {
+        await using IQuerySession session = store.QuerySession(project);
+        IReadOnlyList<IEvent> events = await session.Events.FetchStreamAsync(parcelId, token: cancellationToken);
+        return events.Any(e => e.Version > version && e.Data is ParcelMigrated);
     }
 
     /// <summary>Keeps the parcel's entry waiting for its blockers, unless it already waits.</summary>

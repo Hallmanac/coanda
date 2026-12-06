@@ -179,6 +179,108 @@ public sealed class TypeVersionBindingTests
     }
 
     [Fact]
+    public async Task A_waiting_entry_on_a_parcel_migrated_while_it_waits_starts_nothing_when_its_blocker_closes_and_no_longer_waits()
+    {
+        (ParcelType earlier, ParcelType later) = Versions(EarlierFlow, LaterFlow);
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await StartAsync(temp);
+        using var client = new DaemonClient(temp.Home);
+        IDocumentStore store = daemon.Services.GetRequiredService<IDocumentStore>();
+        ParcelService parcels = daemon.Services.GetRequiredService<ParcelService>();
+        Parcel blocker = await parcels.AddAsync(Owner, Project, "task", "Blocks both", null, None);
+
+        await Publishing.TypeAsync(daemon, Project, earlier);
+        ParcelView migrated = await AddAsync(client, "Migrated while it waits", "todo");
+        ParcelView kept = await AddAsync(client, "Not migrated", "todo");
+        foreach (ParcelView parcel in new[] { migrated, kept })
+        {
+            await parcels.RelateAsync(Owner, Project, parcel.Id, RelationKinds.BlockedBy, blocker.Id, null, None);
+            await MoveAsync(client, parcel.Id);
+            await UntilWaitingAsync(store, parcel.Id);
+        }
+
+        await Publishing.TypeAsync(daemon, Project, later);
+        ParcelMigration migration = await parcels.MigrateAsync(Owner, Project, migrated.Id, None);
+        Assert.Equal(later.Hash, migration.Parcel.TypeHash);
+
+        await parcels.CloseAsync(Owner, Project, blocker.Id, "completed", "Done", None);
+        Assert.Equal(EarlierFlow, (await FlowRunDriver.BoundAsync(client, Project, kept.Id)).FlowName);
+        await HandledAsync(client);
+
+        // The entry was made under the version the parcel left, so neither that version's flow nor the new one's starts.
+        Assert.Empty(await FlowRunDriver.OfParcelAsync(client, Project, migrated.Id));
+        await using (IQuerySession session = store.QuerySession(Project))
+        {
+            Assert.Null(await session.LoadAsync<WaitingEntries>(migrated.Id, None));
+        }
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_held_parcel_that_migrates_has_its_hold_ended()
+    {
+        (ParcelType earlier, ParcelType later) = Versions(EarlierFlow, LaterFlow);
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await StartAsync(temp);
+        using var client = new DaemonClient(temp.Home);
+        IDocumentStore store = daemon.Services.GetRequiredService<IDocumentStore>();
+        ParcelService parcels = daemon.Services.GetRequiredService<ParcelService>();
+        Parcel blocker = await parcels.AddAsync(Owner, Project, "task", "Abandoned blocker", null, None);
+        await parcels.CloseAsync(Owner, Project, blocker.Id, "abandoned", "Dropped", None);
+
+        await Publishing.TypeAsync(daemon, Project, earlier);
+        ParcelView held = await AddAsync(client, "Held, then migrated", "todo");
+        await parcels.RelateAsync(Owner, Project, held.Id, RelationKinds.BlockedBy, blocker.Id, null, None);
+        await MoveAsync(client, held.Id);
+        await FlowRunDriver.UntilAsync(async () => await HeldAsync(store, held.Id) is not null, "the parcel is held");
+
+        // The hold names the flow the version the parcel leaves binds, so the migration ends it.
+        await Publishing.TypeAsync(daemon, Project, later);
+        await parcels.MigrateAsync(Owner, Project, held.Id, None);
+        await FlowRunDriver.UntilAsync(async () => await HeldAsync(store, held.Id) is null, "the migrated parcel's hold ends");
+        Assert.Empty(await FlowRunDriver.OfParcelAsync(client, Project, held.Id));
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task An_entry_the_loop_reads_only_after_the_parcel_has_migrated_starts_nothing()
+    {
+        (ParcelType earlier, ParcelType later) = Versions(EarlierFlow, LaterFlow);
+        using var temp = new TemporaryHome();
+        Guid migrated;
+        Guid kept;
+        await using (RunningDaemon first = await StartAsync(temp))
+        {
+            await Publishing.TypeAsync(first, Project, earlier);
+            using var client = new DaemonClient(temp.Home);
+            migrated = (await AddAsync(client, "Migrated before its move is read", "todo")).Id;
+            kept = (await AddAsync(client, "Not migrated", "todo")).Id;
+            await first.StopAsync(None);
+        }
+
+        // Both moves, the later version, and the migration are recorded while no daemon runs, so the loop reads each
+        // move only once the parcel it moved has migrated, or not.
+        await using (IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath))
+        {
+            var parcels = new ParcelService(store, TimeProvider.System);
+            await parcels.MoveAsync(Owner, Project, migrated, Stage, None);
+            await parcels.MoveAsync(Owner, Project, kept, Stage, None);
+            var definitions = new DefinitionService(store, TimeProvider.System);
+            Definition draft = await definitions.DraftParcelTypeAsync(Owner, DefinitionScope.Project, Project, later, null, None);
+            await definitions.PublishAsync(Owner, Project, draft.Id, None);
+            await parcels.MigrateAsync(Owner, Project, migrated, None);
+        }
+
+        await using RunningDaemon second = await Daemons.StartAsync(temp.Home, None);
+        using var reader = new DaemonClient(temp.Home);
+        Assert.Equal(EarlierFlow, (await FlowRunDriver.BoundAsync(reader, Project, kept)).FlowName);
+        await HandledAsync(reader);
+        Assert.Empty(await FlowRunDriver.OfParcelAsync(reader, Project, migrated));
+        await second.StopAsync(None);
+    }
+
+    [Fact]
     public async Task An_entry_whose_type_version_this_node_does_not_hold_starts_nothing_and_warns_naming_the_parcel_type_and_hash()
     {
         (ParcelType earlier, _) = Versions(EarlierFlow, LaterFlow);
@@ -302,6 +404,12 @@ public sealed class TypeVersionBindingTests
     /// </summary>
     private static async Task HandledAsync(DaemonClient client) =>
         await FlowRunDriver.BoundAsync(client, Project, (await FlowRunDriver.TaskAtBuildAsync(client, Project, "Marks the record handled")).Id);
+
+    private static async Task<HeldParcel?> HeldAsync(IDocumentStore store, Guid parcel)
+    {
+        await using IQuerySession session = store.QuerySession(Project);
+        return await session.LoadAsync<HeldParcel>(parcel, None);
+    }
 
     private static Task UntilWaitingAsync(IDocumentStore store, Guid parcel) =>
         FlowRunDriver.UntilAsync(
