@@ -56,7 +56,8 @@ public sealed class FlowSystemSteps
     /// <summary>
     /// The core's system steps, with the move-parcel step writing through <paramref name="parcels"/>, the
     /// derive-parcels step reading the flow run's answers through <paramref name="flowRuns"/> and creating
-    /// parcels through <paramref name="parcels"/>, the timer reading <paramref name="clock"/>, and the
+    /// parcels through <paramref name="parcels"/>, the wait-for-derived-parcels step reading the flow run and the parcels
+    /// it derived through the same two, the timer reading <paramref name="clock"/>, and the
     /// deliver-to-window step reading a project's window through <paramref name="windows"/> and its attention
     /// through <paramref name="attention"/>, and sending through <paramref name="executor"/>.
     /// </summary>
@@ -75,6 +76,7 @@ public sealed class FlowSystemSteps
         new EmitOutcomeSystemStep(),
         new DeriveParcelsSystemStep(parcels, flowRuns),
         new DeliverToWindowSystemStep(windows, attention, executor),
+        new WaitForDerivedParcelsSystemStep(parcels, flowRuns),
     ];
 
     /// <summary>
