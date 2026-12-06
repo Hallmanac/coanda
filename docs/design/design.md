@@ -1182,6 +1182,22 @@ modules the project wants; one it lacks shows as flow runs pausing and naming it
 project switches on the modules the node configuration marks default, the software module by
 default.
 
+**Switching a module on or off.** The owner switches one module on or off for a project with `coa
+project module on <project> <module>` and `coa project module off <project> <module>`; each leaves
+the project's other modules as they were, and neither is open to a session or a module. Switching
+on a module this node does not host is refused, naming the modules it does host. A repeated switch
+(on when already on, off when already off) records nothing and says nothing changed.
+
+**What a module's feed delivers across a switch.** A module's feed keeps one position per module on
+each node, not one per project. Each time the feed reads a page of the record past that position,
+it delivers a project's events in that page only if the module is switched on for that project at
+that moment, whenever the events were recorded. Three things follow from that rule. A module
+switched on for a project with an earlier record receives the project's events that the feed reads
+after the switch-on is recorded, and never those it read before. After a switch-off, the module
+receives none of the project's events that the feed reads afterwards, but a page read before the
+switch-off is still delivered in full. And an event recorded while the module was off is delivered
+if the feed reads it only after a later switch-on.
+
 **Approval** is one signed record: module, version, artifact hash, module API version, source URL
 and commit, signer, issued at, and a review id; signed with ed25519, the primitive the event chain
 uses. The daemon checks it at install and at every start of the module against the hash of what is
