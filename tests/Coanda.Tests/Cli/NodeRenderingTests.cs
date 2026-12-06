@@ -45,6 +45,23 @@ public sealed class NodeRenderingTests
             NodeVouchCommand.Describe("alpha", new NodeVouchResult(Peer, Key, false, false, false, "the remote refused.", true)));
     }
 
+    [Fact]
+    public void A_vouch_in_a_project_with_no_repos_says_there_is_no_repo_to_push_it_to_and_does_not_advise_running_it_again()
+    {
+        IReadOnlyList<string> lines = NodeVouchCommand.Describe(
+            "alpha", new NodeVouchResult(Peer, Key, true, false, false, NodeVoucher.NoRepo("alpha"), true, NoRepo: true));
+
+        Assert.Equal(
+            [
+                $"Recorded a vouch in project alpha for node {Peer:D} with the key {Key}.",
+                "The vouch is recorded but not pushed: Project alpha has no repo to push the vouch to.",
+                Rule,
+            ],
+            lines);
+        Assert.DoesNotContain("The vouch is pushed.", lines);
+        Assert.DoesNotContain(lines, l => l.Contains("again", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData(true, true)]
     [InlineData(true, false)]

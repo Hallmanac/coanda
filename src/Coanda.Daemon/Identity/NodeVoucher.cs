@@ -39,11 +39,13 @@ public sealed class NodeVoucher(IDocumentStore store, LedgerExport export, NodeI
 
         bool recorded;
         bool rootRecorded = false;
+        bool noRepo;
         await writes.WaitAsync(cancellationToken);
         try
         {
             Project registered = await ProjectService.FindAsync(store, tenant, cancellationToken)
                 ?? throw new DomainException(ProjectDecider.Unregistered(tenant));
+            noRepo = registered.Repos.Count == 0;
             IReadOnlyList<IdentityRecord> records = await IdentityRecords.ReadAsync(store, tenant, identity, cancellationToken);
             DateTimeOffset now = clock.GetUtcNow();
             NodeVouched? vouch = IdentityDecider.Vouch(records, identity.NodeId, identity.Key.PublicKey, nodeId, key, now);
@@ -77,19 +79,26 @@ public sealed class NodeVoucher(IDocumentStore store, LedgerExport export, NodeI
             writes.Release();
         }
 
+        // A project with no repos exports its lines and pushes them nowhere, which the export counts as published;
+        // the vouch counts it as not pushed, because no other node can fetch the vouch from anywhere.
         LedgerPublication published = await export.PublishAsync(tenant, cancellationToken);
         bool ownKeyTrusted = await TrustedAsync(tenant, cancellationToken);
+        bool pushed = published.Published && !noRepo;
         return new NodeVouchResult(
             nodeId,
             key,
             recorded,
             rootRecorded,
-            published.Published,
-            published.Published
+            pushed,
+            pushed
                 ? null
-                : string.Join(" ", published.Failures),
-            ownKeyTrusted);
+                : string.Join(" ", noRepo ? [NoRepo(tenant), .. published.Failures] : published.Failures),
+            ownKeyTrusted,
+            noRepo);
     }
+
+    /// <summary>Why a vouch in a project with no repos is not pushed.</summary>
+    public static string NoRepo(string project) => $"Project {project} has no repo to push the vouch to.";
 
     /// <summary>
     /// Whether this node's own key may sign in the project by the identity records this node holds now, after the
@@ -128,6 +137,7 @@ public sealed class NodeVoucher(IDocumentStore store, LedgerExport export, NodeI
 /// What a vouch came to: the node and key, whether this call recorded the vouch, whether it recorded the
 /// project's owner root first, whether the export pushed the project, with the push's reason when it did not, and
 /// whether this node's own key may sign in the project by the identity records this node holds once the vouch is
-/// stored. A node counts the vouch only once it trusts this node's key.
+/// stored, and whether the project has no repo to push to, which no later push can change. A node counts the vouch
+/// only once it trusts this node's key.
 /// </summary>
-public sealed record NodeVouchResult(Guid NodeId, string Key, bool Recorded, bool RootRecorded, bool Pushed, string? Reason, bool Trusted);
+public sealed record NodeVouchResult(Guid NodeId, string Key, bool Recorded, bool RootRecorded, bool Pushed, string? Reason, bool Trusted, bool NoRepo = false);

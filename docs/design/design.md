@@ -380,7 +380,10 @@ attach, so once its own flow run is released it folds no live flow run while the
 The vouch. `coa node vouch <node-id> <public-key> --project <project>`, open to the Owner role alone,
 records a node vouched event for that node id and that exact key in the project's tenant, then exports
 and pushes the project before it answers, and reports that the vouch is pushed, or that it is recorded but
-not yet pushed with the push's reason. When this node's own key may not sign in the project by the
+not yet pushed with the push's reason. In a project registered with no repos it records the vouch and
+reports that it is not pushed because the project has no repo to push it to, which no later run changes, so
+it does not advise running the command again; either way the command exits 1, as it does whenever the vouch
+is not pushed. When this node's own key may not sign in the project by the
 identity records it holds once the vouch is stored (counting its own records on no line yet, and judged
 against the key in its root key record for the project), the answer also says that this node's key is not
 yet trusted by the records it holds, because no vouch that counts for it has arrived, and that a node

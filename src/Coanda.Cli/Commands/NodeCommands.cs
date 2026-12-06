@@ -46,7 +46,7 @@ public sealed class NodeVouchSettings : ProjectSettings
 
 /// <summary>
 /// Vouches, in a project, for a node id and its exact key, then publishes the project: 0 when the vouch is
-/// pushed, 1 when it is recorded and not yet pushed.
+/// pushed, 1 when it is recorded and not yet pushed, including in a project with no repo to push it to.
 /// </summary>
 public sealed class NodeVouchCommand : AsyncCommand<NodeVouchSettings>
 {
@@ -76,9 +76,12 @@ public sealed class NodeVouchCommand : AsyncCommand<NodeVouchSettings>
         lines.Add(vouched.Recorded
             ? $"Recorded a vouch in project {project} for node {vouched.NodeId:D} with the key {vouched.Key}."
             : $"Project {project} already holds this vouch for node {vouched.NodeId:D} with the key {vouched.Key}; nothing new was recorded.");
-        lines.Add(vouched.Pushed
-            ? "The vouch is pushed."
-            : $"The vouch is recorded but not yet pushed: {vouched.Reason} Run the same command again to push it.");
+        lines.Add((vouched.Pushed, vouched.NoRepo) switch
+        {
+            (true, _) => "The vouch is pushed.",
+            (false, true) => $"The vouch is recorded but not pushed: {vouched.Reason}",
+            (false, false) => $"The vouch is recorded but not yet pushed: {vouched.Reason} Run the same command again to push it.",
+        });
         if (!vouched.Trusted)
         {
             lines.Add(
