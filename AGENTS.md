@@ -56,7 +56,9 @@ code, and `decisions.md` in its worktree carries the binding rules.
   client for the core's loopback API, the command runner and git wrapper, which the daemon uses
   too, and `RepoLayout`, the one rule placing a repo's clone under the node home.
 - `src/Coanda.Modules.Software`: the software engineering module: the worktree, gates, review-diff,
-  open-pr, gated-merge, and rebase steps, the GitHub client, and the worktrees they act on, which it cuts from
+  open-pr, gated-merge, and rebase steps, the checkout step (a read-only checkout of the primary branch,
+  a detached worktree with no branch, for a flow run that only reads the code, as discovery does), the
+  GitHub client, and the worktrees they act on, which it cuts from
   the core's clones at the work path each dispatch carries; it makes no clone. It removes a flow run's
   worktree, at the work path the core's flow run view shows, when the module feed delivers that flow
   run's end or stop, and at its start repairs every linked worktree of every clone (the core runs no

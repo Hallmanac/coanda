@@ -7,7 +7,9 @@ namespace Coanda.Tests.Daemon.Commands;
 /// A command runner that records every command and runs nothing. A test can script the answer to
 /// any command; every other command is answered by a small model of the git state the commands
 /// would leave (the branches, remote-tracking refs, configuration, and worktrees of each clone), so
-/// by default the worktree step takes its first-run path and answers done, the gates pass, a
+/// by default the worktree step takes its first-run path and answers done, the checkout step
+/// adds a detached worktree at <see cref="PrimaryHead"/>, creating its directory, locked until its
+/// unlock, which leaves one whose directory is gone prunable, the gates pass, a
 /// worktree the step added is listed until a removal removes it, and the open-pr step reads
 /// <see cref="GitHubToken"/>, finds the worktree clean, and pushes, which sets the remote's branch
 /// and the remote-tracking ref the step updates itself. The remote holds no branch but the ones a
@@ -146,6 +148,15 @@ public sealed class ScriptedCommandRunner : ICommandRunner
         }
     }
 
+    /// <summary>Lists a worktree with a detached head in the modelled clone at <paramref name="clone"/>, with any extra porcelain lines given.</summary>
+    public void AddWorktreeDetached(string clone, string path, string head, params string[] extra)
+    {
+        lock (gate)
+        {
+            CloneAt(clone).Worktrees.Add(new Worktree(path, null, head, extra));
+        }
+    }
+
     /// <summary>Sets a remote-tracking ref of the modelled clone, as an earlier push or fetch would have left it.</summary>
     public void SetTrackingRef(string clone, string reference, string head)
     {
@@ -272,6 +283,22 @@ public sealed class ScriptedCommandRunner : ICommandRunner
                     return Ok(clone.Listing(gitDir));
                 case ["worktree", "add", "--quiet", string path, string branch]:
                     clone.Worktrees.Add(new Worktree(path, branch, clone.Branches.GetValueOrDefault(branch, PrimaryHead), []));
+                    return Ok();
+                case ["worktree", "add", "--quiet", "--detach", "--no-checkout", "--lock", "--reason", string reason, string path, string commit]:
+                    Directory.CreateDirectory(path);
+                    clone.Worktrees.Add(new Worktree(path, null, commit, [$"locked {reason}"]));
+                    return Ok();
+                case ["worktree", "unlock", string unlocked]:
+                    // git lists an unlocked worktree whose directory is gone as prunable.
+                    foreach (Worktree worktree in clone.Worktrees.Where(w => w.Path == unlocked))
+                    {
+                        worktree.Extra.RemoveAll(l => l.StartsWith("locked", StringComparison.Ordinal));
+                        if (!Directory.Exists(worktree.Path))
+                        {
+                            worktree.Extra.Add("prunable gitdir file points to non-existent location");
+                        }
+                    }
+
                     return Ok();
                 case ["ls-remote", "--refs", _, string listed] when listed.StartsWith("refs/heads/", StringComparison.Ordinal):
                     return Ok(clone.RemoteBranches.TryGetValue(listed["refs/heads/".Length..], out string? listedTip)
@@ -415,7 +442,7 @@ public sealed class ScriptedCommandRunner : ICommandRunner
 
         public string Head { get; set; } = head;
 
-        public string[] Extra { get; } = extra;
+        public List<string> Extra { get; } = [.. extra];
 
         /// <summary>The head a rebase in progress started from, or null when none is in progress.</summary>
         public string? RebasingFrom { get; set; }

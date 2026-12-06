@@ -10,10 +10,10 @@ using NJsonSchema;
 namespace Coanda.Tests.Modules.Software;
 
 /// <summary>
-/// The software module's describe answer: a document the describe schema accepts, listing the six
+/// The software module's describe answer: a document the describe schema accepts, listing the seven
 /// steps, each with an argument schema and a result schema, and the module's settings schema, whose
-/// step names are the ones the shipped build, merge, and rebase flows name and whose argument schemas
-/// accept the arguments those flows give.
+/// step names, but for the checkout's, are the ones the shipped build, merge, and rebase flows name and
+/// whose argument schemas accept the arguments those flows give.
 /// </summary>
 public sealed class SoftwareDescribeTests
 {
@@ -50,12 +50,12 @@ public sealed class SoftwareDescribeTests
     }
 
     [Fact]
-    public void The_answer_lists_the_six_steps_each_with_an_argument_and_a_result_schema_and_the_settings_schema()
+    public void The_answer_lists_the_seven_steps_each_with_an_argument_and_a_result_schema_and_the_settings_schema()
     {
         DescribeAnswer answer = SoftwareDescribe.Answer;
 
         Assert.Equal(
-            ["software/worktree", "software/gates", "software/review-diff", "software/open-pr", "software/gated-merge", "software/rebase"],
+            ["software/worktree", "software/gates", "software/review-diff", "software/open-pr", "software/gated-merge", "software/rebase", "software/checkout"],
             answer.Steps.Select(s => s.Name));
         Assert.All(answer.Steps, step =>
         {
@@ -76,7 +76,7 @@ public sealed class SoftwareDescribeTests
             .Where(s => s.SystemStep is { } name && !CoreSystemSteps.All.Contains(name))];
 
         Assert.NotEmpty(software);
-        Assert.Equivalent(SoftwareSteps.All, software.Select(s => s.SystemStep).Distinct());
+        Assert.Equivalent(SoftwareSteps.All.Where(s => s != SoftwareSteps.Checkout), software.Select(s => s.SystemStep).Distinct());
         foreach (FlowStep step in software)
         {
             StepDescription description = described[step.SystemStep ?? string.Empty];
@@ -94,6 +94,19 @@ public sealed class SoftwareDescribeTests
         JsonSchema schema = await JsonSchema.FromJsonAsync(SoftwareDescribe.NoArguments.GetRawText(), None);
 
         Assert.NotEmpty(schema.Validate("""{ "stage": "review" }"""));
+    }
+
+    [Theory]
+    [InlineData("""{ "verdict": "done", "systemStep": "software/checkout", "head": "abc" }""", true)]
+    [InlineData("""{ "verdict": "done", "systemStep": "software/checkout" }""", false)]
+    [InlineData("""{ "verdict": "done", "systemStep": "software/checkout", "head": "abc", "branch": "main" }""", false)]
+    [InlineData("""{ "verdict": "failed", "systemStep": "software/checkout", "head": "abc" }""", false)]
+    public async Task The_checkout_result_names_the_commit_it_checked_out_and_no_branch(string result, bool accepted)
+    {
+        StepDescription described = SoftwareDescribe.Answer.Steps.Single(s => s.Name == SoftwareSteps.Checkout);
+        JsonSchema schema = await JsonSchema.FromJsonAsync(described.ResultSchema.GetRawText(), None);
+
+        Assert.Equal(accepted, schema.Validate(result).Count == 0);
     }
 
     [Theory]

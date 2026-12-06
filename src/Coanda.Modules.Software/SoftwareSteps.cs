@@ -2,10 +2,11 @@ namespace Coanda.Modules.Software;
 
 /// <summary>
 /// The names of the software engineering steps, each prefixed with the module's name as the module API
-/// requires: worktree, gates, review diff, pull request, merge, rebase. Flows written before step names
-/// were prefixed name five of them, all but the review diff, without the prefix, and a flow run keeps the
-/// flow version it started under, so <see cref="Canonical"/> reads exactly those five unprefixed names as
-/// the module's. The review diff came after the prefix, so no stored flow names it unprefixed.
+/// requires: worktree, gates, review diff, pull request, merge, rebase, and the read-only checkout. Flows
+/// written before step names were prefixed name five of them, all but the review diff and the checkout,
+/// without the prefix, and a flow run keeps the flow version it started under, so <see cref="Canonical"/>
+/// reads exactly those five unprefixed names as the module's. The review diff and the checkout came after
+/// the prefix, so no stored flow names either unprefixed.
 /// </summary>
 public static class SoftwareSteps
 {
@@ -18,8 +19,9 @@ public static class SoftwareSteps
     public const string OpenPr = "software/open-pr";
     public const string GatedMerge = "software/gated-merge";
     public const string Rebase = "software/rebase";
+    public const string Checkout = "software/checkout";
 
-    public static readonly IReadOnlyList<string> All = [Worktree, Gates, ReviewDiff, OpenPr, GatedMerge, Rebase];
+    public static readonly IReadOnlyList<string> All = [Worktree, Gates, ReviewDiff, OpenPr, GatedMerge, Rebase, Checkout];
 
     /// <summary>The names the five steps shipped under before they were prefixed, which stored flow versions still name.</summary>
     public static readonly IReadOnlyList<string> Unprefixed = ["worktree", "gates", "open-pr", "gated-merge", "rebase"];

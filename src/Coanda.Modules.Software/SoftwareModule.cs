@@ -77,6 +77,7 @@ public sealed class SoftwareModule : IModule, IAsyncDisposable
             new OpenPrStep(clones, tokens, GitHub),
             new GatedMergeStep(clones, tokens, GitHub, options.Clock),
             new RebaseStep(clones),
+            new CheckoutStep(clones),
         })
         {
             steps.Add(step.Name, step);

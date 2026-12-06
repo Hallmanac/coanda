@@ -6,7 +6,7 @@ using Coanda.Sdk.Contract;
 namespace Coanda.Modules.Software;
 
 /// <summary>
-/// The software module's describe answer: its six steps, each with the schema of the arguments a flow
+/// The software module's describe answer: its seven steps, each with the schema of the arguments a flow
 /// author writes for it (none, today) and of the result its done answer carries, its one external event
 /// kind, <see cref="Events.BaseMoves.Kind"/>, which declares no field watchable, its subscriptions to the ends and stops of flow runs, whose worktrees it removes, and its
 /// settings schema. The settings schema is the one copy of the
@@ -95,6 +95,9 @@ public static class SoftwareDescribe
                     """))),
             new StepDescription(SoftwareSteps.Rebase, NoArguments, Result(SoftwareSteps.Rebase, Results.DoneVerdict, """
                 "branch": { "type": "string", "minLength": 1 },
+                "head": { "type": "string", "minLength": 1 }
+                """)),
+            new StepDescription(SoftwareSteps.Checkout, NoArguments, Result(SoftwareSteps.Checkout, Results.DoneVerdict, """
                 "head": { "type": "string", "minLength": 1 }
                 """)),
         ],
