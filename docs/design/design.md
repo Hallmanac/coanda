@@ -726,7 +726,11 @@ varies.
 
 Type versioning: a parcel records the content hash of its type at creation; a new type version
 applies to new parcels; an explicit migrate command moves an existing parcel only when its current
-stage exists by name in the new version.
+stage exists by name in the new version. A parcel entering a stage starts the flow its own type version
+binds there, whatever a newer version binds; the flow that binding names is still the flow's current
+version when the flow run starts. A node that holds no version with the hash a parcel recorded, as when
+the parcel came from a node that imported a newer module, starts nothing for its entry and logs a warning
+naming the parcel, its type, and that hash.
 
 ## 9. Definitions, scopes, and forks
 
