@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Coanda.Cli;
 using Coanda.Cli.Commands;
+using Coanda.Core.FlowRuns.Events;
 using Coanda.Core.Flows;
 using Coanda.Core.Parcels;
 using Coanda.Core.Registry;
@@ -11,6 +12,8 @@ using Coanda.Daemon.Api.Endpoints;
 using Coanda.Daemon.Executors;
 using Coanda.Daemon.Parcels;
 using Coanda.Daemon.SystemSteps;
+using Fisher;
+using JasperFx.Events;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Coanda.Tests.Daemon.FlowRuns;
@@ -110,6 +113,29 @@ public sealed class DiscoveryFlowRunTests
         Assert.Equal("gate", gate.Step);
         JsonElement result = gate.Result ?? throw new InvalidOperationException("The gate recorded no result.");
         Assert.Equal(answer, result.GetProperty(WaitForHumanAnswer.Field).GetString());
+    }
+
+    [Fact]
+    public async Task The_discover_step_launches_the_confined_discovery_agent_this_build_ships_and_a_derive_answer_brings_the_flow_run_to_its_gate()
+    {
+        using var temp = new TemporaryHome();
+        (RunningDaemon daemon, DaemonClient client, Parcel idea, Guid flowRunId) = await DiscoveringAsync(temp, TwoTasks);
+        await using (daemon)
+        using (client)
+        {
+            await AtGateAsync(daemon, client, idea, flowRunId);
+
+            await using (IQuerySession session = daemon.Services.GetRequiredService<IDocumentStore>().QuerySession(Project))
+            {
+                IReadOnlyList<IEvent> stream = await session.Events.FetchStreamAsync(flowRunId, token: None);
+                AgentStepSpawned spawned = Assert.Single(stream.Select(e => e.Data).OfType<AgentStepSpawned>());
+                Assert.Equal(("discover", "discovery"), (spawned.Step, spawned.Agent));
+                Assert.Equal("e0c61ce2774cf5ef", spawned.AgentHash);
+                Assert.Equal(SoftwareAgents.Discovery.Hash, spawned.AgentHash);
+            }
+
+            await daemon.StopAsync(None);
+        }
     }
 
     [Fact]
