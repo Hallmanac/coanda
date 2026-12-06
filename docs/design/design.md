@@ -639,8 +639,11 @@ The software engineering module ships two types (section 14.10). Idea, with a di
 (resolution split, concluded, or archived). Task, with a build lifecycle: refine, build, review,
 paused, closed (resolution completed, abandoned, superseded, duplicate). Discovery either carries
 the idea forward or derives task parcels and closes the idea as split; each derived task starts at
-refine, as does a task created directly. Fields are gated: an objective and criteria to leave
-refine, a PR to leave build. The build flow ends when its pull request opens: it opens the PR,
+refine, as does a task created directly. A derived task may be created with field values its entry
+carries, such as its objective and criteria, recorded in the same save that creates it and held to the
+rules a set-field is held to, so it can leave refine with no person typing them. Fields are gated: an
+objective and criteria to leave refine, a PR to leave build. The build flow ends when its pull
+request opens: it opens the PR,
 moves the task to review, and ends with the outcome pr-opened. The merge is its own flow that
 follows, performing the gated merge with the head-commit guard and closing the task as completed as
 its ending act. QA is a flow that follows the build flow's pr-opened outcome on the same
