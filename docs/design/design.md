@@ -916,8 +916,8 @@ generic" is how a thing that belongs in a module gets into the engine.
 - **Mechanism in the engine, policy as data.** When a domain needs something only the engine can
   enforce, the engine gets the mechanism in a form with no domain noun in it, and the module or the
   definition declares the policy as data. The engine enforces a confined tool set; the software
-  module's reviewer definition says it is confined. The engine caps the parcels a trigger creates in
-  an hour; the trigger says the number.
+  module's discovery agent definition says it is confined. The engine caps the parcels a trigger
+  creates in an hour; the trigger says the number.
 - **The engine never names a module.** The engine learns what a module brings from its describe
   answer and its definitions. A convenience on a core surface, such as `coa project add` taking a
   module's settings, is rendered from those and never compiled in. Only the host that builds the
@@ -1325,7 +1325,13 @@ and the five agents, which were C# in `src/Coanda.Core/Software/` and are now JS
 one file per type, flow, and agent; the GitHub client, in `GitHub/` (before the move,
 `src/Coanda.Daemon/GitHub/`); and the worktree handling, in `Repositories/`: `WorktreeListing`,
 `ProjectClones`, and `FlowRunEnds`, through which the module removes a flow run's worktree when the
-module feed delivers that flow run's end or stop. `FlowRunWorkers` stays in the core, in
+module feed delivers that flow run's end or stop. The discovery flow's agent works in a checkout of
+the project's repository, the read-only checkout of the primary branch that the flow's checkout step
+makes, and the discovery agent is confined and holds only read and search, so its session is offered
+no shell and no web tool, and the tool guard judges its file tools by the confined rules. The
+checkout's files, AGENTS.md among them, are the owner's own repository text, which the agent follows
+as its persona tells it to: as guidance, except where it conflicts with the answer it is asked to
+give, its prohibitions, or the scope of the work it was given. `FlowRunWorkers` stays in the core, in
 `src/Coanda.Daemon/FlowRuns/`, as what the module feed waits on before it delivers a flow run's end, so
 no module acts on that end while a step of the flow run may still be running in its work path. The
 software half of the project record, the primary branch, build and test commands, and required
