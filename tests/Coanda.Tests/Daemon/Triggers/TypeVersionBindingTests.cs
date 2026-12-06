@@ -1,0 +1,259 @@
+using System.Text.Json;
+using Coanda.Cli;
+using Coanda.Core;
+using Coanda.Core.Definitions;
+using Coanda.Core.Flows;
+using Coanda.Core.Parcels;
+using Coanda.Core.Parcels.Events;
+using Coanda.Core.Registry;
+using Coanda.Core.Types;
+using Coanda.Daemon.Api;
+using Coanda.Daemon.Api.Endpoints;
+using Coanda.Daemon.Definitions;
+using Coanda.Daemon.Parcels;
+using Coanda.Daemon.Store;
+using Coanda.Daemon.SystemSteps;
+using Coanda.Daemon.Triggers;
+using Coanda.Tests.Daemon.FlowRuns;
+using Fisher;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace Coanda.Tests.Daemon.Triggers;
+
+/// <summary>
+/// A parcel entering a stage starts the flow that the version of its type it was created under binds there, whatever a
+/// later version of the type binds. Each case publishes two versions of the project's own type 'chore', creates a parcel
+/// under each, and has them enter 'doing'.
+/// </summary>
+public sealed class TypeVersionBindingTests
+{
+    private const string Project = "alpha";
+    private const string Stage = "doing";
+    private const string EarlierFlow = "earlier-flow";
+    private const string LaterFlow = "later-flow";
+    private static readonly CancellationToken None = CancellationToken.None;
+    private static readonly Principal Owner = Principal.LocalOwner;
+
+    private static readonly ParcelType Chore = new()
+    {
+        Name = "chore",
+        Stages = ["todo", Stage, SoftwareTypes.Paused, SoftwareTypes.Closed],
+        EntryStages = ["todo", Stage],
+        TerminalStage = SoftwareTypes.Closed,
+        Resolutions = ["completed"],
+        PausedStage = SoftwareTypes.Paused,
+        Moves = new Dictionary<string, IReadOnlyList<string>> { ["todo"] = [Stage] },
+    };
+
+    public static TheoryData<string?, string?> Bindings => new()
+    {
+        { EarlierFlow, LaterFlow },
+        { EarlierFlow, null },
+        { null, LaterFlow },
+    };
+
+    [Theory]
+    [MemberData(nameof(Bindings))]
+    public async Task A_parcel_moved_into_a_stage_starts_the_flow_its_own_type_version_binds_there(string? earlierBinds, string? laterBinds)
+    {
+        (ParcelType earlier, ParcelType later) = Versions(earlierBinds, laterBinds);
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await StartAsync(temp);
+        using var client = new DaemonClient(temp.Home);
+        await Publishing.TypeAsync(daemon, Project, earlier);
+        ParcelView underEarlier = await AddAsync(client, "Created under the earlier version", "todo");
+        await Publishing.TypeAsync(daemon, Project, later);
+        ParcelView underLater = await AddAsync(client, "Created under the later version", "todo");
+        Assert.Equal(earlier.Hash, underEarlier.TypeHash);
+        Assert.Equal(later.Hash, underLater.TypeHash);
+
+        await MoveAsync(client, underEarlier.Id);
+        await MoveAsync(client, underLater.Id);
+        await HandledAsync(client);
+
+        Assert.Equal(Started(earlierBinds), await FlowsOfAsync(client, underEarlier.Id));
+        Assert.Equal(Started(laterBinds), await FlowsOfAsync(client, underLater.Id));
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_parcel_created_into_a_stage_whose_creation_is_handled_after_a_later_version_starts_the_flow_its_own_version_binds()
+    {
+        (ParcelType earlier, ParcelType later) = Versions(EarlierFlow, LaterFlow);
+        using var temp = new TemporaryHome();
+        await using (RunningDaemon first = await StartAsync(temp))
+        {
+            await Publishing.TypeAsync(first, Project, earlier);
+            await first.StopAsync(None);
+        }
+
+        // Both creations are recorded, and the later version published, while no daemon runs, so the loop reads
+        // each creation only once the later version is the type's current one.
+        Guid underEarlier;
+        Guid underLater;
+        await using (IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath))
+        {
+            var parcels = new ParcelService(store, TimeProvider.System);
+            underEarlier = (await parcels.AddAsync(Owner, Project, Chore.Name, "Created under the earlier version", Stage, None)).Id;
+            var definitions = new DefinitionService(store, TimeProvider.System);
+            Definition draft = await definitions.DraftParcelTypeAsync(Owner, DefinitionScope.Project, Project, later, null, None);
+            await definitions.PublishAsync(Owner, Project, draft.Id, None);
+            underLater = (await parcels.AddAsync(Owner, Project, Chore.Name, "Created under the later version", Stage, None)).Id;
+        }
+
+        await using RunningDaemon second = await Daemons.StartAsync(temp.Home, None);
+        using var client = new DaemonClient(temp.Home);
+        Assert.Equal(EarlierFlow, (await FlowRunDriver.BoundAsync(client, Project, underEarlier)).FlowName);
+        Assert.Equal(LaterFlow, (await FlowRunDriver.BoundAsync(client, Project, underLater)).FlowName);
+        await second.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_waited_entry_handled_again_after_a_later_version_starts_the_flow_its_own_version_binds()
+    {
+        (ParcelType earlier, ParcelType later) = Versions(EarlierFlow, LaterFlow);
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await StartAsync(temp);
+        using var client = new DaemonClient(temp.Home);
+        IDocumentStore store = daemon.Services.GetRequiredService<IDocumentStore>();
+        ParcelService parcels = daemon.Services.GetRequiredService<ParcelService>();
+        Parcel blocker = await parcels.AddAsync(Owner, Project, "task", "Blocks both", null, None);
+
+        await Publishing.TypeAsync(daemon, Project, earlier);
+        ParcelView underEarlier = await AddAsync(client, "Waits under the earlier version", "todo");
+        await parcels.RelateAsync(Owner, Project, underEarlier.Id, RelationKinds.BlockedBy, blocker.Id, null, None);
+        await MoveAsync(client, underEarlier.Id);
+        await UntilWaitingAsync(store, underEarlier.Id);
+
+        await Publishing.TypeAsync(daemon, Project, later);
+        ParcelView underLater = await AddAsync(client, "Waits under the later version", "todo");
+        await parcels.RelateAsync(Owner, Project, underLater.Id, RelationKinds.BlockedBy, blocker.Id, null, None);
+        await MoveAsync(client, underLater.Id);
+        await UntilWaitingAsync(store, underLater.Id);
+
+        await parcels.CloseAsync(Owner, Project, blocker.Id, "completed", "Done", None);
+
+        Assert.Equal(EarlierFlow, (await FlowRunDriver.BoundAsync(client, Project, underEarlier.Id)).FlowName);
+        Assert.Equal(LaterFlow, (await FlowRunDriver.BoundAsync(client, Project, underLater.Id)).FlowName);
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task An_entry_whose_type_version_this_node_does_not_hold_starts_nothing_and_warns_naming_the_parcel_type_and_hash()
+    {
+        (ParcelType earlier, _) = Versions(EarlierFlow, LaterFlow);
+        string unknown = $"sha256:{new string('a', 64)}";
+        using var temp = new TemporaryHome();
+        var logs = new RecordingLogger();
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { LoggerProvider = logs }, None);
+        await RegisteredProjects.AddAsync(daemon, Project, None);
+        await Publishing.FlowAsync(daemon, Project, Ending(EarlierFlow));
+        await Publishing.TypeAsync(daemon, Project, earlier);
+        using var client = new DaemonClient(temp.Home);
+
+        // Creations recorded under a version this node never held, as parcels from a node that imported a newer one would
+        // be: one of a type whose earlier version this node holds, and one of a type it holds no version of at all.
+        IDocumentStore store = daemon.Services.GetRequiredService<IDocumentStore>();
+        Guid newer = await CreatedAsync(store, Chore.Name, unknown);
+        Guid unheld = await CreatedAsync(store, "unheld", unknown);
+
+        await HandledAsync(client);
+
+        foreach ((Guid parcel, string type) in new[] { (newer, Chore.Name), (unheld, "unheld") })
+        {
+            Assert.Empty(await FlowRunDriver.OfParcelAsync(client, Project, parcel));
+            Assert.Contains(logs.Entries, entry => entry.Level == LogLevel.Warning
+                && entry.Message.Contains(Ids.Short(parcel), StringComparison.Ordinal)
+                && entry.Message.Contains($"'{type}'", StringComparison.Ordinal)
+                && entry.Message.Contains(unknown, StringComparison.Ordinal));
+        }
+
+        await daemon.StopAsync(None);
+    }
+
+    /// <summary>Records the creation of a parcel of the type, under the version with the hash, into 'doing'.</summary>
+    private static async Task<Guid> CreatedAsync(IDocumentStore store, string type, string typeHash)
+    {
+        Guid parcel = Guid.CreateVersion7();
+        await using IDocumentSession session = store.LightweightSession(Project);
+        session.Events.StartStream<Parcel>(
+            parcel, new ParcelCreated(parcel, Project, type, typeHash, Stage, "Created under an unknown version", "peer", DateTimeOffset.UtcNow));
+        await session.SaveChangesAsync(None);
+        return parcel;
+    }
+
+    /// <summary>Two versions of the chore type, binding the named flow at 'doing', or none when it is null.</summary>
+    private static (ParcelType Earlier, ParcelType Later) Versions(string? earlierBinds, string? laterBinds)
+    {
+        ParcelType earlier = Chore with { FlowBindings = Binding(earlierBinds) };
+        // The later version also lists one more resolution, so the two differ even when they bind the same.
+        ParcelType later = Chore with { FlowBindings = Binding(laterBinds), Resolutions = ["completed", "dropped"] };
+        return (earlier, later);
+    }
+
+    private static IReadOnlyList<FlowBinding> Binding(string? flow) =>
+        flow is null
+            ? []
+            : [new FlowBinding(Stage, flow)];
+
+    private static string[] Started(string? flow) =>
+        flow is null
+            ? []
+            : [flow];
+
+    /// <summary>A flow on the chore type that waits no time and ends.</summary>
+    private static Flow Ending(string name) => new()
+    {
+        Name = name,
+        Accepts = [Chore.Name],
+        Outcome = "done",
+        Budget = 1m,
+        SpawnCap = 1,
+        Steps =
+        [
+            new FlowStep
+            {
+                Name = "wait",
+                SystemStep = CoreSystemSteps.Timer,
+                Arguments = new Dictionary<string, JsonElement> { [TimerSystemStep.SecondsArgument] = FlowValue.Of(0) },
+                Transitions = [new FlowTransition { Field = "verdict", Value = FlowValue.Of("done"), VisitCap = 1, Target = Flow.End }],
+            },
+        ],
+    };
+
+    /// <summary>A daemon with the project registered and both flows published.</summary>
+    private static async Task<RunningDaemon> StartAsync(TemporaryHome temp)
+    {
+        RunningDaemon daemon = await Daemons.StartAsync(temp.Home, None);
+        await RegisteredProjects.AddAsync(daemon, Project, None);
+        await Publishing.FlowAsync(daemon, Project, Ending(EarlierFlow));
+        await Publishing.FlowAsync(daemon, Project, Ending(LaterFlow));
+        return daemon;
+    }
+
+    private static Task<ParcelView> AddAsync(DaemonClient client, string title, string stage) =>
+        client.PostAsync<ParcelView>("/parcels", new ParcelAddRequest(Project, Chore.Name, title, stage), None);
+
+    private static Task<ParcelView> MoveAsync(DaemonClient client, Guid parcel) =>
+        client.PostAsync<ParcelView>("/parcels/move", new ParcelMoveRequest(Project, parcel, Stage), None);
+
+    private static async Task<string[]> FlowsOfAsync(DaemonClient client, Guid parcel) =>
+        [.. (await FlowRunDriver.OfParcelAsync(client, Project, parcel)).Select(f => f.FlowName)];
+
+    /// <summary>
+    /// Waits until the loop has handled every entry recorded so far: it handles entries in order, so once a task moved
+    /// into build after them has its flow run, each of them was handled.
+    /// </summary>
+    private static async Task HandledAsync(DaemonClient client) =>
+        await FlowRunDriver.BoundAsync(client, Project, (await FlowRunDriver.TaskAtBuildAsync(client, Project, "Marks the record handled")).Id);
+
+    private static Task UntilWaitingAsync(IDocumentStore store, Guid parcel) =>
+        FlowRunDriver.UntilAsync(
+            async () =>
+            {
+                await using IQuerySession session = store.QuerySession(Project);
+                return await session.LoadAsync<WaitingEntries>(parcel, None) is not null;
+            },
+            "the entry waits");
+}

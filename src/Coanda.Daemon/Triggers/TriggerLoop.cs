@@ -480,7 +480,7 @@ public sealed class TriggerLoop(
                     // holds back the flow bound to the entry stage a parcel is created at: those relations hold back only
                     // the flow bound to a stage it later enters, so this entry is passed no blockers.
                     await EnteredAsync(
-                        new StageEntry(created.Project, created.ParcelId, created.TypeName, created.Stage, originalId, entry.Version, null, [], own, entry.Sequence),
+                        new StageEntry(created.Project, created.ParcelId, created.TypeName, created.TypeHash, created.Stage, originalId, entry.Version, null, [], own, entry.Sequence),
                         cancellationToken);
                     break;
                 case ParcelMoved moved:
@@ -544,14 +544,18 @@ public sealed class TriggerLoop(
             .Distinct()];
 
         await EnteredAsync(
-            new StageEntry(project, before.Id, before.TypeName, moved.ToStage, entryId, entry.Version, before.LiveFlowRunId, blockedBy, own, entry.Sequence),
+            new StageEntry(project, before.Id, before.TypeName, before.TypeHash, moved.ToStage, entryId, entry.Version, before.LiveFlowRunId, blockedBy, own, entry.Sequence),
             cancellationToken);
     }
 
     /// <summary>
-    /// A parcel entered a stage: start the flow its type, as resolution returns it by name, binds
-    /// there. An entry made while the parcel had a live flow run is refused with a rule naming that
-    /// flow run; a start the flow run service refuses throws its rule. Either refusal reaches the
+    /// A parcel entered a stage: start the flow that the version of its type the parcel was created
+    /// under binds there, whatever a later version of the type binds. When the project holds no version
+    /// with the hash the parcel recorded, as when the parcel came from a node that imported a newer
+    /// version than this one holds, the entry starts nothing and the loop logs a warning naming the
+    /// parcel, its type, and that hash. Resolution by name decides only whether the type governs the
+    /// project at all, so a type whose module is switched off for the project starts nothing. An entry
+    /// made while the parcel had a live flow run is refused with a rule naming that flow run; a start the flow run service refuses throws its rule. Either refusal reaches the
     /// loop's warning log, and nothing is kept to start it later. Once the claims let this node start
     /// the flow and the entry is not refused, the parcels that blocked the parcel at the entry are
     /// judged: once any of them has closed in a way that never releases it (<see cref="HoldingBlockersAsync"/>),
@@ -564,8 +568,18 @@ public sealed class TriggerLoop(
     private async Task EnteredAsync(StageEntry entry, CancellationToken cancellationToken)
     {
         (string project, Guid parcelId, string stage) = (entry.Project, entry.ParcelId, entry.Stage);
-        ParcelType? type = await parcels.ResolveTypeAsync(LoopPrincipal, project, entry.TypeName, cancellationToken);
+        ParcelType? type = await parcels.TypeVersionAsync(LoopPrincipal, project, entry.TypeHash, cancellationToken);
         if (type is null)
+        {
+            logger.LogWarning(
+                "Parcel {Parcel} in project {Project} entered '{Stage}', but this node holds no version of its type '{Type}' with hash {TypeHash}, the version the parcel was created under, so the entry starts nothing.",
+                Ids.Short(parcelId), project, stage, entry.TypeName, entry.TypeHash);
+            return;
+        }
+
+        // Resolution by name says only whether the type governs the project now: one whose module is switched off
+        // for the project, or none of whose versions is published, binds nothing at any stage.
+        if (await parcels.ResolveTypeAsync(LoopPrincipal, project, entry.TypeName, cancellationToken) is null)
         {
             return;
         }
@@ -1909,14 +1923,15 @@ public sealed class TriggerLoop(
     }
 
     /// <summary>
-    /// A parcel's entry into a stage as the loop weighs it: the entry's project, parcel, the parcel's type and the stage it
-    /// entered, the id the entry's origin gave it, its version in the parcel's stream, the flow run live on the parcel at
-    /// the entry, the parcels the parcel listed as blocking it then, whether this node recorded it, and its global sequence.
+    /// A parcel's entry into a stage as the loop weighs it: the entry's project, parcel, the parcel's type, the hash of the
+    /// version of that type the parcel was created under, the stage it entered, the id the entry's origin gave it, its
+    /// version in the parcel's stream, the flow run live on the parcel at the entry, the parcels the parcel listed as blocking it then, whether this node recorded it, and its global sequence.
     /// </summary>
     private sealed record StageEntry(
         string Project,
         Guid ParcelId,
         string TypeName,
+        string TypeHash,
         string Stage,
         Guid EntryId,
         long Version,
