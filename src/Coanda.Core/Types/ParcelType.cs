@@ -440,6 +440,12 @@ public sealed record ParcelType
             {
                 throw new DomainException($"Parcel type '{Name}' binds a flow to '{binding.Stage}' without naming the flow.");
             }
+
+            if (!Flow.IsPlainName(binding.Flow))
+            {
+                throw new DomainException(
+                    $"Parcel type '{Name}' binds the flow '{binding.Flow}' to '{binding.Stage}'; a bound flow's name is plain: letters, digits, hyphens, and underscores.");
+            }
         }
 
         string? twice = FlowBindings
