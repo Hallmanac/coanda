@@ -283,6 +283,8 @@ public sealed record Flow
                     $"{at}, which names no kind; a source names a step of the flow (Step), a step of a named flow (Flow and Step), the open parcels of a type (Type), or the parcel's origin (Origin true)."),
             };
 
+            ValidateLimit(at, key.Kind, source.Limit);
+
             if (key.Kind is not "step")
             {
                 if (!seenOthers.Add(key))
@@ -311,6 +313,22 @@ public sealed record Flow
                 throw new DomainException(
                     $"Agent step '{step.Name}' of flow '{Name}' declares the source step '{named}' twice; a step declares each source once.");
             }
+        }
+    }
+
+    /// <summary>A source's declared limit, refused on any kind but a type or outside 1 to the ceiling.</summary>
+    private static void ValidateLimit(string at, string kind, int? limit)
+    {
+        switch ((kind, limit))
+        {
+            case (_, null):
+                return;
+            case (not "type", { } declared):
+                throw new DomainException(
+                    $"{at}, which declares the limit {declared} on a source that is not a type source; only a type source declares how many open parcels it lists.");
+            case (_, { } declared) when declared is < 1 or > FlowSource.LimitCeiling:
+                throw new DomainException(
+                    $"{at}, which declares the limit {declared}; a type source's limit is a whole number from 1 to {FlowSource.LimitCeiling}.");
         }
     }
 
@@ -472,7 +490,8 @@ public sealed record Flow
 
     /// <summary>
     /// A source's hashed shape: <c>{ step }</c> as a step source always hashed, with the flow, the type,
-    /// and the origin joining it only when set, so a flow whose sources name only steps hashes as before.
+    /// the origin, and the limit joining it only when set, so a flow whose sources name only steps, or
+    /// whose type sources declare no limit, hashes as before.
     /// </summary>
     private static JsonNode? SourceNode(FlowSource? source)
     {
@@ -496,6 +515,11 @@ public sealed record Flow
         if (source.Origin is { } origin)
         {
             node["origin"] = origin;
+        }
+
+        if (source.Limit is { } limit)
+        {
+            node["limit"] = limit;
         }
 
         return node;

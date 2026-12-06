@@ -204,4 +204,69 @@ public sealed class FlowSourceKindTests
         DomainException exception = Assert.Throws<DomainException>(() => Flow.FromJson(node.ToJsonString()).Validate(Known));
         Assert.Equal("System step 'act' of flow 'sample' declares sources; only an agent step declares the sources its context carries.", exception.Message);
     }
+
+    private static FlowSource OfType(string type, int limit) => new() { Type = type, Limit = limit };
+
+    /// <summary>The refusal drafting the flow with the judge step's sources replaced by the given JSON array meets.</summary>
+    private static string DraftRefusal(string sources) => Assert.Throws<DomainException>(() => DefinitionDecider.Draft(
+        DefinitionKind.Flow, "sample", DefinitionScope.Project, "alpha", 0,
+        WithSourcesJson(sources), "hash", null, "brian", DateTimeOffset.UnixEpoch, knownSystemSteps: Known)).Message;
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(FlowSource.LimitCeiling)]
+    public void A_type_source_declaring_a_limit_drafts_and_reads_back_with_the_same_limit_and_hash(int limit)
+    {
+        Flow declared = With([From("act"), OfType("decision", limit)]);
+
+        declared.Validate(Known);
+        Assert.Equal(declared.Hash, Drafted(declared).ContentHash);
+
+        string content = Flow.CanonicalJson(declared);
+        Flow read = Flow.FromJson(content);
+        Assert.Equal(limit, read.Steps[1].Sources[1].Limit);
+        Assert.Equal(declared.Hash, read.Hash);
+        Assert.Equal(content, Flow.CanonicalJson(read));
+        Assert.Equal(
+            $$"""{"Type":"decision","Limit":{{limit}}}""",
+            JsonNode.Parse(content)?["Steps"]?[1]?["Sources"]?[1]?.ToJsonString());
+    }
+
+    [Fact]
+    public void A_type_source_declaring_a_limit_hashes_differently_from_the_same_source_without_one_and_from_another_limit()
+    {
+        Assert.NotEqual(With([OfType("decision")]).Hash, With([OfType("decision", 50)]).Hash);
+        Assert.NotEqual(With([OfType("decision", 50)]).Hash, With([OfType("decision", 100)]).Hash);
+    }
+
+    [Fact]
+    public void A_type_source_declaring_no_limit_writes_no_limit_member()
+    {
+        Assert.Equal(
+            """{"Type":"decision"}""",
+            JsonNode.Parse(Flow.CanonicalJson(With([OfType("decision")])))?["Steps"]?[1]?["Sources"]?[0]?.ToJsonString());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(FlowSource.LimitCeiling + 1)]
+    [InlineData(200)]
+    public void Drafting_a_type_source_with_a_limit_outside_one_to_the_ceiling_is_refused_naming_the_step_the_position_and_the_rule(int limit)
+    {
+        Assert.Equal(
+            $"Agent step 'judge' of flow 'sample' declares source 2, which declares the limit {limit}; a type source's limit is a whole number from 1 to 100.",
+            DraftRefusal($$"""[{"Step":"act"},{"Type":"decision","Limit":{{limit}}}]"""));
+    }
+
+    [Theory]
+    [InlineData("""{"Step":"act","Limit":5}""")]
+    [InlineData("""{"Flow":"review","Step":"act","Limit":5}""")]
+    [InlineData("""{"Origin":true,"Limit":5}""")]
+    public void Drafting_a_source_of_another_kind_declaring_a_limit_is_refused_naming_the_step_the_position_and_the_rule(string source)
+    {
+        Assert.Equal(
+            "Agent step 'judge' of flow 'sample' declares source 2, which declares the limit 5 on a source that is not a type source; only a type source declares how many open parcels it lists.",
+            DraftRefusal($"[{{\"Type\":\"lesson\"}},{source}]"));
+    }
 }

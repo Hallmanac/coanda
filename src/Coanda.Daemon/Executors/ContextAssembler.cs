@@ -41,9 +41,6 @@ public static class ContextAssembler
     /// <summary>What a source line says of a step with no recorded visit on the flow run.</summary>
     public const string NotRun = "has not run on this flow run yet";
 
-    /// <summary>The most open parcels a type source lists; the most recently created ones are kept.</summary>
-    public const int OpenParcelLimit = 50;
-
     /// <summary>
     /// Writes a recorded answer or result as compact JSON whose text reads as written: characters such
     /// as <c>&lt;</c>, <c>&amp;</c>, an apostrophe, and non-ASCII letters are not escaped. The context
@@ -83,7 +80,7 @@ public static class ContextAssembler
             {
                 { Flow: null, Type: null, Origin: null, Step: { } own } => [SourceLine(own, visits)],
                 { Flow: { } flow } => [NamedFlowLine(flow, source.Step ?? string.Empty, reads.FlowRuns)],
-                { Type: { } type } => TypeLines(type, parcel.Id, reads),
+                { Type: { } type } => TypeLines(type, source.Limit ?? FlowSource.DefaultLimit, parcel.Id, reads),
                 _ => OriginLines(parcel, reads),
             }),
         ]);
@@ -166,11 +163,11 @@ public static class ContextAssembler
     /// <summary>
     /// A type source's lines. A type that does not resolve for the project gets one line saying it is
     /// not present, whatever parcels of that name the record holds. Otherwise the open parcels of the
-    /// type other than <paramref name="own"/>, at most <see cref="OpenParcelLimit"/> of the most recently
+    /// type other than <paramref name="own"/>, at most <paramref name="limit"/> of the most recently
     /// created, in creation order with a tie ordered by id, each with its fields, and a line saying how
     /// many were left out when more are open; or one line saying no other open parcel of it is held.
     /// </summary>
-    private static IEnumerable<string> TypeLines(string type, Guid own, SourceReads reads)
+    private static IEnumerable<string> TypeLines(string type, int limit, Guid own, SourceReads reads)
     {
         string name = Fences.OneLine(type);
         string label = $"{SourceLabel} open parcels of type {name}:";
@@ -191,7 +188,7 @@ public static class ContextAssembler
             return [$"{label} no other open parcel of type {name} is in this node's record"];
         }
 
-        int left = Math.Max(0, open.Length - OpenParcelLimit);
+        int left = Math.Max(0, open.Length - limit);
         return
         [
             label,
