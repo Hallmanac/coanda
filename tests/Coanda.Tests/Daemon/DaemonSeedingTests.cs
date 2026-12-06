@@ -1,5 +1,6 @@
 using Coanda.Cli;
 using Coanda.Core;
+using Coanda.Core.Agents;
 using Coanda.Core.Definitions;
 using Coanda.Core.Flows;
 using Coanda.Core.Registry;
@@ -303,6 +304,55 @@ public sealed class DaemonSeedingTests
                 ("review-on-assignment", 1, "fabaabb2eb82ff10"),
             },
             flows.Where(d => d.Name != "discovery").Select(d => (d.Name, d.VersionNumber, d.ContentHash)),
+            strict: true);
+    }
+
+    /// <summary>
+    /// A store that holds the discovery agent as main shipped it before its confinement, unconfined with the
+    /// web tool, publishes the shipped one as its next version on the import a start performs, and the other
+    /// four agents keep their hashes. A store that also holds it as first confined, before its persona
+    /// described the checkout, as a node that ran that build does, publishes it as the version after that.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Importing_the_module_into_a_store_holding_the_unconfined_discovery_agent_publishes_the_shipped_one_as_its_next_version_and_the_other_agents_keep_their_hashes(bool firstConfined)
+    {
+        using var temp = new TemporaryHome();
+        AgentDefinition[] others = [SoftwareAgents.Build, SoftwareAgents.ReviewerAdversarial, SoftwareAgents.ReviewerConformance, SoftwareAgents.Fix];
+        await using IDocumentStore store = await SeededStore.OpenAsync(
+            temp.Home.DatabasePath,
+            [ModuleDefinition.FromAgent(PreviousAgents.DiscoveryBeforeConfinement), .. others.Select(ModuleDefinition.FromAgent)]);
+        var definitions = new DefinitionService(store, TimeProvider.System, systemSteps: PreviousFlows.SystemSteps);
+        Assert.Equal("1a81a8ffac8dc7bc", PreviousAgents.DiscoveryBeforeConfinement.Hash);
+        List<string> expected = ["1a81a8ffac8dc7bc"];
+        if (firstConfined)
+        {
+            await definitions.ImportAsync(SoftwareDefinitions.Artifact([ModuleDefinition.FromAgent(PreviousAgents.DiscoveryBeforeCheckoutPersona)]), CancellationToken.None);
+            expected.Add("a56fe2bf0f1df54c");
+        }
+
+        await definitions.ImportAsync(SoftwareDefinitions.Artifact(SoftwareDefinitions.All), CancellationToken.None);
+
+        expected.Add(SoftwareAgents.Discovery.Hash);
+        await using IQuerySession session = store.QuerySession(Tenants.Node);
+        List<Definition> agents = [.. (await session.Query<Definition>().ToListAsync(CancellationToken.None)).Where(d => d.Kind == DefinitionKind.Agent)];
+        List<Definition> discovery = [.. agents.Where(d => d.Name == "discovery").OrderBy(d => d.VersionNumber)];
+        Assert.Equal(Enumerable.Range(1, expected.Count), discovery.Select(d => d.VersionNumber));
+        Assert.Equal(expected, discovery.Select(d => d.ContentHash));
+        Assert.All(discovery, d => Assert.Equal(DefinitionStatus.Published, d.Status));
+        AgentDefinition latest = AgentDefinition.FromJson(discovery[^1].Content);
+        Assert.True(latest.Confined);
+        Assert.Equal(["read", "search"], latest.Tools);
+        Assert.Equivalent(
+            new[]
+            {
+                ("build", 1, "039f9385559d36aa"),
+                ("reviewer-adversarial", 1, "282d8d44b1c51255"),
+                ("reviewer-conformance", 1, "8a5e994ba08f9e6f"),
+                ("fix", 1, "6052573ca3d9be35"),
+            },
+            agents.Where(d => d.Name != "discovery").Select(d => (d.Name, d.VersionNumber, d.ContentHash)),
             strict: true);
     }
 }
