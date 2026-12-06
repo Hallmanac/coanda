@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Coanda.Cli;
 using Coanda.Core;
+using Coanda.Daemon;
 using Coanda.Daemon.Api;
 using Coanda.Daemon.Api.Endpoints;
 using Coanda.Tests.Daemon;
@@ -86,6 +87,23 @@ public sealed class DaemonVersionTests
     }
 
     [Fact]
+    public async Task A_status_request_from_a_node_whose_owner_id_is_outside_ascii_passes_through_the_forwarder()
+    {
+        // The daemon accepts this principal only because it is the node's owner, so a status naming the
+        // daemon's pid proves the forwarder sent the header whole: a forwarder that could not encode it
+        // would answer 500, and a daemon handed another principal would answer 422.
+        await using var running = await MismatchedDaemon.StartAsync(OtherVersion, "José 山田", None);
+        using var client = new DaemonClient(running.Home, sessionToken: null);
+        Assert.Equal("José 山田", client.PrincipalId);
+
+        DaemonStatusView? status = await client.StatusAsync(None);
+
+        Assert.NotNull(status);
+        Assert.Equal(running.Daemon.Info.Pid, status.Pid);
+        Assert.Equal(["/health", "/status"], running.Recorder.Paths);
+    }
+
+    [Fact]
     public async Task The_start_check_names_both_versions_for_a_daemon_of_another_version_and_passes_one_of_the_same()
     {
         await using var running = await MismatchedDaemon.StartAsync(OtherVersion, None);
@@ -129,15 +147,24 @@ public sealed class DaemonVersionTests
             Recorder = recorder;
         }
 
-        public Coanda.Daemon.NodeHome Home => temp.Home;
+        public NodeHome Home => temp.Home;
 
         public RunningDaemon Daemon { get; }
 
         public RecordingForwarder Recorder { get; }
 
-        public static async Task<MismatchedDaemon> StartAsync(string? version, CancellationToken cancellationToken)
+        public static Task<MismatchedDaemon> StartAsync(string? version, CancellationToken cancellationToken) =>
+            StartAsync(version, ownerId: null, cancellationToken);
+
+        public static async Task<MismatchedDaemon> StartAsync(string? version, string? ownerId, CancellationToken cancellationToken)
         {
             var temp = new TemporaryHome();
+            if (ownerId is not null)
+            {
+                // The daemon reads its owner from the home at start, so the record is written first.
+                NodeOwnerRecord.Write(temp.Home, ownerId);
+            }
+
             RunningDaemon daemon = await Daemons.StartAsync(temp.Home, cancellationToken);
             RecordingForwarder recorder = await RecordingForwarder.StartAsync(daemon.Info.BaseAddress, cancellationToken);
 
@@ -154,7 +181,11 @@ public sealed class DaemonVersionTests
         }
     }
 
-    /// <summary>A loopback server that records the path of every request it receives and forwards it to the daemon.</summary>
+    /// <summary>
+    /// A loopback server that records the path of every request it receives and forwards it to the daemon,
+    /// encoding request headers as the CLI does (<see cref="DaemonClient.HeaderEncoding"/>), so a principal
+    /// outside ASCII is forwarded as its UTF-8 bytes rather than refused by the handler.
+    /// </summary>
     private sealed class RecordingForwarder : IAsyncDisposable
     {
         private readonly WebApplication app;
@@ -176,7 +207,7 @@ public sealed class DaemonVersionTests
         public static async Task<RecordingForwarder> StartAsync(string target, CancellationToken cancellationToken)
         {
             var paths = new ConcurrentQueue<string>();
-            var forward = new HttpClient();
+            var forward = new HttpClient(new SocketsHttpHandler { RequestHeaderEncodingSelector = DaemonClient.HeaderEncoding });
             WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
             builder.Logging.ClearProviders();
             builder.WebHost.UseUrls("http://127.0.0.1:0");
