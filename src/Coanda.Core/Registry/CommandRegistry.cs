@@ -16,7 +16,7 @@ public static class CommandRegistry
 
     public static readonly IReadOnlyList<RegistryEntry> Entries =
     [
-        new("project.add", EntryKind.Command, "Register a project with its first repo's remote, and with module settings its modules' settings schemas accept.", OwnerOnly),
+        new("project.add", EntryKind.Command, "Register a project, with or without a first repo's remote, and with module settings its modules' settings schemas accept.", OwnerOnly),
         new("project.set-profile", EntryKind.Command, "Name the credential profile of this node that a project's agent steps spawn with.", OwnerOnly),
         new("project.set-modules", EntryKind.Command, "Replace the set of modules switched on for a project.", OwnerOnly),
         new("project-module.on", EntryKind.Command, "Switch one module this node hosts on for a project, leaving the project's other modules as they were.", OwnerOnly),
@@ -55,10 +55,10 @@ public static class CommandRegistry
         new("flow-run.pause", EntryKind.Command, "Pause a flow run with a reason and a lever.", Everyone),
         new("flow-run.resume", EntryKind.Command, "Resume a paused flow run.", People),
         new("flow-run.resume-on-event", EntryKind.Command, "Resume a flow run its wait-for-external-event step paused, for the external event it waits for; the daemon's own.", AgentOnly),
-        new("flow-run.end", EntryKind.Command, "End a flow run with its flow's outcome.", Everyone),
+        new("flow-run.end", EntryKind.Command, "End a flow run with its flow's declared outcome or with an outcome that a transition to end names.", Everyone),
         new("flow-run.stop", EntryKind.Command, "Stop a live flow run before its end.", People),
         new("flow-run.yield", EntryKind.Command, "Stop a live flow run this node started on a parcel another node's claim wins; the daemon's own.", AgentOnly),
-        new("event.record", EntryKind.Command, "Record an external event in a project: a kind and named string fields.", PeopleAndModules),
+        new("event.record", EntryKind.Command, "Record an external event in a project: a kind, its required external id, an optional parcel id, and named string fields.", PeopleAndModules),
         new("subscription.list", EntryKind.Query, "List the subscriptions of a project.", EveryoneAndModules),
         new("definition.list", EntryKind.Query, "List every definition of every kind that can govern a project, drafts and retired versions included.", EveryoneAndModules),
         new("definition.show", EntryKind.Query, "Show one definition that can govern a project, with its content.", EveryoneAndModules),
