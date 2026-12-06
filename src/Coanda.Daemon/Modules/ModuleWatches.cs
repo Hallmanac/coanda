@@ -29,8 +29,11 @@ namespace Coanda.Daemon.Modules;
 /// A module unconfigured on this node for a project is sent an empty set for it, the request that says
 /// "report nothing", and so is a module switched off for a project it was sent a request for, and every
 /// module for a project this node does not watch (<see cref="WatchedProjects"/>), which changes what a
-/// request carries and never which projects a module is sent requests for. Every
-/// request is checked against the module API's watch request schema before it is sent.
+/// request carries and never which projects a module is sent requests for. Each empty set sent for an
+/// unconfigured module or an unwatched project is logged at Information with the module and the project,
+/// and the start logs what the node watches, with a warning for each <c>watchedProjects</c> entry that
+/// names no project registered on the node then. Every request is checked against the module API's watch
+/// request schema before it is sent.
 /// </para>
 /// <para>
 /// What compiles changes only through a recorded event: a definition published or retired, a project
@@ -106,6 +109,13 @@ public sealed class ModuleWatches(
         // Before anything compiles, so whatever is recorded while the start send runs is read past the position.
         position = await store.Database.FetchHighestEventSequenceNumber(cancellationToken);
         IReadOnlyList<Project> projects = await ProjectsAsync(cancellationToken);
+        logger.LogInformation("This node watches {Watched}.", watched.Description);
+        foreach (string unknown in watched.NamingNoneOf(projects.Select(p => p.Name)))
+        {
+            logger.LogWarning(
+                "The node configuration's \"watchedProjects\" names '{Entry}', which matches no project registered on this node.", unknown);
+        }
+
         foreach (string module in Described())
         {
             foreach (Project project in projects.Where(p => p.IsSwitchedOn(module)).OrderBy(p => p.Name, StringComparer.Ordinal))
@@ -305,7 +315,7 @@ public sealed class ModuleWatches(
                 return;
             }
 
-            (CompiledWatches compiled, IReadOnlyList<string>? missing) = await CompileAsync(pair, describe, cancellationToken);
+            (CompiledWatches compiled, bool unwatched, IReadOnlyList<string>? missing) = await CompileAsync(pair, describe, cancellationToken);
             string key = KeyOf(compiled.Request);
             string? accepted;
             lock (gate)
@@ -319,7 +329,13 @@ public sealed class ModuleWatches(
                 return;
             }
 
-            if (missing is not null)
+            if (unwatched)
+            {
+                logger.LogInformation(
+                    "Sent module '{Module}' no watches for project '{Project}', which this node does not watch; \"watchedProjects\" in the node configuration decides which projects a node watches.",
+                    pair.Module, pair.Project);
+            }
+            else if (missing is not null)
             {
                 logger.LogInformation(
                     "Sent module '{Module}' no watches for project '{Project}', for which it is unconfigured on this node; it needs {Missing}.",
@@ -364,18 +380,25 @@ public sealed class ModuleWatches(
     /// <summary>
     /// The request for the pair as it compiles now: the empty set when the module is switched off for the
     /// project or unconfigured there, or this node does not watch the project, and otherwise what the
-    /// project's resolved triggers compile to; with the settings it needs when it is unconfigured.
+    /// project's resolved triggers compile to; with whether the set is empty because the project is switched
+    /// on and unwatched, and the settings the module needs when it is watched and unconfigured.
     /// </summary>
-    private async Task<(CompiledWatches Compiled, IReadOnlyList<string>? Missing)> CompileAsync(Pair pair, DescribeAnswer describe, CancellationToken cancellationToken)
+    private async Task<(CompiledWatches Compiled, bool Unwatched, IReadOnlyList<string>? Missing)> CompileAsync(Pair pair, DescribeAnswer describe, CancellationToken cancellationToken)
     {
         JsonSchema schema = await RequestSchema.Value.WaitAsync(cancellationToken);
         var none = new CompiledWatches(new WatchRequest(pair.Project, []), []);
         Project? project = await ProjectService.FindAsync(store, pair.Project, cancellationToken);
         CompiledWatches compiled;
+        bool unwatched = false;
         IReadOnlyList<string>? missing = null;
-        if (project is null || !project.IsSwitchedOn(pair.Module) || !watched.Watches(project.Name))
+        if (project is null || !project.IsSwitchedOn(pair.Module))
         {
             compiled = none;
+        }
+        else if (!watched.Watches(project.Name))
+        {
+            compiled = none;
+            unwatched = true;
         }
         else if (await settings.StateAsync(project.Name, pair.Module, cancellationToken) is { State: ModuleState.Unconfigured } configuration)
         {
@@ -390,7 +413,7 @@ public sealed class ModuleWatches(
 
         ICollection<ValidationError> failures = schema.Validate(JsonSerializer.Serialize(compiled.Request, ModuleJson.Options));
         return failures.Count == 0
-            ? (compiled, missing)
+            ? (compiled, unwatched, missing)
             : throw new InvalidOperationException(
                 $"The watch request breaks the module API's watch request schema: {string.Join("; ", failures.Select(f => $"{f.Kind} at {f.Path ?? "#"}"))}.");
     }

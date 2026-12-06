@@ -17,10 +17,34 @@ public sealed class WatchedProjects
 
     private readonly HashSet<string>? names;
 
-    public WatchedProjects(IReadOnlyList<string>? names) =>
-        this.names = names is null
-            ? null
-            : new HashSet<string>(names.Select(n => n.Trim()), StringComparer.OrdinalIgnoreCase);
+    public WatchedProjects(IReadOnlyList<string>? names)
+    {
+        Given = names is null ? null : [.. names.Select(n => n.Trim())];
+        this.names = Given is null ? null : new HashSet<string>(Given, StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The names the list gives, each trimmed, in its order; null when no list is given and every project is watched.</summary>
+    public IReadOnlyList<string>? Given { get; }
+
+    /// <summary>
+    /// What this node watches, for its start's log: every project, no project, or the projects the list names.
+    /// </summary>
+    public string Description => Given switch
+    {
+        null => "every project, since the node configuration gives no \"watchedProjects\"",
+        [] => "no project, since the node configuration's \"watchedProjects\" is empty",
+        _ => $"the projects {string.Join(", ", Given.Select(n => $"'{n}'"))}, which the node configuration's \"watchedProjects\" names",
+    };
+
+    /// <summary>
+    /// The entries of the list that name none of <paramref name="projects"/>, compared as <see cref="Watches"/>
+    /// compares them, in the list's order; none when no list is given.
+    /// </summary>
+    public IReadOnlyList<string> NamingNoneOf(IEnumerable<string> projects)
+    {
+        var known = new HashSet<string>(projects.Select(p => p.Trim()), StringComparer.OrdinalIgnoreCase);
+        return [.. (Given ?? []).Where(n => !known.Contains(n))];
+    }
 
     /// <summary>Whether this node watches the project named <paramref name="project"/>.</summary>
     public bool Watches(string project) =>
