@@ -123,7 +123,7 @@ public sealed class AttentionListTests
     }
 
     private static async Task<IReadOnlyList<Guid>> ListedAsync(AttentionService attention, Principal principal, string? project) =>
-        [.. (await attention.ListAsync(principal, project, None)).Select(p => p.FlowRunId)];
+        [.. (await attention.ListAsync(principal, project, None)).Select(p => p.FlowRunId ?? p.ParcelId)];
 
     [Fact]
     public async Task With_no_project_named_every_paused_flow_run_of_every_project_is_listed_oldest_pause_first_with_its_fields()
@@ -134,14 +134,14 @@ public sealed class AttentionListTests
         Seeded seeded = await SeedAsync(store, clock);
         var attention = new AttentionService(store);
 
-        IReadOnlyList<PausedFlowRun> paused = await attention.ListAsync(Owner, null, None);
+        IReadOnlyList<AttentionEntry> paused = await attention.ListAsync(Owner, null, None);
 
         // The running, ended, and stopped flow runs are never listed, though the last two once paused.
         Assert.Equal([seeded.Early, seeded.Middle, seeded.Late], paused.Select(p => p.FlowRunId));
         Assert.Equal([Alpha, Beta, Alpha], paused.Select(p => p.Project));
         Assert.Equal([Start.AddMinutes(10), Start.AddMinutes(20), Start.AddMinutes(30)], paused.Select(p => p.PausedAt));
 
-        PausedFlowRun early = paused[0];
+        AttentionEntry early = paused[0];
         Assert.Equal(seeded.EarlyParcel, early.ParcelId);
         Assert.Equal("Early", early.ParcelTitle);
         Assert.Equal("build", early.FlowName);
@@ -208,7 +208,7 @@ public sealed class AttentionListTests
         clock.Now = Start.AddMinutes(2);
         FlowRun used = await flowRuns.RecordUsageAsync(Owner, Alpha, flowRun.Id, "build", "build", Ids.New(), Scripts.Usage(1), None);
         Assert.Equal(Start.AddMinutes(2), used.UpdatedAt);
-        PausedFlowRun first = Assert.Single(await attention.ListAsync(Owner, null, None));
+        AttentionEntry first = Assert.Single(await attention.ListAsync(Owner, null, None));
         Assert.Equal(Start.AddMinutes(1), first.PausedAt);
 
         // Resumed and paused again, the entry gives the second pause's time, reason, and lever.
@@ -220,7 +220,7 @@ public sealed class AttentionListTests
         clock.Now = Start.AddMinutes(5);
         await flowRuns.RecordUsageAsync(Owner, Alpha, flowRun.Id, "build", "build", Ids.New(), Scripts.Usage(1), None);
 
-        PausedFlowRun second = Assert.Single(await attention.ListAsync(Owner, Alpha, None));
+        AttentionEntry second = Assert.Single(await attention.ListAsync(Owner, Alpha, None));
         Assert.Equal(Start.AddMinutes(4), second.PausedAt);
         Assert.Equal("Second pause", second.Reason);
         Assert.Equal("Resume it again", second.Lever);
@@ -247,7 +247,7 @@ public sealed class AttentionListTests
             await session.SaveChangesAsync(None);
         }
 
-        PausedFlowRun paused = Assert.Single(await new AttentionService(store).ListAsync(Owner, null, None));
+        AttentionEntry paused = Assert.Single(await new AttentionService(store).ListAsync(Owner, null, None));
         Assert.Equal(flowRun.Id, paused.FlowRunId);
         Assert.Equal(Start.AddDays(-30), paused.PausedAt);
     }

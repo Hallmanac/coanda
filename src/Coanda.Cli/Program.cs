@@ -142,8 +142,8 @@ app.Configure(config =>
 
     config.AddBranch("attention", attention =>
     {
-        attention.SetDescription("What needs a person on this node: the paused flow runs this node started, with the lever that resumes each.");
-        attention.AddCommand<AttentionListCommand>("list").WithDescription("List the paused flow runs this node started, in every project the node holds or in the one --project names, oldest pause first.")
+        attention.SetDescription("What needs a person on this node: the paused flow runs this node started and the parcels held by a blocker that will not release them, with the lever that moves each.");
+        attention.AddCommand<AttentionListCommand>("list").WithDescription("List the paused flow runs this node started and the parcels held on it, in every project the node holds or in the one --project names, oldest pause or hold first.")
             .WithExample("attention", "list")
             .WithExample("attention", "list", "--project", "coanda");
     });

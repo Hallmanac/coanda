@@ -72,11 +72,11 @@ public sealed class AttentionCommandTests
 
         Ran all = await CoaProcess.RunAsync(temp.Home, None, "attention", "list");
         Assert.Equal(0, all.ExitCode);
-        Assert.Equal("No flow run this node started is paused.", all.Output.Trim());
+        Assert.Equal("Nothing on this node needs a person.", all.Output.Trim());
 
         Ran alpha = await CoaProcess.RunAsync(temp.Home, None, "attention", "list", "--project", "alpha");
         Assert.Equal(0, alpha.ExitCode);
-        Assert.Equal("No flow run this node started is paused in project 'alpha'.", alpha.Output.Trim());
+        Assert.Equal("Nothing in project 'alpha' needs a person on this node.", alpha.Output.Trim());
 
         await daemon.StopAsync(None);
     }
@@ -84,14 +84,16 @@ public sealed class AttentionCommandTests
     [Fact]
     public void A_row_carries_every_field_as_given_and_the_path_names_a_project_only_when_one_is_given()
     {
+        Guid flowRun = Guid.Parse("0192a3b4-0000-7000-8000-00000000abcd");
         var entry = new AttentionView(
-            "alpha", Guid.Parse("0192a3b4-0000-7000-8000-00000000abcd"), Guid.Parse("0192a3b4-0000-7000-8000-00000000ef01"),
+            "alpha", flowRun, Guid.Parse("0192a3b4-0000-7000-8000-00000000ef01"),
             "A [bracketed] title", "build", "review", "Waiting on [someone]", "coa flow-run resume", new DateTimeOffset(2026, 11, 20, 9, 10, 0, TimeSpan.Zero));
 
         string[] row = AttentionRendering.Row(entry);
 
         Assert.Equal(AttentionRendering.Columns.Length, row.Length);
-        Assert.Equal(["alpha", Ids.Short(entry.FlowRunId), Ids.Short(entry.ParcelId), "A [bracketed] title", "build", "review", "Waiting on [someone]", "coa flow-run resume"], row[..8]);
+        Assert.Equal(["alpha", Ids.Short(flowRun), Ids.Short(entry.ParcelId), "A [bracketed] title", "build", "review", "Waiting on [someone]", "coa flow-run resume"], row[..8]);
+        Assert.Equal("(held)", AttentionRendering.Row(entry with { FlowRunId = null })[1]);
         Assert.Equal("/attention", AttentionRendering.PathFor(null));
         Assert.Equal("/attention?project=a%20b", AttentionRendering.PathFor("a b"));
     }

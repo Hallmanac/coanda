@@ -1,0 +1,40 @@
+using Coanda.Core;
+
+namespace Coanda.Daemon.Triggers;
+
+/// <summary>
+/// A parcel whose entry into a bound stage no longer waits, since a parcel blocking it at the entry closed in a way
+/// that never releases it: with a resolution its type does not list as releasing, or under a type version this node
+/// does not hold. No relation is ever removed and a closed parcel never closes again, so nothing would end such a
+/// wait; the trigger loop takes the entry out of <see cref="WaitingEntries"/> instead and records it here, and the
+/// attention query lists it as held. A person releases it by starting its stage's flow by hand or by closing it.
+/// The loop deletes the document when the parcel closes, moves, or releases a flow run, and the attention query
+/// lists it only while the parcel is open, has not moved since the entry, and has had no flow run attached since,
+/// so a hold a person has already acted on is never shown. One document per parcel in the parcel's project, named
+/// by the entry's version in the parcel's stream; like a wait, it is a judgement from this node's view and is
+/// never written to the ledger.
+/// </summary>
+public sealed class HeldParcel
+{
+    /// <summary>The parcel's id.</summary>
+    public Guid Id { get; set; }
+
+    /// <summary>The version of the parcel's stream its entry event holds.</summary>
+    public long Version { get; set; }
+
+    /// <summary>The stage the parcel entered.</summary>
+    public string Stage { get; set; } = string.Empty;
+
+    /// <summary>The flow the parcel's type binds to that stage, which did not start.</summary>
+    public string Flow { get; set; } = string.Empty;
+
+    /// <summary>Why it is held: each blocker that will not release it, and why not.</summary>
+    public string Reason { get; set; } = string.Empty;
+
+    /// <summary>When this node recorded the hold.</summary>
+    public DateTimeOffset HeldAt { get; set; }
+
+    /// <summary>What a person acts on to release the parcel, as the attention query gives it.</summary>
+    public string Lever() =>
+        $"Start flow '{Flow}' on the parcel by hand (coa flow start {Flow} --parcel {Ids.Short(Id)}), or close the parcel.";
+}

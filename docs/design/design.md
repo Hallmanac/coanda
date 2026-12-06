@@ -356,13 +356,16 @@ made to protect; while any entry is held back on a parcel, later entries on it w
 entry whose start these claims allow also waits while any parcel the parcel listed as blocking it at the
 entry has not released it in this node's record. A blocker releases its dependents only by closing with a
 resolution its type lists as releasing, and with any resolution when its type lists none, judged against the
-type version the blocker's record names. A blocker this node has not imported counts as open, and a closed
-blocker whose type version this node does not hold counts as not released; nothing judges that hold again
-when the version arrives, so a person starts the flow by hand. The flow starts once every blocker has
+type version the blocker's record names. A blocker this node has not imported counts as open. A blocker
+closed with any other resolution, or under a type version this node does not hold, never releases the
+parcel, since no relation is removed and a closed parcel never closes again; the entry stops waiting at
+once and the parcel is held. The attention query lists a held parcel, naming the blocker and why it does
+not release, until a person starts the flow by hand or closes the parcel, and a later move of the parcel
+ends the hold as well. The flow starts once every blocker has
 released the parcel, as the principal a start at the entry would have acted as, unless the parcel is by then
 closed, holds a live flow run, or has moved since the entry. Only a node whose
 claims let it start the flow judges the blockers, the claims weighed again when the wait ends, and the
-wait is node-local and records nothing, so no other node ever reads a judgement made from this node's view.
+wait and the hold are node-local and record nothing, so no other node ever reads a judgement made from this node's view.
 A follow waiting for a release starts on any node's release, since it waits only once this node's claims let it
 start. An external event another node recorded creates no parcel here, neither a trigger's nor a
 subscription's, and starts an act-on-parcel trigger's flow only on a parcel this node holds. The
@@ -638,7 +641,9 @@ of them does. A blocker releases its dependents only on a resolution its type li
 resolution when its type lists none; the list belongs to the blocker's type, since only that type can check
 the names against its own resolutions. Only a node whose claims on the parcel let it start the flow judges
 this, and it never counts a blocker it cannot see, or one closed under a type version it does not hold, as
-having released it (section 6). A blocked-by recorded after the
+having released it. A blocker closed in a way that never releases the parcel holds it: the flow does not
+start, and the attention query lists the parcel until a person starts the flow by hand or closes the
+parcel (section 6). A blocked-by recorded after the
 entry holds nothing back, and since a parcel lists no relation at its creation, a flow bound to its entry
 stage never waits. Relations stay within a project for now; crossing projects waits until a real
 dependency between separately owned projects appears.
