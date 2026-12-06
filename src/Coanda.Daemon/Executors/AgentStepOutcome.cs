@@ -18,4 +18,13 @@ public abstract record AgentStepOutcome(SessionHandle Session, Measurement Usage
     /// <summary>The agent gave no valid answer after its one retry; the lever is the transcript path.</summary>
     public sealed record Paused(SessionHandle Session, string Reason, string Lever, Measurement Usage, SessionFileHashes? Hashes = null)
         : AgentStepOutcome(Session, Usage);
+
+    /// <summary>
+    /// The agent's first answer was missing or invalid, but its session was not resumed for the retry,
+    /// because the content of one or more of the skills its launch recorded no longer matches that
+    /// record, or could not be read to tell: <paramref name="Changes"/> says so of each such skill, by
+    /// name and module. The usage is the first attempt's.
+    /// </summary>
+    public sealed record SkillsChanged(SessionHandle Session, IReadOnlyList<string> Changes, Measurement Usage, SessionFileHashes? Hashes = null)
+        : AgentStepOutcome(Session, Usage);
 }

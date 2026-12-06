@@ -576,7 +576,10 @@ public sealed class ClaudeCodeExecutor : IAgentExecutor
             }
 
             return session.Current is { } attempt
-                ? ValueTask.FromResult<Reattachment?>(new ReattachedSession(session.Handle, attempt.Ordinal, session.EarlierUsage, attempt.Process.HasExited))
+                ? ValueTask.FromResult<Reattachment?>(new ReattachedSession(session.Handle, attempt.Ordinal, session.EarlierUsage, attempt.Process.HasExited)
+                {
+                    Skills = session.Skills.Count == 0 ? [] : session.Skills,
+                })
                 : ValueTask.FromResult<Reattachment?>(null);
         }
     }

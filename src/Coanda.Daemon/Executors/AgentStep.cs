@@ -7,7 +7,10 @@ namespace Coanda.Daemon.Executors;
 /// <summary>
 /// Runs one agent step through an executor: spawn once, collect, and validate the answer against the
 /// answer schema of the agent it spawns (<see cref="AgentDefinition.ResolveAnswerSchema"/>). A missing
-/// or invalid answer is retried once by resuming the same session, never by a second spawn; a second failure pauses with the transcript as the lever. It
+/// or invalid answer is retried once by resuming the same session, never by a second spawn; a second failure pauses with the transcript as the lever. When the
+/// launch recorded the skills the session is given, each skill's folder is hashed again before that
+/// resume, and a skill whose content no longer matches the record, or whose folder cannot be read,
+/// ends the agent step as <see cref="AgentStepOutcome.SkillsChanged"/> without resuming. It
 /// records nothing and leaves the session open on either outcome, returning its handle: the runner
 /// records the flow run's events and decides when a session ends. If the agent step fails after the
 /// spawn, it stops the session rather than leave one nobody holds, except when the caller already
@@ -80,7 +83,7 @@ public static class AgentStep
                 handedOver = true;
             }
 
-            return await AnswerAsync(executor, handle, schema, spend, cancellationToken, cancellationToken);
+            return await AnswerAsync(executor, handle, schema, new SkillCheck(request.LaunchedSkills, request.Skills), spend, cancellationToken, cancellationToken);
         }
         catch (Exception failure) when (!(handedOver && stopping.IsCancellationRequested))
         {
@@ -93,7 +96,9 @@ public static class AgentStep
     /// Runs the agent step on a session launched before a daemon restart that the executor still
     /// holds: collects it, validates its answer against the answer schema of <paramref name="agent"/>,
     /// the agent whose content hash the launch recorded, and retries
-    /// once on the same session after a missing or invalid answer, exactly as for a fresh spawn.
+    /// once on the same session after a missing or invalid answer, exactly as for a fresh spawn:
+    /// <paramref name="launchedSkills"/>, what the launch recorded of the session's skills, is
+    /// compared against the folders <see cref="ReattachedSession.Skills"/> names before that retry.
     /// Nothing is spawned. A session already on a later attempt than its spawn's was resumed for the
     /// retry before the restart, so its answer is the retry's: it is not retried again, and the
     /// usage its earlier attempts' collects returned, which nothing recorded at the daemon stop, is
@@ -110,6 +115,7 @@ public static class AgentStep
         IAgentExecutor executor,
         ReattachedSession session,
         AgentDefinition agent,
+        IReadOnlyList<LaunchedSkill>? launchedSkills,
         AgentStepSpend? spend,
         CancellationToken stopping,
         CancellationToken finishedCollect,
@@ -131,7 +137,7 @@ public static class AgentStep
             collecting.ThrowIfCancellationRequested();
             return retrying
                 ? await RetriedAsync(executor, session.Handle, answerSchema, session.Earlier, spend, collecting)
-                : await AnswerAsync(executor, session.Handle, answerSchema, spend, collecting, cancellationToken);
+                : await AnswerAsync(executor, session.Handle, answerSchema, new SkillCheck(launchedSkills, session.Skills), spend, collecting, cancellationToken);
         }
         catch (Exception failure) when (!stopping.IsCancellationRequested)
         {
@@ -142,12 +148,14 @@ public static class AgentStep
 
     /// <summary>
     /// Collects the session's first attempt under <paramref name="firstCollect"/>, and answers with
-    /// it or resumes the session for its one retry under <paramref name="cancellationToken"/>.
+    /// it or resumes the session for its one retry under <paramref name="cancellationToken"/>, unless
+    /// <paramref name="skills"/> finds a skill whose content no longer matches what the launch recorded.
     /// </summary>
     private static async Task<AgentStepOutcome> AnswerAsync(
         IAgentExecutor executor,
         SessionHandle handle,
         AnswerSchema answerSchema,
+        SkillCheck skills,
         AgentStepSpend? spend,
         CancellationToken firstCollect,
         CancellationToken cancellationToken)
@@ -158,6 +166,12 @@ public static class AgentStep
         if (first.Answer is { } firstAnswer && firstFailures.Count == 0)
         {
             return new AgentStepOutcome.Answered(handle, firstAnswer, first.TranscriptPath, first.Usage, first.Hashes);
+        }
+
+        IReadOnlyList<string> changed = ChangedSkills(skills.Launched, skills.Given);
+        if (changed.Count > 0)
+        {
+            return new AgentStepOutcome.SkillsChanged(handle, changed, first.Usage, first.Hashes);
         }
 
         await executor.ResumeAsync(handle, RetryMessage(answerSchema, first.Answer, firstFailures), cancellationToken);
@@ -188,6 +202,51 @@ public static class AgentStep
                 second.TranscriptPath,
                 usage,
                 second.Hashes);
+    }
+
+    /// <summary>
+    /// What a retry compares before it resumes a session: what the launch recorded of each skill it
+    /// gave the session, null when it recorded none, and the skills the session is given, with the
+    /// folders a resumed process is given them from.
+    /// </summary>
+    private readonly record struct SkillCheck(IReadOnlyList<LaunchedSkill>? Launched, IReadOnlyList<SessionSkill> Given);
+
+    /// <summary>
+    /// For every skill in <paramref name="launched"/>, in its order, whose folder among
+    /// <paramref name="given"/> no longer has the content hash the launch recorded, cannot be read, or
+    /// is not there at all, a sentence naming the skill and its module and saying which. The folder
+    /// hashed is the one <paramref name="given"/> names for the skill's name and module, which is the one
+    /// a resumed process is given it from. Only the content hash is compared: a module that now reports
+    /// another version for the same content changes nothing. Empty when nothing was recorded.
+    /// </summary>
+    internal static IReadOnlyList<string> ChangedSkills(IReadOnlyList<LaunchedSkill>? launched, IReadOnlyList<SessionSkill> given) =>
+        [.. (launched ?? [])
+            .Select(skill => Change(skill, given.FirstOrDefault(g =>
+                string.Equals(g.Name, skill.Name, StringComparison.Ordinal) && string.Equals(g.Module, skill.Module, StringComparison.Ordinal))))
+            .OfType<string>()];
+
+    /// <summary>
+    /// What changed of <paramref name="skill"/> since its launch, given <paramref name="source"/>, the
+    /// session's skill of the same name and module, or null when it is unchanged.
+    /// </summary>
+    private static string? Change(LaunchedSkill skill, SessionSkill? source)
+    {
+        string named = $"skill '{skill.Name}' of module '{skill.Module}'";
+        if (source is null)
+        {
+            return $"the {named} is not among the skills the session is given, so its content cannot be compared with what the launch recorded";
+        }
+
+        try
+        {
+            return string.Equals(FolderHash.Of(source.Source), skill.Hash, StringComparison.Ordinal)
+                ? null
+                : $"the content of the {named} no longer matches what the launch recorded";
+        }
+        catch (Exception unreadable) when (unreadable is IOException or UnauthorizedAccessException)
+        {
+            return $"the folder of the {named} could not be read to compare its content with what the launch recorded: {unreadable.Message}";
+        }
     }
 
     /// <summary>

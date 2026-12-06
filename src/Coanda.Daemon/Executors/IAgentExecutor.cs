@@ -64,7 +64,8 @@ public interface IAgentExecutor
     /// Takes a handle issued before a daemon restart and returns its session, with the attempt it is
     /// on and what its earlier attempts' collects returned, when it is still held and not stopped.
     /// A session gone on a retry is a <see cref="LostSession"/> carrying what its attempts before the
-    /// retry returned, handed back once; any other session that is gone is null. When <paramref name="access"/> is given, every process the
+    /// retry returned, handed back once; any other session that is gone is null. A returned session carries the skills it
+    /// is given with the folders the executor recorded for it, which a resume copies from. When <paramref name="access"/> is given, every process the
     /// session starts from then on, a resume's included, runs with its variables set in place of
     /// whatever access the session was spawned with; a process already running keeps its own.
     /// </summary>

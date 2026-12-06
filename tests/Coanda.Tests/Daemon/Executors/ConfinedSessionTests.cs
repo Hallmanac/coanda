@@ -143,7 +143,7 @@ public sealed class ConfinedSessionTests : IDisposable
         SessionAccess? access = freshAccess ? new SessionAccess("second-daemon-token", temp.Home.Path, Project) : null;
         ReattachedSession reattached = Assert.IsType<ReattachedSession>(await restarted.ReattachAsync(handle, access, None));
         fake.Release();
-        AgentStepOutcome outcome = await AgentStep.ReattachAsync(restarted, reattached, Confined, spend: null, CancellationToken.None, None, None);
+        AgentStepOutcome outcome = await AgentStep.ReattachAsync(restarted, reattached, Confined, launchedSkills: null, spend: null, CancellationToken.None, None, None);
 
         Assert.IsType<AgentStepOutcome.Answered>(outcome);
         Assert.Equal(2, fake.Starts.Count);
@@ -177,7 +177,7 @@ public sealed class ConfinedSessionTests : IDisposable
         ClaudeCodeExecutor restarted = fake.Executor(temp.Home, inherited);
         ReattachedSession reattached = Assert.IsType<ReattachedSession>(await restarted.ReattachAsync(handle, access: null, None));
         fake.Release();
-        await AgentStep.ReattachAsync(restarted, reattached, SoftwareAgents.Build, spend: null, CancellationToken.None, None, None);
+        await AgentStep.ReattachAsync(restarted, reattached, SoftwareAgents.Build, launchedSkills: null, spend: null, CancellationToken.None, None, None);
 
         Assert.Equal(2, fake.Starts.Count);
         Assert.Equal("inherited-gh-token", Variable(fake.Starts[1], "GH_TOKEN"));
