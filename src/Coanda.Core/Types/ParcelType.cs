@@ -207,6 +207,12 @@ public sealed record ParcelType
             throw new DomainException("A parcel type needs a name.");
         }
 
+        if (!Flow.IsPlainName(Name))
+        {
+            throw new DomainException(
+                $"Parcel type '{Name}' has a name that is not plain; a type's name is plain: letters, digits, hyphens, and underscores, and not empty.");
+        }
+
         if (Stages.Distinct(StringComparer.Ordinal).Count() != Stages.Count)
         {
             throw new DomainException($"Parcel type '{Name}' lists a stage twice.");
