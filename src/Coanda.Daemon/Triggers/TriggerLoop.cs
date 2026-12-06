@@ -46,10 +46,12 @@ namespace Coanda.Daemon.Triggers;
 /// a live flow run, as when a flow run's own step moves its parcel into a bound stage, is refused and
 /// starts nothing, then or later; whether the parcel had one is read from the parcel as it stood at
 /// the entry, never as it stands when the loop gets to it, so the outcome does not depend on timing.
-/// A bound flow's start also waits until every parcel blocking the parcel at its entry is closed
+/// A bound flow's start also waits until every parcel blocking the parcel at its entry has released it by closing
+/// with a resolution its type lists as releasing, or with any resolution when its type lists none
 /// (<see cref="WaitingEntries"/>), and only a node whose claims let it start the flow judges this: the
 /// blockers are judged once the claims below let the start go ahead, a blocker missing from this node's
-/// record counts as open, and when the last one closes the claims are weighed again before the flow starts.
+/// record counts as open, one closed under a type version this node does not hold counts as not released,
+/// and when the last one releases it the claims are weighed again before the flow starts.
 /// A follow is not a stage entry: when several flows follow the same end, a parcel holds one live
 /// flow run at a time, so its followers start one after another, each on the release of the flow run
 /// before it.
@@ -533,9 +535,9 @@ public sealed class TriggerLoop(
     /// flow run; a start the flow run service refuses throws its rule. Either refusal reaches the
     /// loop's warning log, and nothing is kept to start it later. Once the claims let this node start
     /// the flow and the entry is not refused, the parcels that blocked the parcel at the entry are
-    /// judged: while any of them is not closed in this node's record, one this node has not imported
-    /// included, the entry waits (<see cref="WaitingEntries"/>) and is handled again when one of them
-    /// closes (<see cref="ClosedAsync"/>). An entry handled again once its last blocker is closed
+    /// judged: while any of them has not released it (<see cref="HoldingBlockersAsync"/>), the entry
+    /// waits (<see cref="WaitingEntries"/>) and is handled again when one of them closes
+    /// (<see cref="ClosedAsync"/>). An entry handled again once its last blocker has released it
     /// starts the flow, as the same principal a start at the entry would have used, unless the parcel
     /// is closed, holds a live flow run, or has moved since the entry; it no longer waits either way.
     /// </summary>
@@ -579,13 +581,13 @@ public sealed class TriggerLoop(
                 $"A parcel has at most one live flow run; parcel {Ids.Short(parcelId)} had flow run {Ids.Short(live)} live when it entered '{stage}', so binding {type.Name}/{binding.Stage} starts nothing for that entry.");
         }
 
-        IReadOnlyList<Guid> open = await OpenBlockersAsync(project, entry.BlockedBy, cancellationToken);
-        if (open.Count > 0)
+        IReadOnlyList<string> holding = await HoldingBlockersAsync(project, entry.BlockedBy, cancellationToken);
+        if (holding.Count > 0)
         {
             await WaitAsync(project, parcelId, new WaitingEntry(entry.Version, entry.BlockedBy), cancellationToken);
             logger.LogInformation(
-                "Parcel {Parcel} in project {Project} entered '{Stage}', which binds flow '{Flow}', while parcel(s) {Blockers} blocking it are not closed, so the flow starts only once every one of them is.",
-                Ids.Short(parcelId), project, stage, binding.Flow, string.Join(", ", open.Select(Ids.Short)));
+                "Parcel {Parcel} in project {Project} entered '{Stage}', which binds flow '{Flow}', while parcel(s) blocking it have not released it ({Blockers}), so the flow starts only once every one of them has.",
+                Ids.Short(parcelId), project, stage, binding.Flow, string.Join("; ", holding));
             return;
         }
 
@@ -600,7 +602,7 @@ public sealed class TriggerLoop(
         {
             await StopWaitingAsync(project, parcelId, entry.Version, cancellationToken);
             logger.LogInformation(
-                "Every parcel blocking parcel {Parcel} in project {Project} at its entry into '{Stage}' is closed, but flow '{Flow}' starts nothing for that entry, since {Why}; the entry no longer waits.",
+                "Every parcel blocking parcel {Parcel} in project {Project} at its entry into '{Stage}' has released it, but flow '{Flow}' starts nothing for that entry, since {Why}; the entry no longer waits.",
                 Ids.Short(parcelId), project, stage, binding.Flow, why);
             return;
         }
@@ -625,7 +627,7 @@ public sealed class TriggerLoop(
             await StopWaitingAsync(project, parcelId, entry.Version, cancellationToken);
             logger.LogError(
                 failure,
-                "Starting flow '{Flow}' on parcel {Parcel} in project {Project}, whose blockers at its entry into '{Stage}' are all closed, failed; the entry no longer waits.",
+                "Starting flow '{Flow}' on parcel {Parcel} in project {Project}, whose blockers at its entry into '{Stage}' have all released it, failed; the entry no longer waits.",
                 binding.Flow, Ids.Short(parcelId), project, stage);
             return;
         }
@@ -672,8 +674,14 @@ public sealed class TriggerLoop(
         }
     }
 
-    /// <summary>The parcels of <paramref name="blockers"/> that are not closed in this node's record, a parcel it does not hold among them.</summary>
-    private async Task<IReadOnlyList<Guid>> OpenBlockersAsync(string project, IReadOnlyList<Guid> blockers, CancellationToken cancellationToken)
+    /// <summary>
+    /// The parcels of <paramref name="blockers"/> that have not released the parcel they block, each described with why:
+    /// one not closed in this node's record, a parcel it does not hold among them; one closed with a resolution that
+    /// the type version its record names does not list as releasing; and one closed under a type version this node
+    /// does not hold, since what the loop cannot judge it never counts as a release. That version is the one the
+    /// blocker's close was validated against, so a blocker keeps the releasing rule it was created under.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> HoldingBlockersAsync(string project, IReadOnlyList<Guid> blockers, CancellationToken cancellationToken)
     {
         if (blockers.Count == 0)
         {
@@ -681,20 +689,40 @@ public sealed class TriggerLoop(
         }
 
         await using IQuerySession session = store.QuerySession(project);
-        List<Guid> open = [];
+        Dictionary<string, ParcelType?> versions = new(StringComparer.Ordinal);
+        List<string> holding = [];
         foreach (Guid blocker in blockers)
         {
-            if (await session.LoadAsync<Parcel>(blocker, cancellationToken) is not { IsClosed: true })
+            Parcel? parcel = await session.LoadAsync<Parcel>(blocker, cancellationToken);
+            if (parcel is not { Resolution: { } resolution })
             {
-                open.Add(blocker);
+                holding.Add($"{Ids.Short(blocker)} is not closed");
+                continue;
+            }
+
+            if (!versions.TryGetValue(parcel.TypeHash, out ParcelType? version))
+            {
+                version = await definitions.ResolveParcelTypeByHashAsync(project, parcel.TypeHash, cancellationToken);
+                versions[parcel.TypeHash] = version;
+            }
+
+            string? why = version switch
+            {
+                null => $"{Ids.Short(blocker)} is closed as '{resolution}' under type version {parcel.TypeHash}, which this node does not hold",
+                _ when !version.Releases(resolution) => $"{Ids.Short(blocker)} is closed as '{resolution}', which its type '{version.Name}' does not list as releasing",
+                _ => null,
+            };
+            if (why is not null)
+            {
+                holding.Add(why);
             }
         }
 
-        return open;
+        return holding;
     }
 
     /// <summary>
-    /// Why nothing starts for the parcel's entry at <paramref name="version"/> once its blockers are all closed, as the
+    /// Why nothing starts for the parcel's entry at <paramref name="version"/> once its blockers have all released it, as the
     /// parcel stands now, or null when the flow starts: the parcel is closed, holds a live flow run, or has moved since.
     /// </summary>
     private async Task<string?> WhyNothingStartsAsync(string project, Guid parcelId, long version, CancellationToken cancellationToken)
