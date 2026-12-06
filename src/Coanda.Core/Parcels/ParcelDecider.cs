@@ -135,7 +135,19 @@ public static class ParcelDecider
         }
 
         RequireType(type, parcel);
+        (string declared, FieldValue recorded) = RequireFieldValue(type, field, value);
+        return new ParcelFieldSet(parcel.Id, declared, recorded, setBy, now);
+    }
 
+    /// <summary>
+    /// The field <paramref name="field"/> names as <paramref name="type"/> declares it, and the value it would record
+    /// from <paramref name="value"/>, or a <see cref="DomainException"/> quoting the rule refused: the field must be
+    /// one the type version declares, spelled as it declares it, and the value of the field's kind, not empty, and
+    /// within <see cref="ParcelCaps"/>. A reference whose URL is blank records no URL. It checks no parcel, so a value
+    /// can be checked before the parcel that will hold it is created; <see cref="SetField"/> holds every value to it.
+    /// </summary>
+    public static (string Field, FieldValue Value) RequireFieldValue(ParcelType type, string field, FieldValue? value)
+    {
         FieldDeclaration declared = type.Field(field)
             ?? throw new DomainException(
                 $"Parcel type '{type.Name}' declares no field '{field}'; a parcel holds values only in the fields its type declares"
@@ -164,7 +176,7 @@ public static class ParcelDecider
         FieldValue recorded = value.Reference is { } reference && string.IsNullOrWhiteSpace(reference.Url)
             ? value with { Reference = reference with { Url = null } }
             : value;
-        return new ParcelFieldSet(parcel.Id, declared.Name, recorded, setBy, now);
+        return (declared.Name, recorded);
     }
 
     /// <summary>
