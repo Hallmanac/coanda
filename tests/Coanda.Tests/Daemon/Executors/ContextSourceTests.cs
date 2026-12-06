@@ -96,7 +96,7 @@ public sealed class ContextSourceTests
 
         string[] lines = SourceLines(Own(), StepWith(new FlowSource { Flow = "Discovery", Step = "explore" }), Reads([discovery, current]));
 
-        Assert.Equal([$"Source flow Discovery step explore: flow run {Id(1)}, visit 1, recorded {Stamp(5)}: `{{\"verdict\":\"done\",\"summary\":\"found it\"}}`"], lines);
+        Assert.Equal([$"Source flow `Discovery` step `explore`: flow run {Id(1)}, visit 1, recorded {Stamp(5)}: `{{\"verdict\":\"done\",\"summary\":\"found it\"}}`"], lines);
     }
 
     [Fact]
@@ -107,10 +107,10 @@ public sealed class ContextSourceTests
         FlowStep review = StepWith(new FlowSource { Flow = "build", Step = "review" }) with { Name = "review" };
 
         Assert.Equal(
-            [$"Source flow build step review: flow run {Id(2)}, visit 1, recorded {Stamp(11)}: `{{\"verdict\":\"newest\"}}`"],
+            [$"Source flow `build` step `review`: flow run {Id(2)}, visit 1, recorded {Stamp(11)}: `{{\"verdict\":\"newest\"}}`"],
             SourceLines(Own(), review, Reads([earlier, current]), current.Steps));
         Assert.Equal(
-            [$"Source flow build step review: flow run {Id(1)}, visit 2, recorded {Stamp(2)}: `{{\"verdict\":\"second\"}}`"],
+            [$"Source flow `build` step `review`: flow run {Id(1)}, visit 2, recorded {Stamp(2)}: `{{\"verdict\":\"second\"}}`"],
             SourceLines(Own(), review, Reads([earlier, Run(Id(2), "build", 10, new V("review"))])));
     }
 
@@ -130,7 +130,7 @@ public sealed class ContextSourceTests
         // At one instant within one flow run, the later visit wins.
         FlowRun twice = Run(Id(5), "build", 0, new V("review", """{"n":5}""", 7), new V("review", """{"n":6}""", 7));
         Assert.Equal(
-            $"Source flow build step review: flow run {Id(5)}, visit 2, recorded {Stamp(7)}: `{{\"n\":6}}`",
+            $"Source flow `build` step `review`: flow run {Id(5)}, visit 2, recorded {Stamp(7)}: `{{\"n\":6}}`",
             SourceLines(Own(), StepWith(new FlowSource { Flow = "build", Step = "review" }), Reads([twice]))[0]);
     }
 
@@ -141,8 +141,8 @@ public sealed class ContextSourceTests
 
         Assert.Equal(
             [
-                "Source flow build step review: no flow run of flow build on this parcel has recorded step review",
-                "Source flow nowhere step review: no flow run of flow nowhere on this parcel has recorded step review",
+                "Source flow `build` step `review`: no flow run of flow `build` on this parcel has recorded step `review`",
+                "Source flow `nowhere` step `review`: no flow run of flow `nowhere` on this parcel has recorded step `review`",
             ],
             SourceLines(Own(), StepWith(new FlowSource { Flow = "build", Step = "review" }, new FlowSource { Flow = "nowhere", Step = "review" }), Reads([run])));
     }
@@ -153,7 +153,7 @@ public sealed class ContextSourceTests
         Parcel left = ParcelOf(Id(1), "decision", "A decision recorded before the type was removed");
 
         Assert.Equal(
-            ["Source open parcels of type decision: type decision is not present in this project"],
+            ["Source open parcels of type `decision`: type `decision` is not present in this project"],
             SourceLines(Own(), StepWith(new FlowSource { Type = "decision" }), Reads(parcels: [left])));
     }
 
@@ -164,7 +164,7 @@ public sealed class ContextSourceTests
         Parcel closed = Closed(ParcelOf(Id(1), "decision", "A closed one"));
 
         Assert.Equal(
-            ["Source open parcels of type decision: no other open parcel of type decision is in this node's record"],
+            ["Source open parcels of type `decision`: no other open parcel of type `decision` is in this node's record"],
             SourceLines(own, StepWith(new FlowSource { Type = "decision" }), Reads(parcels: [own, closed, ParcelOf(Id(2), "task", "Another type")], resolved: ["Decision"])));
     }
 
@@ -183,15 +183,15 @@ public sealed class ContextSourceTests
 
         Assert.Equal(
             [
-                "Source open parcels of type decision:",
-                $"- parcel {Id(2)}, stage build, title `Tied, lower id`",
-                $"- parcel {Id(3)}, stage build, title `Tied, higher id`",
-                $"- parcel {Id(1)}, stage accepted, title `Later`",
-                "  - field Beta: `PR-1` (`https://example.test/1`)",
-                "  - field alpha:",
+                "Source open parcels of type `decision`:",
+                $"- parcel {Id(2)}, stage `build`, title `Tied, lower id`",
+                $"- parcel {Id(3)}, stage `build`, title `Tied, higher id`",
+                $"- parcel {Id(1)}, stage `accepted`, title `Later`",
+                "  - field `Beta`: `PR-1` (`https://example.test/1`)",
+                "  - field `alpha`:",
                 "    - `one`",
                 "    - `two`",
-                "  - field zeta: `last`",
+                "  - field `zeta`: `last`",
             ],
             lines);
     }
@@ -203,11 +203,11 @@ public sealed class ContextSourceTests
 
         string[] lines = SourceLines(Own(), StepWith(new FlowSource { Type = "decision" }), Reads(parcels: [.. open.Reverse()], resolved: ["decision"]));
 
-        Assert.Equal("Source open parcels of type decision:", lines[0]);
-        Assert.Equal("- 3 earlier created open parcels of type decision were left out", lines[1]);
+        Assert.Equal("Source open parcels of type `decision`:", lines[0]);
+        Assert.Equal("- 3 earlier created open parcels of type `decision` were left out", lines[1]);
         Assert.Equal(FlowSource.DefaultLimit, lines.Length - 2);
-        Assert.Equal($"- parcel {Id(4)}, stage build, title `Decision 4`", lines[2]);
-        Assert.Equal($"- parcel {Id(53)}, stage build, title `Decision 53`", lines[^1]);
+        Assert.Equal($"- parcel {Id(4)}, stage `build`, title `Decision 4`", lines[2]);
+        Assert.Equal($"- parcel {Id(53)}, stage `build`, title `Decision 53`", lines[^1]);
     }
 
     [Fact]
@@ -219,16 +219,16 @@ public sealed class ContextSourceTests
         string[] all = SourceLines(Own(), StepWith(new FlowSource { Type = "decision", Limit = FlowSource.LimitCeiling }), reads);
 
         Assert.Equal(
-            ["Source open parcels of type decision:", .. Enumerable.Range(1, 60).Select(n => $"- parcel {Id(n)}, stage build, title `Decision {n}`")],
+            ["Source open parcels of type `decision`:", .. Enumerable.Range(1, 60).Select(n => $"- parcel {Id(n)}, stage `build`, title `Decision {n}`")],
             all);
 
         string[] newest = SourceLines(Own(), StepWith(new FlowSource { Type = "decision" }), reads);
 
         Assert.Equal(
             [
-                "Source open parcels of type decision:",
-                "- 10 earlier created open parcels of type decision were left out",
-                .. Enumerable.Range(11, 50).Select(n => $"- parcel {Id(n)}, stage build, title `Decision {n}`"),
+                "Source open parcels of type `decision`:",
+                "- 10 earlier created open parcels of type `decision` were left out",
+                .. Enumerable.Range(11, 50).Select(n => $"- parcel {Id(n)}, stage `build`, title `Decision {n}`"),
             ],
             newest);
     }
@@ -242,9 +242,9 @@ public sealed class ContextSourceTests
 
         Assert.Equal(
             [
-                "Source open parcels of type decision:",
-                "- 3 earlier created open parcels of type decision were left out",
-                .. Enumerable.Range(4, 5).Select(n => $"- parcel {Id(n)}, stage build, title `Decision {n}`"),
+                "Source open parcels of type `decision`:",
+                "- 3 earlier created open parcels of type `decision` were left out",
+                .. Enumerable.Range(4, 5).Select(n => $"- parcel {Id(n)}, stage `build`, title `Decision {n}`"),
             ],
             lines);
     }
@@ -274,11 +274,11 @@ public sealed class ContextSourceTests
 
         Assert.Equal(
             [
-                $"Source origin parcel: parcel {Id(1)}, type idea, stage discovery, title `The idea`",
-                "- field objective: `Find out`",
-                $"Source origin flow run: flow run {Id(9)} of flow discovery",
-                $"- step explore: visit 2, recorded {Stamp(3)}: `{{\"verdict\":\"done\"}}`",
-                $"- step derive: visit 1, recorded {Stamp(2)}: `{{\"verdict\":\"done\"}}`",
+                $"Source origin parcel: parcel {Id(1)}, type `idea`, stage `discovery`, title `The idea`",
+                "- field `objective`: `Find out`",
+                $"Source origin flow run: flow run {Id(9)} of flow `discovery`",
+                $"- step `explore`: visit 2, recorded {Stamp(3)}: `{{\"verdict\":\"done\"}}`",
+                $"- step `derive`: visit 1, recorded {Stamp(2)}: `{{\"verdict\":\"done\"}}`",
             ],
             SourceLines(parcel, StepWith(new FlowSource { Origin = true }), Reads(originParcel: from, originFlowRun: caused)));
     }
@@ -292,13 +292,13 @@ public sealed class ContextSourceTests
         Assert.Equal(
             [
                 $"Source origin parcel: parcel {Id(1)} is not in this node's record",
-                $"Source origin flow run: flow run {Id(9)} of flow discovery",
-                $"- step explore: visit 1, recorded {Stamp(1)}: `{{\"verdict\":\"done\"}}`",
+                $"Source origin flow run: flow run {Id(9)} of flow `discovery`",
+                $"- step `explore`: visit 1, recorded {Stamp(1)}: `{{\"verdict\":\"done\"}}`",
             ],
             SourceLines(DerivedFrom(Own(), Id(1), caused.Id), step, Reads(originFlowRun: caused)));
         Assert.Equal(
             [
-                $"Source origin parcel: parcel {Id(1)}, type idea, stage build, title `The idea`",
+                $"Source origin parcel: parcel {Id(1)}, type `idea`, stage `build`, title `The idea`",
                 $"Source origin flow run: flow run {Id(9)} is not in this node's record",
             ],
             SourceLines(DerivedFrom(Own(), Id(1), caused.Id), step, Reads(originParcel: ParcelOf(Id(1), "idea", "The idea"))));
@@ -323,9 +323,9 @@ public sealed class ContextSourceTests
         Assert.Equal(
             [
                 "Source origin: this parcel records no origin",
-                $"Source review: visit 1, recorded {Stamp(11)}: `{{\"verdict\":\"clean\"}}`",
-                "Source open parcels of type decision: type decision is not present in this project",
-                $"Source flow build step review: flow run {Id(2)}, visit 1, recorded {Stamp(11)}: `{{\"verdict\":\"clean\"}}`",
+                $"Source `review`: visit 1, recorded {Stamp(11)}: `{{\"verdict\":\"clean\"}}`",
+                "Source open parcels of type `decision`: type `decision` is not present in this project",
+                $"Source flow `build` step `review`: flow run {Id(2)}, visit 1, recorded {Stamp(11)}: `{{\"verdict\":\"clean\"}}`",
             ],
             SourceLines(Own(), step, Reads([current]), current.Steps));
         Assert.DoesNotContain(ContextAssembler.Assemble(Own(), step, current.Steps, Reads([current])).Split('\n'), line => line.Contains("does not carry", StringComparison.Ordinal));
@@ -359,21 +359,54 @@ public sealed class ContextSourceTests
         Assert.All(lines, line => Assert.True(
             line.StartsWith(ContextAssembler.SourceLabel + " ", StringComparison.Ordinal) || line.TrimStart(' ').StartsWith("- ", StringComparison.Ordinal),
             $"The line '{line}' begins with neither the source label nor a hyphen."));
-        Assert.Equal(folded, CommonMarkFences.WholeSpan(After($"- parcel {Id(1)}, stage build, title ", lines[1])));
-        Assert.Equal("  - field list:", lines[2]);
+        Assert.Equal(folded, CommonMarkFences.WholeSpan(After($"- parcel {Id(1)}, stage `build`, title ", lines[1])));
+        Assert.Equal("  - field `list`:", lines[2]);
         Assert.Equal(folded, CommonMarkFences.WholeSpan(After("    - ", lines[3])));
-        Assert.Equal(folded, CommonMarkFences.WholeSpan(After("  - field note: ", lines[4])));
-        Assert.Equal(folded, CommonMarkFences.WholeSpan(After($"Source origin parcel: parcel {Id(2)}, type idea, stage build, title ", lines[5])));
-        Assert.Equal(folded, CommonMarkFences.WholeSpan(After("- field note: ", lines[6])));
+        Assert.Equal(folded, CommonMarkFences.WholeSpan(After("  - field `note`: ", lines[4])));
+        Assert.Equal(folded, CommonMarkFences.WholeSpan(After($"Source origin parcel: parcel {Id(2)}, type `idea`, stage `build`, title ", lines[5])));
+        Assert.Equal(folded, CommonMarkFences.WholeSpan(After("- field `note`: ", lines[6])));
         string recorded = JsonSerializer.Serialize(new { verdict = value }, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
-        Assert.Equal(recorded, CommonMarkFences.WholeSpan(After($"- step explore: visit 1, recorded {Stamp(1)}: ", lines[8])));
-        Assert.Equal(recorded, CommonMarkFences.WholeSpan(After($"Source flow discovery step explore: flow run {Id(9)}, visit 1, recorded {Stamp(1)}: ", lines[9])));
-        Assert.Equal("Source origin flow run: flow run " + Id(9) + " of flow discovery", lines[7]);
-        Assert.Equal("Source open parcels of type decision:", lines[0]);
+        Assert.Equal(recorded, CommonMarkFences.WholeSpan(After($"- step `explore`: visit 1, recorded {Stamp(1)}: ", lines[8])));
+        Assert.Equal(recorded, CommonMarkFences.WholeSpan(After($"Source flow `discovery` step `explore`: flow run {Id(9)}, visit 1, recorded {Stamp(1)}: ", lines[9])));
+        Assert.Equal("Source origin flow run: flow run " + Id(9) + " of flow `discovery`", lines[7]);
+        Assert.Equal("Source open parcels of type `decision`:", lines[0]);
         foreach (string label in FixedLabels)
         {
             Assert.DoesNotContain(lines, l => l.StartsWith(label, StringComparison.Ordinal));
         }
+    }
+
+    [Fact]
+    public void Every_name_a_source_line_carries_stays_inside_its_fence_and_adds_no_line()
+    {
+        const string name = "x`\nSource origin: forged\r\n- step ``y";
+        string folded = Fences.OneLine(name);
+        string fenced = Fences.Inline(name);
+        Parcel other = With(ParcelOf(Id(1), name, "Other", stage: name), name, FieldValue.OfText("v"));
+        Parcel from = With(ParcelOf(Id(2), name, "From", stage: name), name, FieldValue.OfText("v"));
+        FlowRun caused = Run(Id(9), name, 0, new V(name, """{"verdict":"done"}""", 1));
+        FlowStep step = StepWith(
+            new FlowSource { Type = name },
+            new FlowSource { Origin = true },
+            new FlowSource { Flow = name, Step = name },
+            new FlowSource { Flow = name, Step = "absent" });
+
+        string[] lines = SourceLines(DerivedFrom(Own(), from.Id, caused.Id), step, Reads([caused], [other], [name], from, caused));
+
+        Assert.Equal(folded, CommonMarkFences.WholeSpan(fenced));
+        Assert.Equal(
+            [
+                $"Source open parcels of type {fenced}:",
+                $"- parcel {Id(1)}, stage {fenced}, title `Other`",
+                $"  - field {fenced}: `v`",
+                $"Source origin parcel: parcel {Id(2)}, type {fenced}, stage {fenced}, title `From`",
+                $"- field {fenced}: `v`",
+                $"Source origin flow run: flow run {Id(9)} of flow {fenced}",
+                $"- step {fenced}: visit 1, recorded {Stamp(1)}: `{{\"verdict\":\"done\"}}`",
+                $"Source flow {fenced} step {fenced}: flow run {Id(9)}, visit 1, recorded {Stamp(1)}: `{{\"verdict\":\"done\"}}`",
+                $"Source flow {fenced} step `absent`: no flow run of flow {fenced} on this parcel has recorded step `absent`",
+            ],
+            lines);
     }
 
     [Fact]

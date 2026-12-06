@@ -23,10 +23,11 @@ namespace Coanda.Daemon.Executors;
 /// labelled line of its own, and every field entry begins with <see cref="FieldLabel"/> and every
 /// source line with <see cref="SourceLabel"/>, or with a hyphen, after any number of spaces, under
 /// such a line, so none reads as one of the fixed labels. The title, every field value (a text, each
-/// item of a list, a reference's id and URL), and every recorded answer sits inside an inline fence it
-/// cannot close (<see cref="Fences.Inline"/>); the project, type, flow, stage, step, and field names,
-/// the labels, and the assembler's own words come from registration and definitions, not from a
-/// parcel's text, and stay outside every fence, so an unset field and a text reading "not set" differ.
+/// item of a list, a reference's id and URL), every recorded answer, and every project, type, flow,
+/// stage, step, and field name sits inside an inline fence it cannot close (<see cref="Fences.Inline"/>):
+/// a name comes from registration and definitions, which a module or a peer's ledger can supply, so it
+/// is fenced as a value is. The labels and the assembler's own words stay outside every fence, so an
+/// unset field and a text reading "not set" differ.
 /// </summary>
 public static class ContextAssembler
 {
@@ -63,11 +64,11 @@ public static class ContextAssembler
         string[] fixedLines =
         [
             $"Parcel: {parcel.Id}",
-            $"Project: {Fences.OneLine(parcel.Project)}",
-            $"Type: {Fences.OneLine(parcel.TypeName)}",
-            $"Stage: {Fences.OneLine(parcel.Stage)}",
+            $"Project: {Fences.Inline(parcel.Project)}",
+            $"Type: {Fences.Inline(parcel.TypeName)}",
+            $"Stage: {Fences.Inline(parcel.Stage)}",
             $"Title: {Fences.Inline(parcel.Title)}",
-            $"Step: {Fences.OneLine(step.Name)}",
+            $"Step: {Fences.Inline(step.Name)}",
         ];
 
         return string.Join('\n',
@@ -104,7 +105,7 @@ public static class ContextAssembler
     /// </summary>
     private static string SourceLine(string source, IReadOnlyList<FlowRunStepEntry> visits)
     {
-        string label = $"{SourceLabel} {Fences.OneLine(source)}:";
+        string label = $"{SourceLabel} {Fences.Inline(source)}:";
         FlowRunStepEntry[] ofSource = [.. visits.Where(entry => string.Equals(entry.Step, source, StringComparison.Ordinal))];
         int latest = Array.FindLastIndex(ofSource, entry => entry.IsRecorded && (entry.Answer ?? entry.Result) is not null);
 
@@ -123,7 +124,7 @@ public static class ContextAssembler
     /// </summary>
     private static string NamedFlowLine(string flow, string step, IReadOnlyList<FlowRun> flowRuns)
     {
-        string label = $"{SourceLabel} flow {Fences.OneLine(flow)} step {Fences.OneLine(step)}:";
+        string label = $"{SourceLabel} flow {Fences.Inline(flow)} step {Fences.Inline(step)}:";
         (FlowRun Run, Recording Recording)? latest = null;
         foreach (FlowRun run in flowRuns.Where(run => DefinitionResolution.SameName(run.FlowName, flow)))
         {
@@ -138,7 +139,7 @@ public static class ContextAssembler
 
         return latest is { } found
             ? $"{label} flow run {found.Run.Id}, {Recorded(found.Recording)}"
-            : $"{label} no flow run of flow {Fences.OneLine(flow)} on this parcel has recorded step {Fences.OneLine(step)}";
+            : $"{label} no flow run of flow {Fences.Inline(flow)} on this parcel has recorded step {Fences.Inline(step)}";
     }
 
     /// <summary>A visit that recorded an answer or result, with its number among its step's visits in its flow run counting from 1.</summary>
@@ -169,7 +170,7 @@ public static class ContextAssembler
     /// </summary>
     private static IEnumerable<string> TypeLines(string type, int limit, Guid own, SourceReads reads)
     {
-        string name = Fences.OneLine(type);
+        string name = Fences.Inline(type);
         string label = $"{SourceLabel} open parcels of type {name}:";
         if (!reads.ResolvedTypes.Contains(type))
         {
@@ -195,7 +196,7 @@ public static class ContextAssembler
             .. left > 0 ? [$"- {left} earlier created open parcels of type {name} were left out"] : Array.Empty<string>(),
             .. open.Skip(left).SelectMany(parcel => (string[])
             [
-                $"- parcel {parcel.Id}, stage {Fences.OneLine(parcel.Stage)}, title {Fences.Inline(parcel.Title)}",
+                $"- parcel {parcel.Id}, stage {Fences.Inline(parcel.Stage)}, title {Fences.Inline(parcel.Title)}",
                 .. HeldFieldLines(parcel, "  "),
             ]),
         ];
@@ -217,7 +218,7 @@ public static class ContextAssembler
         string[] fromParcel = reads.OriginParcel is { } from && from.Id == relation.RelatedParcelId
             ?
             [
-                $"{parcelLabel} parcel {from.Id}, type {Fences.OneLine(from.TypeName)}, stage {Fences.OneLine(from.Stage)}, title {Fences.Inline(from.Title)}",
+                $"{parcelLabel} parcel {from.Id}, type {Fences.Inline(from.TypeName)}, stage {Fences.Inline(from.Stage)}, title {Fences.Inline(from.Title)}",
                 .. HeldFieldLines(from, string.Empty),
             ]
             : [$"{parcelLabel} parcel {relation.RelatedParcelId} is not in this node's record"];
@@ -226,7 +227,7 @@ public static class ContextAssembler
         string[] fromRun = (relation.FlowRunId, reads.OriginFlowRun) switch
         {
             (null, _) => [$"{runLabel} the derived-from relation names no flow run"],
-            ({ } id, { } run) when run.Id == id => [$"{runLabel} flow run {run.Id} of flow {Fences.OneLine(run.FlowName)}", .. RunLines(run)],
+            ({ } id, { } run) when run.Id == id => [$"{runLabel} flow run {run.Id} of flow {Fences.Inline(run.FlowName)}", .. RunLines(run)],
             ({ } id, _) => [$"{runLabel} flow run {id} is not in this node's record"],
         };
 
@@ -242,7 +243,7 @@ public static class ContextAssembler
                 .Select(entry => entry.Step)
                 .Distinct(StringComparer.Ordinal)
                 .Select(step => LatestOf(run, step) is { } latest
-                    ? $"- step {Fences.OneLine(step)}: {Recorded(latest)}"
+                    ? $"- step {Fences.Inline(step)}: {Recorded(latest)}"
                     : null)
                 .OfType<string>(),
         ];
@@ -253,14 +254,14 @@ public static class ContextAssembler
     private static IEnumerable<string> HeldFieldLines(Parcel parcel, string indent) =>
         parcel.Fields
             .OrderBy(field => field.Key, StringComparer.Ordinal)
-            .SelectMany(field => ValueLines($"{indent}- field {Fences.OneLine(field.Key)}:", field.Value, $"{indent}  - "));
+            .SelectMany(field => ValueLines($"{indent}- field {Fences.Inline(field.Key)}:", field.Value, $"{indent}  - "));
 
     /// <summary>
     /// A field's entry: its label and its value on one line, or for a list, its label alone and then
     /// each item on a line of its own beginning with a hyphen.
     /// </summary>
     private static IEnumerable<string> FieldLines(string field, FieldValue? value) =>
-        ValueLines($"{FieldLabel} {Fences.OneLine(field)}:", value, "- ");
+        ValueLines($"{FieldLabel} {Fences.Inline(field)}:", value, "- ");
 
     /// <summary>A value after its label on one line, or for a list, the label alone and then each item on a line of its own after <paramref name="itemPrefix"/>.</summary>
     private static IEnumerable<string> ValueLines(string label, FieldValue? value, string itemPrefix) =>
