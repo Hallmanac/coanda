@@ -23,10 +23,10 @@ public static class Levers
 
     /// <summary>
     /// Names the way out of a flow run on a parcel whose type version declares no repos field in a project
-    /// with more than one repo: nothing can name the repo, so the flow run is stopped.
+    /// with more than one repo: nothing can name the repo while the parcel keeps that version, so the flow run is stopped.
     /// </summary>
     public static string NoReposField(string step) =>
-        $"Stop the flow run; performing step '{step}' again would find no '{SoftwareSettings.ReposField}' field to name the repo by and pause the same way, while a task created under a type version that declares the field can name it.";
+        $"Stop the flow run; performing step '{step}' again would find no '{SoftwareSettings.ReposField}' field to name the repo by and pause the same way, while a task that keeps a type version declaring the field, created under it or migrated onto it (coa parcel migrate), can name it.";
 
     /// <summary>
     /// Names the way out of a flow run in a project with no repos: no command adds a repo to a registered

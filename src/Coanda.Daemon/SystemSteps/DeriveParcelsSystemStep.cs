@@ -150,7 +150,7 @@ public sealed class DeriveParcelsSystemStep(ParcelService parcels, FlowRunServic
     /// parcel decider refuses, a <c>fields</c> member <see cref="CheckFields"/> refuses, or a <c>blockedBy</c> member
     /// <see cref="CheckBlockedBy"/> refuses for the entry at <paramref name="position"/>. When
     /// <paramref name="parcelType"/> is an earlier version of a type whose version the project holds now may
-    /// derive the entry's type, the refusal says so, since a parcel keeps the type version it was created under,
+    /// derive the entry's type, the refusal says so, since a parcel keeps its type version until it is migrated,
     /// and it carries the lever <see cref="FlowRunLevers.TypeVersionKept"/> in place of a resume no change can
     /// make succeed. That refusal, a refusal because <paramref name="parcelType"/> declares no type it may derive,
     /// and a type the project does not resolve are ones no list fixes (<see cref="Refusal.AnotherListPasses"/>).
@@ -183,9 +183,9 @@ public sealed class DeriveParcelsSystemStep(ParcelService parcels, FlowRunServic
             string refusal = $"names the type '{typeName}', which the flow run's parcel's type '{parcelType.Name}' does not list as one it may derive; it {derives}.";
             return current is not null && current.Hash != parcelType.Hash && MayDerive(current, typeName)
                 ? (null, new Refusal(
-                    $"{refusal} The parcel was created under version {parcelType.Hash} of its type and keeps that version, so the version {current.Hash} the project holds now, which may derive '{typeName}', does not apply to it; resuming cannot derive from this parcel.",
+                    $"{refusal} The parcel keeps version {parcelType.Hash} of its type, so the version {current.Hash} the project holds now, which may derive '{typeName}', does not apply to it until the parcel is migrated onto it; resuming cannot derive from this parcel.",
                     AnotherListPasses: false,
-                    FlowRunLevers.TypeVersionKept(parcelType.Name)))
+                    FlowRunLevers.TypeVersionKept(parcelType.Name, request.ParcelId)))
                 : (null, new Refusal(refusal, AnotherListPasses: parcelType.Derives.Count > 0));
         }
 
