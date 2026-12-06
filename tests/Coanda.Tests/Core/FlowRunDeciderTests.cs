@@ -305,6 +305,47 @@ public sealed class FlowRunDeciderTests
         Assert.StartsWith("A measurement is never negative", exception.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void A_measurement_splitting_its_tokens_into_four_counts_that_sum_to_its_total_is_accepted_on_an_answer_a_pause_and_a_usage_record()
+    {
+        Measurement split = new(100, 0.1m, 1, TimeSpan.FromSeconds(1), 10, 20, 30, 40);
+
+        FlowRun answering = AtAgentStep();
+        Guid session = Launched(answering);
+
+        AgentStepAnswered answered = FlowRunDecider.Answer(Build, answering, "build", "build", session, "agenthash", Model, Json("{}"), split, Now);
+        FlowRunPaused paused = FlowRunDecider.Pause(Build, answering, "no answer", "transcript", "flow-run", Now, split, session);
+        AgentStepUsageRecorded recorded = FlowRunDecider.RecordUsage(Build, answering, "build", "build", session, split, Now);
+
+        Assert.Equal((split, split, split), (answered.Measurement, paused.Usage, recorded.Usage));
+        answering.Apply(answered);
+        Assert.Equal(split, answering.Current?.Measurement);
+    }
+
+    public static TheoryData<Measurement, string> RefusedSplits => new()
+    {
+        { new Measurement(100, 0.1m, 1, TimeSpan.FromSeconds(1), 10, 20, 30), "A measurement splits its tokens into input, output, cache read, and cache write counts all together" },
+        { new Measurement(100, 0.1m, 1, TimeSpan.FromSeconds(1), InputTokens: 100), "A measurement splits its tokens into input, output, cache read, and cache write counts all together" },
+        { new Measurement(100, 0.1m, 1, TimeSpan.FromSeconds(1), 110, -10, 0, 0), "A measurement's token counts are never negative" },
+        { new Measurement(100, 0.1m, 1, TimeSpan.FromSeconds(1), 10, 20, 30, 39), "A measurement's input, output, cache read, and cache write tokens sum to its total; they sum to 99, and its total is 100." },
+        { new Measurement(100, 0.1m, 1, TimeSpan.FromSeconds(1), long.MaxValue, long.MaxValue, 2, 0), "A measurement's input, output, cache read, and cache write tokens sum to its total" },
+    };
+
+    [Theory]
+    [MemberData(nameof(RefusedSplits))]
+    public void A_measurement_whose_token_counts_are_partial_negative_or_off_its_total_is_refused_on_an_answer_a_pause_and_a_usage_record(
+        Measurement usage,
+        string refusal)
+    {
+        Action answer = () => FlowRunDecider.Answer(Build, AtAgentStep(), "build", "build", Ids.New(), "agenthash", Model, Json("{}"), usage, Now);
+        Action pause = () => FlowRunDecider.Pause(Build, AtAgentStep(), "no answer", "transcript", "flow-run", Now, usage);
+        Action record = () => FlowRunDecider.RecordUsage(Build, AtAgentStep(), "build", "build", Ids.New(), usage, Now);
+
+        Assert.All(
+            [answer, pause, record],
+            refused => Assert.StartsWith(refusal, Assert.Throws<DomainException>(refused).Message, StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData("", "answer the question", "A pause records why the flow run stopped; give a reason.")]
     [InlineData("waiting", " ", "A pause records the lever a person acts on to resume the flow run; give a lever.")]
