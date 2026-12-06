@@ -511,7 +511,7 @@ public sealed class ClaudeCodeExecutor : IAgentExecutor
 
             return stream.MessageCount == 0 && !killedRunning
                 ? null
-                : new StopReport(new Measurement(stream.MessageTokens, 0m, stream.MessageCount, attempt.Elapsed), CostReported: false);
+                : new StopReport(stream.MessageCounts.Measure(0m, stream.MessageCount, attempt.Elapsed), CostReported: false);
         }
         finally
         {

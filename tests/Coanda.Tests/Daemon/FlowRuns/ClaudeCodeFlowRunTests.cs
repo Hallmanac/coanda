@@ -117,7 +117,7 @@ public sealed class ClaudeCodeFlowRunTests
 
         Assert.Equal("Step 'build' got no answer from agent 'build': The claude CLI ended the session's process with an error result (error_max_budget_usd): Reached maximum budget ($3)", paused.PauseReason);
         Assert.Equal(FlowRunLevers.PerformAgain("build"), paused.Lever);
-        Assert.Equal(new Measurement(10, 3.1m, 5, TimeSpan.FromSeconds(20)), paused.PauseUsage);
+        Assert.Equal(new Measurement(10, 3.1m, 5, TimeSpan.FromSeconds(20), 1, 2, 4, 3), paused.PauseUsage);
         // only a pause after the retry carries the hashes of the session's files, though they are kept all the same
         FlowRunPaused pause = Assert.Single(await EventsAsync<FlowRunPaused>(daemon, started.Id));
         Assert.Equal((null, null), (pause.PromptHash, pause.TranscriptHash));
@@ -179,7 +179,7 @@ public sealed class ClaudeCodeFlowRunTests
         FlowRunView ended = await RestartUntilAsync(temp, fake, flowRunId, "ended");
 
         Assert.Equal("built", ended.Outcome);
-        Assert.Equal(new Measurement(100, 0.6m, 2, TimeSpan.FromMilliseconds(1500)), Assert.Single(ended.Steps).Measurement);
+        Assert.Equal(new Measurement(100, 0.6m, 2, TimeSpan.FromMilliseconds(1500), 10, 20, 40, 30), Assert.Single(ended.Steps).Measurement);
         Assert.Equal(0.6m, ended.Cost);
         Assert.Equal(1, ended.Spawns);
         // the next daemon starts no process for a session it reattaches
@@ -197,7 +197,7 @@ public sealed class ClaudeCodeFlowRunTests
         await FlowRunDriver.UntilAsync(() => FakeClaude.Finished(pid), "the session's process has answered and exited");
         FlowRunView ended = await RestartUntilAsync(temp, fake, flowRunId, "ended");
 
-        Assert.Equal(new Measurement(100, 0.6m, 2, TimeSpan.FromMilliseconds(1500)), Assert.Single(ended.Steps).Measurement);
+        Assert.Equal(new Measurement(100, 0.6m, 2, TimeSpan.FromMilliseconds(1500), 10, 20, 40, 30), Assert.Single(ended.Steps).Measurement);
         Assert.Single(fake.Starts);
     }
 
@@ -211,7 +211,7 @@ public sealed class ClaudeCodeFlowRunTests
         fake.Release();
         FlowRunView ended = await RestartUntilAsync(temp, fake, flowRunId, "ended");
 
-        Assert.Equal(new Measurement(200, 0.75m, 4, TimeSpan.FromMilliseconds(3000)), Assert.Single(ended.Steps).Measurement);
+        Assert.Equal(new Measurement(200, 0.75m, 4, TimeSpan.FromMilliseconds(3000), 20, 40, 80, 60), Assert.Single(ended.Steps).Measurement);
         Assert.Equal(2, fake.Starts.Count);
         Assert.Equal(fake.Starts[0].After("--session-id"), fake.Starts[1].After("--resume"));
     }

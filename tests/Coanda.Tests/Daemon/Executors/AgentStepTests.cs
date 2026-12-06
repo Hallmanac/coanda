@@ -28,6 +28,35 @@ public sealed class AgentStepTests
         new(new Dictionary<string, IReadOnlyList<ScriptEntry>> { [Agent] = entries });
 
     [Fact]
+    public void A_sum_of_two_split_measurements_sums_each_kind_and_a_sum_with_an_unsplit_one_carries_the_total_alone()
+    {
+        Measurement first = new(10, 0.1m, 1, TimeSpan.FromSeconds(1), 1, 2, 3, 4);
+        Measurement second = new(100, 0.2m, 2, TimeSpan.FromSeconds(2), 10, 20, 30, 40);
+        Measurement unsplit = new(5, 0.3m, 3, TimeSpan.FromSeconds(3));
+
+        Assert.Equal(new Measurement(110, 0.3m, 3, TimeSpan.FromSeconds(3), 11, 22, 33, 44), AgentStep.Sum(first, second));
+        Assert.Equal(new Measurement(15, 0.4m, 4, TimeSpan.FromSeconds(4)), AgentStep.Sum(first, unsplit));
+        Assert.Equal(new Measurement(105, 0.5m, 5, TimeSpan.FromSeconds(5)), AgentStep.Sum(unsplit, second));
+        Assert.Equal(first, AgentStep.Sum(ReattachedSession.Nothing, first));
+        Assert.Equal(unsplit, AgentStep.Sum(ReattachedSession.Nothing, unsplit));
+    }
+
+    [Fact]
+    public async Task An_answer_after_the_retry_carries_each_kind_summed_over_both_attempts()
+    {
+        Measurement first = new(10, 0.1m, 1, TimeSpan.FromSeconds(1), 1, 2, 3, 4);
+        Measurement second = new(100, 0.2m, 2, TimeSpan.FromSeconds(2), 10, 20, 30, 40);
+        ScriptedExecutor executor = Executor(new ScriptEntry(Invalid, "/t/1.jsonl", first), new ScriptEntry(Valid, "/t/2.jsonl", second));
+        var spend = new AgentStepSpend();
+
+        AgentStepOutcome outcome = await AgentStep.RunAsync(executor, Request, onSpawned: null, spend, CancellationToken.None, CancellationToken.None);
+
+        Measurement summed = new(110, 0.3m, 3, TimeSpan.FromSeconds(3), 11, 22, 33, 44);
+        Assert.Equal(summed, Assert.IsType<AgentStepOutcome.Answered>(outcome).Usage);
+        Assert.Equal(summed, spend.Reported);
+    }
+
+    [Fact]
     public async Task A_valid_first_answer_is_returned_after_one_spawn_and_no_resume()
     {
         ScriptedExecutor executor = Executor(new ScriptEntry(Valid, "/t/1.jsonl", FirstUsage));
