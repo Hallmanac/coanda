@@ -676,17 +676,23 @@ silently replaced. A shareable template is an export of a set of definitions; im
 them.
 
 An agent definition holds a persona prompt (role, purpose, output, rules, prohibitions), a model
-spec (vendor, model, effort), a tool set, skills by name, MCP servers, and the answer schema: its
-name, which a flow's agent step names too, and the schema itself as JSON Schema content. The content
-is checked when the agent is drafted or imported: it is an object the answer validator's reader
-accepts, declares `"type": "object"`, and requires a `verdict` string with an `enum` of distinct
-verdicts. It resolves no reference outside itself, so every `$ref` is a pointer into the same
-content, and nothing about a schema reads a file or the network. A module or a new flow can
-therefore bring an agent whose verdicts the release does not ship.
+spec (vendor, model, effort), a tool set, skills by name, MCP servers, the answer schema, and
+whether it is confined. The answer schema is its name, which a flow's agent step names too, and the
+schema itself as JSON Schema content. The content is checked when the agent is drafted or imported:
+it is an object the answer validator's reader accepts, declares `"type": "object"`, and requires a
+`verdict` string with an `enum` of distinct verdicts. It resolves no reference outside itself, so
+every `$ref` is a pointer into the same content, and nothing about a schema reads a file or the
+network. A module or a new flow can therefore bring an agent whose verdicts the release does not
+ship.
 An agent's MCP servers list must be empty until the structured server shape (a server and the tools
 it offers) is designed, because agent sessions load no MCP server yet; drafting or importing an
 agent that names a server is refused. The member stays in the content and the hash covers it, and
 the rule binds only a draft or an import, so agent content already stored with a server still reads.
+An agent declares itself confined with `"Confined": true`; its session is then offered no shell and
+no web tool, and its file tools reach only its work directory and its own conversation's directory,
+as `docs/node-configuration.md` describes. The hash covers the member when the agent declares it;
+an agent that does not declare it leaves it out of its content, so it hashes as it did before the
+member existed. Drafting or importing a confined agent that holds the shell or web tool is refused.
 Per-parcel context (criteria, journal, notes, code) is assembled by the daemon per step from
 declared sources and never folded into the agent. An agent step's source names one of four kinds:
 a step of its own flow (`{"Step": "<step>"}`), whose latest recording on the same flow run it reads;
@@ -733,16 +739,17 @@ confines credentials; it does not make content safer (section 14.4).
 
 One interface: spawn, collect, resume, send into a live session, stop, list, reattach after a daemon
 restart. An adapter per vendor renders an agent definition into the vendor's invocation: persona to
-system prompt, tool set to allowlist plus deny hook, MCP servers to the vendor's config, model
-spec to flags, and the skills an agent names to readable files, each skill's whole folder written
-under `.coanda/skills/` in the work directory before every process of the session and named, with
-the path of its `SKILL.md`, in the persona every process reads. The vendor's own skill loading is not
-used, so a session invokes no skill as a tool and its guard refuses its own writes into that folder; caps passed natively where the vendor has them, with the daemon's
+system prompt, tool set to allowlist plus deny hook, model spec to flags, and the skills an agent
+names to readable files, each skill's whole folder written under `.coanda/skills/` in the work
+directory before every process of the session and named, with the path of its `SKILL.md`, in the
+persona every process reads. The vendor's own skill loading is not used, so a session invokes no skill as a tool and its guard refuses its own writes into that folder; caps passed natively where the vendor has them, with the daemon's
 timer authoritative. Every agent step ends in one JSON document validated against the step's schema;
 invalid or missing is retried once by resuming the same session, then the flow run pauses with the
 transcript as the lever. The parcel keeps its stage; its live flow run is where the pause and the lever
 are found, and a resume performs the step again with a new spawn. hall9k's fifteen marker-line
-grammars do not exist.
+grammars do not exist. Agent sessions load no MCP server until the structured server shape is
+designed (section 9), so the adapter renders none, and the vendor's own MCP configuration is not
+loaded either.
 
 Spawn takes a credential profile. A node holds named profiles per vendor; a project carries a
 node-local, never-replicated setting naming its profile; a binding may override per agent. For
