@@ -54,7 +54,7 @@ public static class EarlierShapes
 
     private const string DefinitionDrafted = "definition_drafted";
     private const string ProjectRegistered = "project_registered";
-    private const string ProjectRequiredChecksSet = "project_required_checks_set";
+    private const string ProjectRequiredRunsSet = "project_required_checks_set";
     private const string FlowRunStarted = "flow_run_started";
     private const string StepStarted = "step_started";
     private const string SystemStepDispatched = "system_step_dispatched";
@@ -63,7 +63,7 @@ public static class EarlierShapes
 
     /// <summary>The event types an earlier shape can be stored under.</summary>
     private static readonly IReadOnlyList<string> Types =
-        [DefinitionDrafted, ProjectRegistered, ProjectRequiredChecksSet, FlowRunStarted, StepStarted, SystemStepDispatched, SystemStepCompleted];
+        [DefinitionDrafted, ProjectRegistered, ProjectRequiredRunsSet, FlowRunStarted, StepStarted, SystemStepDispatched, SystemStepCompleted];
 
     /// <summary>What a registration from before repos held beside the repos this build records.</summary>
     private static readonly IReadOnlyList<string> EarlierRegistrationMembers = ["remote", "primaryBranch", "buildCommand", "testCommand"];
@@ -76,9 +76,9 @@ public static class EarlierShapes
     public static string? Of(StoredEvent stored)
     {
         ArgumentNullException.ThrowIfNull(stored);
-        if (stored.Type == ProjectRequiredChecksSet)
+        if (stored.Type == ProjectRequiredRunsSet)
         {
-            return $"it is a '{ProjectRequiredChecksSet}', which set the required checks before module settings";
+            return $"it is a '{ProjectRequiredRunsSet}', which set the CI runs a project required before module settings";
         }
 
         if (!Types.Contains(stored.Type, StringComparer.Ordinal) || JsonNode.Parse(stored.Data) is not JsonObject data)
