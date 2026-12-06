@@ -2,6 +2,7 @@ using System.Text.Json;
 using Coanda.Core.Agents;
 using Coanda.Core.Definitions;
 using Coanda.Core.Parcels;
+using Coanda.Daemon.Executors.ClaudeCode;
 using Coanda.Daemon.SystemSteps;
 
 namespace Coanda.Tests.Core;
@@ -31,8 +32,25 @@ public sealed class SoftwareAgentsTests
         // the discovery agent reads a checkout of the primary branch, so it holds no web tool and no path outside its work path
         Assert.True(SoftwareAgents.Discovery.Confined);
         Assert.Equal(["read", "search"], SoftwareAgents.Discovery.Tools);
-        // as main shipped it before, unconfined with the web tool, it hashed as every node's earlier module version holds it
+        Assert.Contains("\"Confined\": true", SoftwareDefinitions.Read("agents", "discovery"), StringComparison.Ordinal);
+        // so the adapter offers its session only the file reading tools, with no shell and no web tool
+        Assert.Equal(["Read", "Glob", "Grep"], ClaudeCodeInvocation.ToolsOf(SoftwareAgents.Discovery));
+        // as main shipped it first confined, before its persona described the checkout, and before that,
+        // unconfined with the web tool, as every node's earlier module version holds it
+        Assert.Equal("a56fe2bf0f1df54c", PreviousAgents.DiscoveryBeforeCheckoutPersona.Hash);
         Assert.Equal("1a81a8ffac8dc7bc", PreviousAgents.DiscoveryBeforeConfinement.Hash);
+    }
+
+    [Fact]
+    public void The_discovery_persona_names_the_checkout_in_its_work_path_and_its_lack_of_web_access()
+    {
+        string rules = SoftwareAgents.Discovery.Persona.Rules;
+
+        Assert.StartsWith(SoftwareAgents.ProjectGuidance, rules, StringComparison.Ordinal);
+        Assert.Contains("Your work path holds a checkout of the project's own repository at its primary branch", rules, StringComparison.Ordinal);
+        Assert.Contains("read nothing outside your work path", rules, StringComparison.Ordinal);
+        Assert.Contains("You have no web access", rules, StringComparison.Ordinal);
+        Assert.Contains("name it in your summary as still unknown rather than guessing at it", rules, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -100,7 +118,7 @@ public sealed class SoftwareAgentsTests
     [InlineData("reviewer-adversarial", "4ff7ac20b180df0d", "a05d63d65709b916", "282d8d44b1c51255")]
     [InlineData("reviewer-conformance", "9f867144783e855c", "be473f662ee5093e", "8a5e994ba08f9e6f")]
     [InlineData("fix", "4ca4afe60ac4e100", "6052573ca3d9be35", "6052573ca3d9be35")]
-    [InlineData("discovery", "e99e12f13d399792", "a22ef13e3dcd2ab0", "a56fe2bf0f1df54c")]
+    [InlineData("discovery", "e99e12f13d399792", "a22ef13e3dcd2ab0", "e0c61ce2774cf5ef")]
     public void Each_agent_hashes_as_before_without_its_schema_content_and_anew_with_it(string agent, string before, string after, string now)
     {
         AgentDefinition shipped = SoftwareAgents.All.Single(a => a.Name == agent);

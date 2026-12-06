@@ -11,11 +11,27 @@ public static class PreviousAgents
         "End your reply with exactly one JSON document and nothing after it. The document is an object with a \"verdict\" field and an optional \"summary\" field laying out what you found and why. Use the verdict \"derive\" when the idea is understood well enough to be split into tasks, and describe those tasks in the summary. Use the verdict \"carry-forward\" when it should stay open for further discovery, and say in the summary what is still unknown.";
 
     /// <summary>
-    /// The discovery agent as main shipped it before it read a checkout of the primary branch: today's,
-    /// unconfined and holding the web tool as well as read and search.
+    /// The rules the discovery agent carried before its persona described the checkout it reads, after the
+    /// sentence that sends it to the project guidance.
+    /// </summary>
+    public const string DiscoveryRulesBeforeCheckout =
+        "Read the idea, then the code, the design documents, and the project's decisions and lessons that bear on it. Separate what you verified from what you infer. Look for conflicts between the idea and what the project has already settled, and name them. Prefer a few well-bounded tasks over one large one.";
+
+    /// <summary>
+    /// The discovery agent as main shipped it when it was first confined, before its persona told it of
+    /// the checkout in its work path and its lack of web access: today's, with the rules it had then.
+    /// </summary>
+    public static AgentDefinition DiscoveryBeforeCheckoutPersona => SoftwareAgents.Discovery with
+    {
+        Persona = SoftwareAgents.Discovery.Persona with { Rules = $"{SoftwareAgents.ProjectGuidance} {DiscoveryRulesBeforeCheckout}" },
+    };
+
+    /// <summary>
+    /// The discovery agent as main shipped it before it read a checkout of the primary branch:
+    /// <see cref="DiscoveryBeforeCheckoutPersona"/>, unconfined and holding the web tool as well as read and search.
     /// </summary>
     public static AgentDefinition DiscoveryBeforeConfinement =>
-        SoftwareAgents.Discovery with { Confined = false, Tools = ["read", "search", "web"] };
+        DiscoveryBeforeCheckoutPersona with { Confined = false, Tools = ["read", "search", "web"] };
 
     /// <summary>
     /// The discovery agent as main shipped it before its answer described a <c>parcels</c> list: as it was
