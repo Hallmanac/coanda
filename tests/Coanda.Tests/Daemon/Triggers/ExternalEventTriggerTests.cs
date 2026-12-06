@@ -1,12 +1,14 @@
 using Coanda.Cli;
 using Coanda.Core;
 using Coanda.Core.Definitions;
+using Coanda.Core.Flows;
 using Coanda.Core.Parcels;
 using RegisteredProject = Coanda.Core.Projects.Project;
 using Coanda.Core.Registry;
 using Coanda.Core.Triggers;
 using Coanda.Daemon.Api;
 using Coanda.Daemon.Api.Endpoints;
+using Coanda.Daemon.Definitions;
 using Coanda.Daemon.Modules;
 using Coanda.Daemon.Parcels;
 using Coanda.Daemon.Projects;
@@ -106,6 +108,35 @@ public sealed class ExternalEventTriggerTests
         await ParcelTitledAsync(client, "Marker");
 
         // The loop handles every project's record in one order, so beta's earlier event was handled too.
+        await ParcelTitledAsync(client, "Opened in alpha");
+        Assert.Empty(await client.GetAsync<List<ParcelView>>($"/parcels?project={Other}", None));
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_module_scope_trigger_whose_target_resolves_in_every_project_fires_only_in_one_its_module_is_switched_on_for()
+    {
+        using var temp = new TemporaryHome();
+        Flow everywhere = Waiting("everywhere", "approved");
+        await SeedAsync(temp, async seeded =>
+        {
+            await RegisteredProjects.AddAsync(seeded.Store, Other, None);
+            // An owner-scope flow and the software module's task type resolve in both projects, so only the trigger's module tells them apart.
+            DefinitionService definitions = DefinitionsOf(seeded.Store);
+            Definition draft = await definitions.DraftAsync(
+                Principal.LocalOwner, DefinitionKind.Flow, DefinitionScope.Owner, null, everywhere.Name, Flow.CanonicalJson(everywhere), everywhere.Hash, null, None);
+            await definitions.PublishAsync(Principal.LocalOwner, null, draft.Id, None);
+            await definitions.ImportAsync(Tracker(Creating("of-module", "opened", Fields(), flow: everywhere.Name)), None);
+            await SwitchOnTrackerAsync(seeded, Project);
+            await seeded.Triggers.RecordEventAsync(Principal.LocalOwner, Other, "opened", "in-beta", null, Fields(("title", "Opened in beta")), None);
+            await seeded.RecordAsync("opened", Fields(("title", "Opened in alpha")));
+            await MarkAsync(seeded.Store, "Marker");
+        });
+
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, None);
+        using var client = new DaemonClient(temp.Home);
+        await ParcelTitledAsync(client, "Marker");
+
         await ParcelTitledAsync(client, "Opened in alpha");
         Assert.Empty(await client.GetAsync<List<ParcelView>>($"/parcels?project={Other}", None));
         await daemon.StopAsync(None);

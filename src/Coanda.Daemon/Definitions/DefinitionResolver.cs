@@ -1,5 +1,7 @@
 using Coanda.Core.Definitions;
+using Coanda.Core.Projects;
 using Coanda.Core.Types;
+using Coanda.Daemon.Projects;
 using Coanda.Daemon.Store;
 using Fisher;
 using JasperFx.Events.Documents;
@@ -8,8 +10,8 @@ namespace Coanda.Daemon.Definitions;
 
 /// <summary>
 /// Reads the published definitions that govern a project: its own, from the project's tenant, and
-/// the owner-scope and module-scope ones, from the node tenant no project name reaches. The choice among
-/// them is <see cref="DefinitionResolution"/>.
+/// the owner-scope ones and the module-scope ones of the modules switched on for it, from the node
+/// tenant no project name reaches. The choice among them is <see cref="DefinitionResolution"/>.
 /// </summary>
 public sealed class DefinitionResolver(IDocumentStore store)
 {
@@ -115,7 +117,10 @@ public sealed class DefinitionResolver(IDocumentStore store)
     /// The published definitions of the kind that can govern <paramref name="project"/>: the project-scope
     /// ones of the project from its tenant, and the owner-scope and module-scope ones from the node tenant. A
     /// module-scope or owner-scope definition in the project's tenant, which an earlier import may have
-    /// stored, governs nothing: only this node's own module and owner definitions hold those scopes.
+    /// stored, governs nothing: only this node's own module and owner definitions hold those scopes. A
+    /// module-scope definition governs only while its module is switched on for the project, so a module that
+    /// is off there contributes nothing a name resolves to. It is left out before resolution chooses, so an off
+    /// module's definition never takes a name's slot from a module-scope one of the same name that does govern.
     /// </summary>
     private async Task<IReadOnlyList<Definition>> PublishedAsync(string project, DefinitionKind kind, CancellationToken cancellationToken)
     {
@@ -123,12 +128,22 @@ public sealed class DefinitionResolver(IDocumentStore store)
 
         IReadOnlyList<Definition> fromProject = await PublishedInAsync(project, kind, cancellationToken);
         IReadOnlyList<Definition> fromNode = await PublishedInAsync(Tenants.Node, kind, cancellationToken);
+        Project? registered = await ProjectService.FindAsync(store, project, cancellationToken);
         return
         [
             .. fromProject.Where(d => d.Scope == DefinitionScope.Project && string.Equals(d.Project, project, StringComparison.Ordinal)),
-            .. fromNode.Where(d => d.Scope != DefinitionScope.Project),
+            .. fromNode.Where(d => d.Scope != DefinitionScope.Project && SwitchedOnFor(registered, d)),
         ];
     }
+
+    /// <summary>
+    /// Whether <paramref name="definition"/>'s module, when it is module scope, is switched on for the
+    /// project <paramref name="registered"/> records; a project with no record has none switched on.
+    /// Every other scope is not a module's to switch.
+    /// </summary>
+    private static bool SwitchedOnFor(Project? registered, Definition definition) =>
+        definition.Scope != DefinitionScope.Module
+            || (definition.Module is { } module && registered?.IsSwitchedOn(module) == true);
 
     private async Task<IReadOnlyList<Definition>> PublishedInAsync(string tenant, DefinitionKind kind, CancellationToken cancellationToken)
     {
