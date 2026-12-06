@@ -757,7 +757,16 @@ switched on for the parcel's project. A name is looked up only among the folders
 is never joined onto a path. A skill that no switched-on module ships, one that two of them ship,
 or two names that differ only in letter case pause the flow run before its launch is recorded, with
 the reason and the perform-again lever, so the spawn the visit counted stays unused, as an unknown
-credential profile does. Which modules a project switches on can change after an agent is published,
+credential profile does. The launch event, `agent_step_spawned`, records every skill the session is
+given, in the order the agent names them: the skill's name, the module that ships it, the version
+that module's manifest gives, and the content hash of the skill's folder as read at that launch, and
+the step visit holds that list until a later launch of it replaces it. A launch whose agent names no
+skills records an empty list, and one recorded before launches carried skills reads with none. The
+hash is written in the `sha256:` form of the prompt and transcript hashes, and covers every file in the
+folder at any depth, dot-named ones included, by each file's path relative to the folder and its bytes;
+it does not cover a file's mode, so one folder hashes alike on every platform, and it follows no link.
+A skill folder that cannot be read to hash it pauses the flow run before the launch is recorded, the
+same way. Which modules a project switches on can change after an agent is published,
 so neither drafting nor importing an agent checks its skills. Credentials are per node, never in the store.
 
 Text from an external system is untrusted: the data an MCP server named on an agent definition
