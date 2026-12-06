@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Coanda.Core.Flows;
 
 namespace Coanda.Daemon.SystemSteps;
 
@@ -43,6 +44,13 @@ public abstract record SystemStepAnswer
     /// <summary>A result whose verdict is <c>failed</c>, naming the system step and carrying the <paramref name="reason"/>.</summary>
     public static Done FailedWith(string systemStep, string reason) =>
         ResultWith(FailedVerdict, systemStep, [("reason", reason)]);
+
+    /// <summary>Whether <paramref name="step"/> has a transition on the verdict <paramref name="verdict"/>.</summary>
+    public static bool RoutesOn(FlowStep step, string verdict) =>
+        step.Transitions.Any(t =>
+            t.Field == Verdict
+            && t.Value.ValueKind == JsonValueKind.String
+            && t.Value.GetString() == verdict);
 
     /// <summary>A result whose verdict is <paramref name="verdict"/>, naming the system step, with any further fields given.</summary>
     public static Done ResultWith(string verdict, string systemStep, params (string Field, JsonNode? Value)[] fields)

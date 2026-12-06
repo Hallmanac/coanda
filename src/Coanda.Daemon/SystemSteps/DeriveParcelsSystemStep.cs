@@ -78,7 +78,7 @@ public sealed class DeriveParcelsSystemStep(ParcelService parcels, FlowRunServic
         FlowRun flowRun = await flowRuns.ShowAsync(request.Principal, request.Project, request.FlowRunId, cancellationToken)
             ?? throw new DomainException($"No flow run {Ids.Short(request.FlowRunId)} in project '{request.Project}'.");
 
-        if (LatestAnswer(flowRun, from) is not (JsonElement answer, int visit))
+        if (FlowRunAnswers.Latest(flowRun, from) is not (JsonElement answer, int visit))
         {
             return Paused(request, from, $"step '{from}' has recorded no answer on flow run {Ids.Short(request.FlowRunId)}.");
         }
@@ -135,27 +135,6 @@ public sealed class DeriveParcelsSystemStep(ParcelService parcels, FlowRunServic
 
         JsonArray ids = [.. derivedIds.Select(id => (JsonNode?)id.ToString())];
         return SystemStepAnswer.DoneWith(Name, (FromArgument, from), (ParcelIdsMember, ids));
-    }
-
-    /// <summary>
-    /// The answer recorded by the latest visit of step <paramref name="from"/> that recorded one, with that
-    /// visit's number counting from 1, or null when no visit of the step has recorded an answer. A system
-    /// step's result is not an answer.
-    /// </summary>
-    private static (JsonElement Answer, int Visit)? LatestAnswer(FlowRun flowRun, string from)
-    {
-        (JsonElement Answer, int Visit)? latest = null;
-        int visit = 0;
-        foreach (FlowRunStepEntry entry in flowRun.Steps.Where(s => string.Equals(s.Step, from, StringComparison.Ordinal)))
-        {
-            visit++;
-            if (entry.Answer is JsonElement answer)
-            {
-                latest = (answer, visit);
-            }
-        }
-
-        return latest;
     }
 
     /// <summary>
