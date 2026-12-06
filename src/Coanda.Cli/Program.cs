@@ -95,7 +95,8 @@ app.Configure(config =>
     {
         parcel.SetDescription("A parcel is the unit of work: one type, one lifecycle stage, moved by flow runs.");
         parcel.AddCommand<ParcelAddCommand>("add").WithDescription("Create a parcel at an entry stage of its type.").WithExample("parcel", "add", "--type", "<type>", "--title", "\"Try Coanda\"");
-        parcel.AddCommand<ParcelListCommand>("list").WithDescription("List the project's open parcels.").WithExample("parcel", "list");
+        parcel.AddCommand<ParcelListCommand>("list").WithDescription("List the project's open parcels, or with --json write them as a JSON array.")
+            .WithExample("parcel", "list").WithExample("parcel", "list", "--all", "--json");
         parcel.AddCommand<ParcelShowCommand>("show").WithDescription("Show one parcel.").WithExample("parcel", "show", "0192a3b4");
         parcel.AddCommand<ParcelMoveCommand>("move").WithDescription("Move a parcel to a stage its type allows.").WithExample("parcel", "move", "0192a3b4", "<stage>");
         parcel.AddCommand<ParcelSetCommand>("set").WithDescription("Set one of a parcel's fields, replacing its value.")
