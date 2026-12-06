@@ -2,7 +2,6 @@ using Coanda.Core;
 using Coanda.Daemon.Api;
 using Coanda.Sdk.Contract;
 using Coanda.Sdk.Hosting;
-using Coanda.Daemon;
 
 namespace Coanda.Tests.Daemon.Modules;
 
