@@ -62,9 +62,11 @@ namespace Coanda.Daemon.Modules;
 /// it but cannot stop a call that ignores its cancellation, so a retry may overlap it: the module may be
 /// handed the retry while the abandoned call still runs. When an abandoned call does complete, however it
 /// completes, the module's accepted request is forgotten and the pair is made due, so the module is sent the
-/// request as it compiles then and never keeps an older set than the one the daemon counts as accepted. A
-/// module that applies each request in the order it receives them, as the software module does by taking
-/// its requests one at a time, then ends on the request sent last.
+/// request as it compiles then and never keeps an older set than the one the daemon counts as accepted. That
+/// holds when a retry overlapping the abandoned call returns after it, too: a call that returns once an
+/// abandoned call of its pair has completed is not counted as accepted, since the module may have applied
+/// the older request after it, so the pair stays due and the request is sent once more. How an abandoned
+/// call ended, a failure among them, is logged when it completes.
 /// </para>
 /// </remarks>
 public sealed class ModuleWatches(
@@ -331,14 +333,16 @@ public sealed class ModuleWatches(
             (CompiledWatches compiled, bool unwatched, IReadOnlyList<string>? missing) = await CompileAsync(pair, describe, cancellationToken);
             string key = KeyOf(compiled.Request);
             string? accepted;
+            int abandoned;
             lock (gate)
             {
                 accepted = pair.Accepted;
+                abandoned = pair.AbandonedCompleted;
             }
 
             if (string.Equals(key, accepted, StringComparison.Ordinal))
             {
-                Succeeded(pair, key);
+                Succeeded(pair, key, abandoned);
                 return;
             }
 
@@ -363,7 +367,7 @@ public sealed class ModuleWatches(
             }
 
             await CallAsync(pair, adapter, compiled.Request, cancellationToken);
-            Succeeded(pair, key);
+            Succeeded(pair, key, abandoned);
         }
         catch (Exception) when (cancellationToken.IsCancellationRequested)
         {
@@ -393,13 +397,14 @@ public sealed class ModuleWatches(
     /// <summary>
     /// Makes the module's watch call, waiting on it no longer than the call limit. A call that runs past it has
     /// its token cancelled and throws a <see cref="TimeoutException"/> here, and when it completes later,
-    /// however it completes, the pair forgets its accepted request and is made due, so the module is sent its
-    /// current request again.
+    /// however it completes, the pair forgets its accepted request, counts the completion, and is made due, so
+    /// the module is sent its current request again; how the abandoned call ended is logged.
     /// </summary>
     private async Task CallAsync(Pair pair, ModuleHostAdapter adapter, WatchRequest request, CancellationToken cancellationToken)
     {
-        // Disposed only once the call has completed, since a call left running past the limit still holds its token.
-        var call = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        // A call abandoned at the limit still holds its token, so its source is disposed only once it completes. A
+        // daemon stop disposes it at once: the link has already cancelled the token the call holds.
+        CancellationTokenSource call = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         Task watch = adapter.WatchAsync(request, call.Token);
         try
         {
@@ -410,14 +415,17 @@ public sealed class ModuleWatches(
             // Only the wait ran out: a call that threw a timeout of its own has completed and fails as any throw does.
             await call.CancelAsync();
             _ = watch.ContinueWith(
-                _ =>
+                abandoned =>
                 {
                     call.Dispose();
                     lock (gate)
                     {
                         pair.Accepted = null;
+                        pair.AbandonedCompleted++;
                         pair.Due = true;
                     }
+
+                    LogAbandonedEnd(pair, abandoned);
                 },
                 CancellationToken.None,
                 TaskContinuationOptions.ExecuteSynchronously,
@@ -474,11 +482,45 @@ public sealed class ModuleWatches(
                 $"The watch request breaks the module API's watch request schema: {string.Join("; ", failures.Select(f => $"{f.Kind} at {f.Path ?? "#"}"))}.");
     }
 
-    private void Succeeded(Pair pair, string key)
+    /// <summary>
+    /// Logs how a call abandoned at the limit ended, which also observes the exception of one that failed.
+    /// </summary>
+    private void LogAbandonedEnd(Pair pair, Task abandoned)
+    {
+        switch (abandoned)
+        {
+            case { IsFaulted: true, Exception: { } failure }:
+                logger.LogWarning(
+                    failure.GetBaseException(),
+                    "The abandoned watch call for project '{Project}' to module '{Module}' failed after the daemon stopped waiting on it; the module is sent its current request again.",
+                    pair.Project, pair.Module);
+                break;
+            case { IsCanceled: true }:
+                logger.LogInformation(
+                    "The abandoned watch call for project '{Project}' to module '{Module}' was cancelled after the daemon stopped waiting on it; the module is sent its current request again.",
+                    pair.Project, pair.Module);
+                break;
+            default:
+                logger.LogInformation(
+                    "The abandoned watch call for project '{Project}' to module '{Module}' returned after the daemon stopped waiting on it; the module is sent its current request again.",
+                    pair.Project, pair.Module);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Records the pair's request as accepted, unless a call abandoned at the limit completed since the attempt
+    /// read the pair (<paramref name="abandoned"/> is the count it read then). Such a call may have applied its
+    /// older request after this one, so the accepted request stays forgotten and the pair stays due, and the
+    /// module is sent its current request once more.
+    /// </summary>
+    private void Succeeded(Pair pair, string key, int abandoned)
     {
         lock (gate)
         {
-            pair.Accepted = key;
+            pair.Accepted = pair.AbandonedCompleted == abandoned
+                ? key
+                : null;
             pair.Failures = 0;
             pair.RetryAt = null;
             pair.Running = false;
@@ -537,6 +579,9 @@ public sealed class ModuleWatches(
         public string? Accepted { get; set; }
 
         public bool Due { get; set; }
+
+        /// <summary>How many of the pair's calls abandoned at the limit have since completed.</summary>
+        public int AbandonedCompleted { get; set; }
 
         public bool Running { get; set; }
 

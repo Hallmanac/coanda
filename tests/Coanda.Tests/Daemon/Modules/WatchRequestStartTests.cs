@@ -16,6 +16,7 @@ using Coanda.Tests.Daemon.FlowRuns;
 using Coanda.Tests.Daemon.SystemSteps;
 using Coanda.Tests.Sdk.Contract;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using NJsonSchema;
 
 namespace Coanda.Tests.Daemon.Modules;
@@ -237,10 +238,59 @@ public sealed class WatchRequestStartTests
         await FlowRunDriver.UntilAsync(() => hung.WatchRequests.Count == 2, "the abandoned request is sent again after the backoff");
         Assert.False(stuck.Task.IsCompleted);
 
-        // The abandoned call completing late makes the module be sent the current request once more.
-        stuck.SetResult();
+        // The abandoned call failing late is logged and makes the module be sent the current request once more.
+        stuck.SetException(new IOException("The connection was reset."));
         await FlowRunDriver.UntilAsync(() => hung.WatchRequests.Count == 3, "the request is sent again once the abandoned call completes");
+        (LogLevel level, string ended) = Assert.Single(log.Entries, e => e.Message.StartsWith("The abandoned watch call", StringComparison.Ordinal));
+        Assert.Equal(LogLevel.Warning, level);
+        Assert.Contains("failed after the daemon stopped waiting on it", ended, StringComparison.Ordinal);
+        Assert.Contains("The connection was reset.", ended, StringComparison.Ordinal);
         Assert.All(hung.WatchRequests, r => Assert.Equal(Alpha, r.Project));
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_retry_that_returns_after_its_abandoned_call_completed_is_not_counted_accepted_so_the_request_is_sent_once_more()
+    {
+        const string Hung = "hung";
+        using var temp = new TemporaryHome();
+        await using (RunningDaemon first = await Daemons.StartAsync(temp.Home, new DaemonOptions(), None))
+        {
+            await RegisteredProjects.AddAsync(first, Alpha, None);
+            await SwitchOnAsync(first, Alpha, Hung);
+            await first.StopAsync(None);
+        }
+
+        // The first call hangs past the limit. The retry, as a module handling calls concurrently might, lets the
+        // abandoned call complete and returns only once the daemon has seen that completion, so the module may have
+        // applied the older request last.
+        var stuck = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var log = new RecordingLogger();
+        var hung = new FeedModule([]);
+        int calls = 0;
+        hung.OnWatch = async (_, token) =>
+        {
+            switch (Interlocked.Increment(ref calls))
+            {
+                case 1:
+                    await stuck.Task;
+                    break;
+                case 2:
+                    stuck.SetResult();
+                    await FlowRunDriver.UntilAsync(
+                        () => log.Entries.Any(e => e.Message.StartsWith("The abandoned watch call", StringComparison.Ordinal)),
+                        "the daemon sees the abandoned call complete");
+                    break;
+            }
+        };
+        await using RunningDaemon daemon = await Daemons.StartAsync(
+            temp.Home,
+            new DaemonOptions { Modules = new Dictionary<string, IModule> { [Hung] = hung }, LoggerProvider = log, WatchCallLimit = TimeSpan.FromSeconds(5) },
+            None);
+
+        await FlowRunDriver.UntilAsync(() => hung.WatchRequests.Count == 3, "the request is sent once more after the retry returns");
+        Assert.All(hung.WatchRequests, r => Assert.Equal(Alpha, r.Project));
+        Assert.Contains("did not return within", Assert.Single(log.Entries, e => e.Message.StartsWith("The watch request", StringComparison.Ordinal)).Message, StringComparison.Ordinal);
         await daemon.StopAsync(None);
     }
 
