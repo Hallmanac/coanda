@@ -46,6 +46,7 @@ public sealed class ModuleRoleRegistryTests
         ["parcel.close"] = People,
         ["parcel.claim"] = People,
         ["parcel.relate"] = People,
+        ["parcel.migrate"] = People,
         ["type.list"] = Everyone,
         ["flow.list"] = Everyone,
         ["agent.list"] = Everyone,

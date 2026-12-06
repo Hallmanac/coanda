@@ -52,7 +52,7 @@ public sealed class CoreApiClient(HttpClient http, CoreApiOptions options)
 
     /// <summary>
     /// Every parcel of <paramref name="project"/>, closed ones included, each with every field the type
-    /// version it was created under declares and its resolution, which is null while it is open.
+    /// version it keeps declares and its resolution, which is null while it is open.
     /// </summary>
     public Task<IReadOnlyList<CoreParcel>> ParcelsAsync(string project, CancellationToken cancellationToken) =>
         GetAsync<IReadOnlyList<CoreParcel>>($"/parcels?project={Uri.EscapeDataString(project)}", cancellationToken);

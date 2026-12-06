@@ -17,6 +17,7 @@ public sealed class Parcel
     public string Project { get; private set; } = string.Empty;
     [JsonInclude]
     public string TypeName { get; private set; } = string.Empty;
+    /// <summary>The content hash of the version of its type the parcel keeps: the one it was created under, until a migration moves it onto another.</summary>
     [JsonInclude]
     public string TypeHash { get; private set; } = string.Empty;
     [JsonInclude]
@@ -98,6 +99,13 @@ public sealed class Parcel
     {
         Stage = moved.ToStage;
         UpdatedAt = moved.MovedAt;
+    }
+
+    /// <summary>A migration changes the type version the parcel keeps, and nothing else it holds.</summary>
+    public void Apply(ParcelMigrated migrated)
+    {
+        TypeHash = migrated.ToTypeHash;
+        UpdatedAt = migrated.MigratedAt;
     }
 
     public void Apply(ParcelFieldSet set)

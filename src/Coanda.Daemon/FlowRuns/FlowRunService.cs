@@ -544,7 +544,7 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
                 {
                     ParcelType type = await definitions.ResolveParcelTypeByHashAsync(tenant, parcel.TypeHash, token)
                         ?? throw new DomainException(
-                            $"The '{parcel.TypeName}' type version {parcel.TypeHash} that parcel {Ids.Short(parcel.Id)} was created under is no longer held, so flow run {Ids.Short(flowRun.Id)} cannot close it at its end.");
+                            $"The '{parcel.TypeName}' type version {parcel.TypeHash} that parcel {Ids.Short(parcel.Id)} keeps is no longer held, so flow run {Ids.Short(flowRun.Id)} cannot close it at its end.");
                     ParcelClosed? closed = FlowRunDecider.CloseOnEnd(
                         flow, flowRun, closes, type, gates, parcel, FlowRunAdvancer.PrincipalFor(flowRun.Id).Id, now);
                     if (closed is not null)

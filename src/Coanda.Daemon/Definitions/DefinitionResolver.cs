@@ -34,8 +34,8 @@ public sealed class DefinitionResolver(IDocumentStore store)
     }
 
     /// <summary>
-    /// The parcel type a parcel was created under: the definition whose content hash the parcel
-    /// recorded (see <see cref="ResolveByHashAsync"/>). Null when no held definition has that hash.
+    /// The parcel type version a parcel keeps: the definition whose content hash the parcel
+    /// recorded at its creation or its last migration (see <see cref="ResolveByHashAsync"/>). Null when no held definition has that hash.
     /// </summary>
     public async Task<ParcelType?> ResolveParcelTypeByHashAsync(string project, string contentHash, CancellationToken cancellationToken)
     {

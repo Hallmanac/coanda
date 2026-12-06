@@ -572,7 +572,7 @@ public sealed class TriggerLoop(
         if (type is null)
         {
             logger.LogWarning(
-                "Parcel {Parcel} in project {Project} entered '{Stage}', but this node holds no version of its type '{Type}' with hash {TypeHash}, the version the parcel was created under, so the entry starts nothing.",
+                "Parcel {Parcel} in project {Project} entered '{Stage}', but this node holds no version of its type '{Type}' with hash {TypeHash}, the version the parcel keeps, so the entry starts nothing.",
                 Ids.Short(parcelId), project, stage, entry.TypeName, entry.TypeHash);
             return;
         }
@@ -720,8 +720,8 @@ public sealed class TriggerLoop(
     /// which may still release it. <c>Refusing</c> holds those that never will: one closed with a resolution that the
     /// type version its record names does not list as releasing, and one closed under a type version this node does
     /// not hold, since what the loop cannot judge it never counts as a release and a closed parcel never closes again.
-    /// That version is the one the blocker's close was validated against, so a blocker keeps the releasing rule it was
-    /// created under.
+    /// That version is the one the blocker's close was validated against, so a blocker keeps the releasing rule of the
+    /// version it closed under.
     /// </summary>
     private async Task<(IReadOnlyList<string> Open, IReadOnlyList<string> Refusing)> HoldingBlockersAsync(
         string project, IReadOnlyList<Guid> blockers, CancellationToken cancellationToken)
@@ -1963,7 +1963,7 @@ public sealed class TriggerLoop(
 
     /// <summary>
     /// A parcel's entry into a stage as the loop weighs it: the entry's project, parcel, the parcel's type, the hash of the
-    /// version of that type the parcel was created under, the stage it entered, the id the entry's origin gave it, its
+    /// version of that type the parcel kept, the stage it entered, the id the entry's origin gave it, its
     /// version in the parcel's stream, the flow run live on the parcel at the entry, the parcels the parcel listed as blocking it then, whether this node recorded it, and its global sequence.
     /// </summary>
     private sealed record StageEntry(

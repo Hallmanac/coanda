@@ -21,7 +21,7 @@ namespace Coanda.Daemon.SystemSteps;
 /// The value is written through <see cref="ParcelService.SetFieldAsync(Principal, string, Guid, string, FieldValue, CancellationToken)"/>
 /// as an Agent-role principal naming the flow run, the <c>from</c> step, and the visit whose answer the value came
 /// from (<see cref="SetterFor"/>), with no dispatch, so it passes every check that service makes, against the type
-/// version the parcel was created under, and records the existing field-set event. What no answer can fix pauses the
+/// version the parcel keeps, and records the existing field-set event. What no answer can fix pauses the
 /// flow run: the <c>from</c> step has recorded no answer, the parcel is closed, its type version declares no such
 /// field, or a module owns it. What a different answer could fix (no such member, a member not of the field's kind, an
 /// empty value, or one past the caps) answers <c>failed</c> with the reason when the step routes on <c>failed</c>, and
@@ -131,8 +131,8 @@ public sealed class SetFieldSystemStep(ParcelService parcels, FlowRunService flo
 
     /// <summary>
     /// What refuses <paramref name="setter"/> writing <paramref name="field"/> of <paramref name="parcel"/> whatever the
-    /// answer holds, or null when nothing does: the parcel is closed, <paramref name="type"/>, the version it was
-    /// created under, declares no such field, or a module owns the field.
+    /// answer holds, or null when nothing does: the parcel is closed, <paramref name="type"/>, the version it
+    /// keeps, declares no such field, or a module owns the field.
     /// </summary>
     private static string? Unwritable(ParcelType type, Parcel parcel, string field, Principal setter)
     {
@@ -146,7 +146,7 @@ public sealed class SetFieldSystemStep(ParcelService parcels, FlowRunService flo
             string declares = type.Fields.Count == 0
                 ? "it declares none"
                 : $"it declares {string.Join(", ", type.Fields.Select(f => f.Name))}";
-            return $"version {type.Hash} of parcel type '{type.Name}', which parcel {Ids.Short(parcel.Id)} was created under, declares no field '{field}'; {declares}.";
+            return $"version {type.Hash} of parcel type '{type.Name}', which parcel {Ids.Short(parcel.Id)} keeps, declares no field '{field}'; {declares}.";
         }
 
         try
