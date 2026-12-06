@@ -583,8 +583,17 @@ nodes as two external events, which a child's close is not. On a
 parcel this node holds the resume goes ahead too; while this node's own claim is not yet held it waits, and
 happens once the claim is held; where another node's claim wins it never happens. A person's resume of the
 step's wait pause ends the wait early, with the children as they stand. A person's trigger is a trigger definition in project or owner scope, which is what hall9k's
-personas become. A trigger that creates parcels carries an hourly cap, the most parcels it creates in a
-project in any sliding hour, and the engine creates no parcel for it past that cap. The count is by the
+personas become. A trigger that creates parcels titles each one with the value of an event field it names,
+and may also name event fields whose values the parcel is created with: its target's `Fields` maps fields
+the parcel's type declares, spelled exactly as the type spells them, to event fields, and each value fills
+its field as the field's kind takes it, a text field with the text itself, a text-list field with a list
+holding that one value, never split, and a reference field with a reference whose identifier is the value
+and which has no URL. The values are recorded in the save that creates the parcel, so no reader finds it
+without them, and are held to the rules any field value is held to: a field the type does not declare, a
+field a module owns, an event field the event does not carry, or a value that is empty or over its kind's
+cap refuses the event, which creates nothing and counts toward no cap. A target without `Fields`, or with
+an empty one, writes and hashes as it did before the member existed. A trigger that creates parcels
+carries an hourly cap, the most parcels it creates in a project in any sliding hour, and the engine creates no parcel for it past that cap. The count is by the
 trigger's name, without regard to case and whatever its scope, so a project's trigger that shadows a
 module's trigger of the same name shares its count, and republishing a trigger neither resets it nor counts
 anything twice. It runs over every parcel the node's record of the project holds that the trigger created,
