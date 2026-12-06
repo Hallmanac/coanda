@@ -112,11 +112,15 @@ public sealed class ModuleRoleRegistryTests
     [Fact]
     public void Every_other_role_is_open_to_what_it_was_and_only_the_owner_changes_a_projects_modules()
     {
-        RegistryEntry setModules = Assert.Single(CommandRegistry.Entries, e => e.Name == "project.set-modules");
-        Assert.Equal(EntryKind.Command, setModules.Kind);
-        Assert.Equal(Owner, setModules.AllowedRoles);
+        string[] switching = ["project.set-modules", "project-module.on", "project-module.off"];
+        foreach (string name in switching)
+        {
+            RegistryEntry entry = Assert.Single(CommandRegistry.Entries, e => e.Name == name);
+            Assert.Equal(EntryKind.Command, entry.Kind);
+            Assert.Equal(Owner, entry.AllowedRoles);
+        }
 
-        IEnumerable<RegistryEntry> others = CommandRegistry.Entries.Where(e => e != setModules);
+        IEnumerable<RegistryEntry> others = CommandRegistry.Entries.Where(e => !switching.Contains(e.Name, StringComparer.Ordinal));
         Assert.Equal(Before.Keys.Order(StringComparer.Ordinal), others.Select(e => e.Name).Order(StringComparer.Ordinal));
         foreach (RegistryEntry entry in others)
         {

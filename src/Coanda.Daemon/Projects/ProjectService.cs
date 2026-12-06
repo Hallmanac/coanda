@@ -317,6 +317,72 @@ public sealed class ProjectService(
     }
 
     /// <summary>
+    /// Switches the module <paramref name="module"/> on for the project, leaving its other modules as they
+    /// were. The new set is computed from the project's record under the service's write lock, so two
+    /// switches on this node never lose one another. A module this node does not host, one not named in
+    /// <paramref name="hosted"/>, is refused with nothing recorded, and a module the project already has on
+    /// records nothing and says so.
+    /// </summary>
+    public Task<ProjectModuleSwitched> SwitchOnAsync(
+        Principal principal, string name, string module, IReadOnlyCollection<string> hosted, CancellationToken cancellationToken)
+    {
+        CommandRegistry.Require("project-module.on", principal);
+        return SwitchAsync(principal, name, module, on: true, hosted, cancellationToken);
+    }
+
+    /// <summary>
+    /// Switches the module <paramref name="module"/> off for the project, leaving its other modules as they
+    /// were, under the service's write lock as <see cref="SwitchOnAsync"/> does. A module need not be hosted
+    /// to be switched off, and a module the project does not have on records nothing and says so.
+    /// </summary>
+    public Task<ProjectModuleSwitched> SwitchOffAsync(
+        Principal principal, string name, string module, CancellationToken cancellationToken)
+    {
+        CommandRegistry.Require("project-module.off", principal);
+        return SwitchAsync(principal, name, module, on: false, [], cancellationToken);
+    }
+
+    private async Task<ProjectModuleSwitched> SwitchAsync(
+        Principal principal, string name, string module, bool on, IReadOnlyCollection<string> hosted, CancellationToken cancellationToken)
+    {
+        string tenant = Tenants.RequireProject(name);
+        string named = ModuleNames.Require(module);
+
+        await writes.WaitAsync(cancellationToken);
+        try
+        {
+            Project registered = await FindAsync(store, tenant, cancellationToken)
+                ?? throw new DomainException(ProjectDecider.Unregistered(tenant));
+            if (on && !hosted.Contains(named, StringComparer.Ordinal))
+            {
+                throw new DomainException(
+                    $"Module '{named}' cannot be switched on for project '{registered.Name}': this node does not host it, and this node {HostedModules.Listing(hosted)}.");
+            }
+
+            if (registered.IsSwitchedOn(named) == on)
+            {
+                return new ProjectModuleSwitched(registered.Name, named, on, Changed: false, registered.Modules);
+            }
+
+            IReadOnlyList<string> modules = on
+                ? [.. registered.Modules, named]
+                : [.. registered.Modules.Where(m => !string.Equals(m, named, StringComparison.Ordinal))];
+            ProjectModulesSet set = ProjectDecider.SetModules(tenant, registered, modules, principal.Id, clock.GetUtcNow());
+
+            await using IDocumentSession session = store.LightweightSession(tenant);
+            IEventStream<Project> stream = await session.Events.FetchForWriting<Project>(set.ProjectId, cancellationToken);
+            stream.AppendOne(set);
+            await session.SaveChangesAsync(cancellationToken);
+
+            return new ProjectModuleSwitched(registered.Name, named, on, Changed: true, set.Modules);
+        }
+        finally
+        {
+            writes.Release();
+        }
+    }
+
+    /// <summary>
     /// Records the id this node acts as as its owner id when the home holds no owner id record but the store holds
     /// a project this node registered itself, as a node that registered projects before the record existed does.
     /// Such a node has acted as that id all along, so its later records and the ones before agree, and a join
