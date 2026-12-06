@@ -85,10 +85,15 @@ public sealed class OwnedFieldApiTests
         await parcels.SetFieldAsync(Principal.LocalOwner, On, parcel.Id, Mirror, FieldValue.OfText("By the owner."), None);
         await parcels.SetFieldAsync(DefinitionService.ImportPrincipal, On, parcel.Id, Mirror, FieldValue.OfText("By the import."), None);
 
+        // A session bound to no flow run on this parcel is refused before the field is read.
+        SessionBinding binding = new(On, Guid.NewGuid(), Guid.NewGuid());
+        DomainException session = await Assert.ThrowsAsync<DomainException>(
+            () => parcels.SetFieldAsync(Principal.ForSession(binding), On, parcel.Id, Mirror, FieldValue.OfText("Not mine."), None));
+        Assert.StartsWith(SessionScope.BoundRule(binding), session.Message, StringComparison.Ordinal);
+
         Principal[] refused =
         [
             new("ana", Role.Member),
-            Principal.ForSession(new SessionBinding(On, Guid.NewGuid(), Guid.NewGuid())),
             FlowRunAdvancer.ScanPrincipal,
             TriggerLoop.LoopPrincipal,
         ];

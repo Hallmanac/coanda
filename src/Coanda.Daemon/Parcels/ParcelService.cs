@@ -113,6 +113,7 @@ public sealed class ParcelService(IDocumentStore store, TimeProvider clock, Gate
         SessionScope.RequireBoundProject(principal, tenant);
 
         await using IDocumentSession session = store.LightweightSession(tenant);
+        await RequireOwnParcelAsync(session, principal, parcelId, cancellationToken);
         var stream = await session.Events.FetchForWriting<Parcel>(parcelId, cancellationToken);
         Parcel parcel = stream.Aggregate ?? throw NotFound(parcelId, project);
         ParcelType type = await RequireCreatedUnderTypeAsync(tenant, parcel, cancellationToken);
@@ -147,6 +148,7 @@ public sealed class ParcelService(IDocumentStore store, TimeProvider clock, Gate
         await ModuleScope.RequireSwitchedOnAsync(store, principal, tenant, cancellationToken);
 
         await using IDocumentSession session = store.LightweightSession(tenant);
+        await RequireOwnParcelAsync(session, principal, parcelId, cancellationToken);
         var stream = await session.Events.FetchForWriting<Parcel>(parcelId, cancellationToken);
         Parcel parcel = stream.Aggregate ?? throw NotFound(parcelId, project);
         ParcelType type = await RequireCreatedUnderTypeAsync(tenant, parcel, cancellationToken);
@@ -322,6 +324,22 @@ public sealed class ParcelService(IDocumentStore store, TimeProvider clock, Gate
         ParcelType? type = await definitions.ResolveParcelTypeByHashAsync(project, parcel.TypeHash, cancellationToken);
         return type
             ?? throw new DomainException($"The '{parcel.TypeName}' type version {parcel.TypeHash} that parcel {Ids.Short(parcel.Id)} was created under is no longer held.");
+    }
+
+    /// <summary>
+    /// Holds a session principal to the parcel its bound flow run runs on, read in the project's tenant
+    /// (<see cref="SessionScope.RequireOwnParcel"/>). A principal with no session reads nothing and passes.
+    /// </summary>
+    private static async Task RequireOwnParcelAsync(
+        IQuerySession session, Principal principal, Guid parcelId, CancellationToken cancellationToken)
+    {
+        if (principal.Session is not { } bound)
+        {
+            return;
+        }
+
+        FlowRun? boundFlowRun = await session.LoadAsync<FlowRun>(bound.FlowRunId, cancellationToken);
+        SessionScope.RequireOwnParcel(principal, parcelId, boundFlowRun);
     }
 
     /// <summary>
