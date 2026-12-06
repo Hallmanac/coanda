@@ -21,7 +21,7 @@ namespace Coanda.Daemon.Parcels;
 /// tenant), ask the decider, append, save. The registry check is the caller's first line. A parcel
 /// is created only in a project that has a record. A new parcel's type is whatever
 /// <see cref="DefinitionResolver"/> resolves for its project; an existing parcel keeps the version
-/// whose hash it recorded. Every move runs the gates its type binds to it, from the daemon's gates,
+/// whose hash it recorded, until a migration moves it onto the version the project holds now. Every move runs the gates its type binds to it, from the daemon's gates,
 /// the shipped gate set when it is given none.
 /// </summary>
 public sealed class ParcelService(IDocumentStore store, TimeProvider clock, GateSet? gates = null)
@@ -145,7 +145,7 @@ public sealed class ParcelService(IDocumentStore store, TimeProvider clock, Gate
         await RequireOwnParcelAsync(session, principal, parcelId, cancellationToken);
         var stream = await session.Events.FetchForWriting<Parcel>(parcelId, cancellationToken);
         Parcel parcel = stream.Aggregate ?? throw NotFound(parcelId, project);
-        ParcelType type = await RequireCreatedUnderTypeAsync(tenant, parcel, cancellationToken);
+        ParcelType type = await RequireKeptTypeAsync(tenant, parcel, cancellationToken);
         ParcelMoved moved = ParcelDecider.Move(type, gates, parcel, to, principal.Id, clock.GetUtcNow(), forFlowRun);
         stream.AppendOne(moved);
         await SaveGuardedAsync(session, parcelId, cancellationToken);
@@ -154,7 +154,37 @@ public sealed class ParcelService(IDocumentStore store, TimeProvider clock, Gate
         return parcel;
     }
 
-    /// <summary>Records a value in one of the parcel's fields, replacing the value it held, under the type version the parcel was created under.</summary>
+    /// <summary>
+    /// Moves the parcel onto the version of its type the project resolves now by name (<see cref="ParcelDecider.Migrate"/>),
+    /// reading nothing of the version it keeps, so a parcel whose version this node no longer holds migrates too. A
+    /// parcel already at that version is left as it is, and the migration says so by recording nothing. A refusal
+    /// records nothing either.
+    /// </summary>
+    public async Task<ParcelMigration> MigrateAsync(Principal principal, string project, Guid parcelId, CancellationToken cancellationToken)
+    {
+        CommandRegistry.Require("parcel.migrate", principal);
+        string tenant = Tenants.RequireProject(project);
+
+        await using IDocumentSession session = store.LightweightSession(tenant);
+        var stream = await session.Events.FetchForWriting<Parcel>(parcelId, cancellationToken);
+        Parcel parcel = stream.Aggregate ?? throw NotFound(parcelId, project);
+        string kept = parcel.TypeHash;
+        ParcelType current = await definitions.ResolveParcelTypeAsync(tenant, parcel.TypeName, cancellationToken)
+            ?? throw new DomainException(
+                $"Project '{tenant}' resolves no version of parcel type '{parcel.TypeName}', so there is none to migrate parcel {Ids.Short(parcel.Id)} onto; it keeps '{parcel.TypeName}@{kept}'.");
+        if (ParcelDecider.Migrate(current, parcel, principal.Id, clock.GetUtcNow()) is not { } migrated)
+        {
+            return new ParcelMigration(parcel, kept, kept, Recorded: false);
+        }
+
+        stream.AppendOne(migrated);
+        await SaveGuardedAsync(session, parcelId, cancellationToken);
+
+        parcel.Apply(migrated);
+        return new ParcelMigration(parcel, migrated.FromTypeHash, migrated.ToTypeHash, Recorded: true);
+    }
+
+    /// <summary>Records a value in one of the parcel's fields, replacing the value it held, under the type version the parcel keeps.</summary>
     public Task<Parcel> SetFieldAsync(
         Principal principal, string project, Guid parcelId, string field, FieldValue value, CancellationToken cancellationToken) =>
         SetFieldAsync(principal, project, parcelId, field, value, dispatch: null, cancellationToken);
@@ -163,7 +193,7 @@ public sealed class ParcelService(IDocumentStore store, TimeProvider clock, Gate
     /// Records a value in one of the parcel's fields under <paramref name="dispatch"/>, when it names
     /// one: the flow run that recorded it would take an outcome under its id now, and runs on this
     /// parcel. Whether the principal may set the field at all is read from the type version the parcel
-    /// was created under (<see cref="ParcelDecider.RequireMaySetField"/>): a field a module owns is set
+    /// keeps (<see cref="ParcelDecider.RequireMaySetField"/>): a field a module owns is set
     /// by that module, with no dispatch, and by the owner alone; any other field is set by a Module
     /// principal only by naming a dispatch of one of its own module's steps
     /// (<see cref="FlowRunDecider.RequireHeldBy"/>).
@@ -180,7 +210,7 @@ public sealed class ParcelService(IDocumentStore store, TimeProvider clock, Gate
         await RequireOwnParcelAsync(session, principal, parcelId, cancellationToken);
         var stream = await session.Events.FetchForWriting<Parcel>(parcelId, cancellationToken);
         Parcel parcel = stream.Aggregate ?? throw NotFound(parcelId, project);
-        ParcelType type = await RequireCreatedUnderTypeAsync(tenant, parcel, cancellationToken);
+        ParcelType type = await RequireKeptTypeAsync(tenant, parcel, cancellationToken);
         ParcelDecider.RequireMaySetField(type, field, principal, underDispatch: dispatch is not null);
         if (dispatch is not null)
         {
@@ -203,7 +233,7 @@ public sealed class ParcelService(IDocumentStore store, TimeProvider clock, Gate
         await using IDocumentSession session = store.LightweightSession(tenant);
         var stream = await session.Events.FetchForWriting<Parcel>(parcelId, cancellationToken);
         Parcel parcel = stream.Aggregate ?? throw NotFound(parcelId, project);
-        ParcelType type = await RequireCreatedUnderTypeAsync(tenant, parcel, cancellationToken);
+        ParcelType type = await RequireKeptTypeAsync(tenant, parcel, cancellationToken);
         ParcelClosed closed = ParcelDecider.Close(type, gates, parcel, resolution, reason, principal.Id, clock.GetUtcNow());
         stream.AppendOne(closed);
         await SaveGuardedAsync(session, parcelId, cancellationToken);
@@ -302,7 +332,7 @@ public sealed class ParcelService(IDocumentStore store, TimeProvider clock, Gate
         return await definitions.ResolveParcelTypeAsync(tenant, name, cancellationToken);
     }
 
-    /// <summary>The version of a parcel type that the project holds by its hash, or null when it holds none; a parcel reads its fields from the version it was created under.</summary>
+    /// <summary>The version of a parcel type that the project holds by its hash, or null when it holds none; a parcel reads its fields from the version it keeps.</summary>
     public async Task<ParcelType?> TypeVersionAsync(Principal principal, string project, string typeHash, CancellationToken cancellationToken)
     {
         CommandRegistry.Require("parcel.show", principal);
@@ -347,12 +377,12 @@ public sealed class ParcelService(IDocumentStore store, TimeProvider clock, Gate
         throw new DomainException($"'{name}' is not an installed parcel type; installed: {string.Join(", ", installed.Select(t => t.Name))}.");
     }
 
-    /// <summary>A parcel keeps the type version it was created under; a newer version applies to new parcels only.</summary>
-    private async Task<ParcelType> RequireCreatedUnderTypeAsync(string project, Parcel parcel, CancellationToken cancellationToken)
+    /// <summary>A parcel keeps the type version it was created under until a migration moves it onto a newer one; a newer version applies to new parcels only.</summary>
+    private async Task<ParcelType> RequireKeptTypeAsync(string project, Parcel parcel, CancellationToken cancellationToken)
     {
         ParcelType? type = await definitions.ResolveParcelTypeByHashAsync(project, parcel.TypeHash, cancellationToken);
         return type
-            ?? throw new DomainException($"The '{parcel.TypeName}' type version {parcel.TypeHash} that parcel {Ids.Short(parcel.Id)} was created under is no longer held.");
+            ?? throw new DomainException($"The '{parcel.TypeName}' type version {parcel.TypeHash} that parcel {Ids.Short(parcel.Id)} keeps is no longer held.");
     }
 
     /// <summary>

@@ -42,7 +42,7 @@ public sealed record CoreCredentialProfile(bool Required, string Source, string?
 }
 
 /// <summary>
-/// A parcel as the core's API shows it, with every field the type version it was created under declares.
+/// A parcel as the core's API shows it, with every field the type version it keeps declares.
 /// <see cref="Resolution"/> is how it was closed, and null while it is open: a parcel is closed exactly
 /// when its resolution is set, whatever its stage is named. <see cref="Relations"/> are the relations the
 /// parcel records, in the order they were recorded, and none when the core sends none. <see cref="Origin"/>

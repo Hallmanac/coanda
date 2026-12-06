@@ -32,6 +32,7 @@ public sealed class TypeVersionBindingTests
     private const string Stage = "doing";
     private const string EarlierFlow = "earlier-flow";
     private const string LaterFlow = "later-flow";
+    private const string WaitingFlow = "waiting-flow";
     private static readonly CancellationToken None = CancellationToken.None;
     private static readonly Principal Owner = Principal.LocalOwner;
 
@@ -140,6 +141,44 @@ public sealed class TypeVersionBindingTests
     }
 
     [Fact]
+    public async Task A_parcel_migrated_after_its_flow_run_is_stopped_starts_the_flow_its_new_version_binds_when_it_enters_the_stage_again()
+    {
+        ParcelType earlier = Chore with { FlowBindings = Binding(WaitingFlow) };
+        ParcelType later = Chore with { FlowBindings = Binding(LaterFlow), Resolutions = ["completed", "dropped"] };
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await StartAsync(temp);
+        await Publishing.FlowAsync(daemon, Project, Waiting(WaitingFlow));
+        using var client = new DaemonClient(temp.Home);
+        await Publishing.TypeAsync(daemon, Project, earlier);
+        ParcelView migrated = await AddAsync(client, "Migrated", "todo");
+        ParcelView kept = await AddAsync(client, "Not migrated", "todo");
+        await Publishing.TypeAsync(daemon, Project, later);
+
+        foreach (ParcelView parcel in new[] { migrated, kept })
+        {
+            await MoveAsync(client, parcel.Id);
+            FlowRunView waiting = await FlowRunDriver.BoundAsync(client, Project, parcel.Id);
+            Assert.Equal(WaitingFlow, waiting.FlowName);
+            await FlowRunDriver.StopAsync(client, Project, waiting.Id, "Taking the parcel onto the later version.");
+        }
+
+        ParcelMigrateResult result = await client.PostAsync<ParcelMigrateResult>("/parcels/migrate", new ParcelMigrateRequest(Project, migrated.Id), None);
+        Assert.Equal((earlier.Hash, later.Hash), (result.FromTypeHash, result.ToTypeHash));
+
+        // Out to the paused stage and back is how a stopped flow's stage is entered again.
+        foreach (ParcelView parcel in new[] { migrated, kept })
+        {
+            await client.PostAsync<ParcelView>("/parcels/move", new ParcelMoveRequest(Project, parcel.Id, Chore.PausedStage), None);
+            await MoveAsync(client, parcel.Id);
+        }
+
+        await HandledAsync(client);
+        Assert.Equal([LaterFlow, WaitingFlow], (await FlowsOfAsync(client, migrated.Id)).Order(StringComparer.Ordinal));
+        Assert.Equal([WaitingFlow, WaitingFlow], await FlowsOfAsync(client, kept.Id));
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
     public async Task An_entry_whose_type_version_this_node_does_not_hold_starts_nothing_and_warns_naming_the_parcel_type_and_hash()
     {
         (ParcelType earlier, _) = Versions(EarlierFlow, LaterFlow);
@@ -221,6 +260,22 @@ public sealed class TypeVersionBindingTests
             },
         ],
     };
+
+    /// <summary>A flow on the chore type that waits an hour, so its flow run stays live until it is stopped.</summary>
+    private static Flow Waiting(string name)
+    {
+        Flow flow = Ending(name);
+        return flow with
+        {
+            Steps =
+            [
+                flow.Steps[0] with
+                {
+                    Arguments = new Dictionary<string, JsonElement> { [TimerSystemStep.SecondsArgument] = FlowValue.Of(3600) },
+                },
+            ],
+        };
+    }
 
     /// <summary>A daemon with the project registered and both flows published.</summary>
     private static async Task<RunningDaemon> StartAsync(TemporaryHome temp)

@@ -167,6 +167,31 @@ public sealed class ParcelMoveCommand : AsyncCommand<ParcelMoveSettings>
     }
 }
 
+/// <summary>
+/// Moves a parcel onto the version of its type the project holds now, and prints the type with the version it
+/// left and the version it keeps, each as <c>type@hash</c>, the form <c>coa parcel show</c> prints; a parcel
+/// already at that version is left as it is, and the command says so.
+/// </summary>
+public sealed class ParcelMigrateCommand : AsyncCommand<ParcelIdSettings>
+{
+    protected override async Task<int> ExecuteAsync(CommandContext context, ParcelIdSettings settings, CancellationToken cancellationToken)
+    {
+        using var client = new DaemonClient(NodeHome.Resolve());
+        string project = settings.ResolveProject();
+        ParcelView found = await ParcelLookup.FindAsync(client, project, settings.Id, cancellationToken);
+        ParcelMigrateResult migrated = await client.PostAsync<ParcelMigrateResult>(
+            "/parcels/migrate", new ParcelMigrateRequest(project, found.Id), cancellationToken);
+        AnsiConsole.MarkupLine(Describe(migrated));
+        return 0;
+    }
+
+    /// <summary>The migration as one markup line, with the type and its hashes escaped.</summary>
+    public static string Describe(ParcelMigrateResult migrated) =>
+        migrated.Migrated
+            ? Printable.Interpolated($"Migrated {Ids.Short(migrated.Parcel.Id)} from {migrated.Type}@{migrated.FromTypeHash} to {migrated.Type}@{migrated.ToTypeHash}.")
+            : Printable.Interpolated($"Parcel {Ids.Short(migrated.Parcel.Id)} already keeps {migrated.Type}@{migrated.ToTypeHash}, the version the project holds now; nothing was recorded.");
+}
+
 public sealed class ParcelSetSettings : ParcelIdSettings
 {
     [CommandArgument(1, "<FIELD>")]

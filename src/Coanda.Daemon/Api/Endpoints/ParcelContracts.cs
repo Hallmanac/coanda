@@ -12,6 +12,16 @@ public sealed record ParcelCloseRequest(string Project, Guid ParcelId, string Re
 
 public sealed record ParcelClaimRequest(string Project, Guid ParcelId);
 
+/// <summary>Moves the parcel onto the version of its type the project holds now.</summary>
+public sealed record ParcelMigrateRequest(string Project, Guid ParcelId);
+
+/// <summary>
+/// What a migration did: the parcel as it stands after it, its type, the content hash of the version it left, and
+/// that of the version it keeps now. <see cref="Migrated"/> is false when the parcel already kept the version the
+/// project holds now, which records nothing and gives the same hash for both.
+/// </summary>
+public sealed record ParcelMigrateResult(ParcelView Parcel, string Type, string FromTypeHash, string ToTypeHash, bool Migrated);
+
 /// <summary>
 /// A relation of <see cref="Kind"/> the parcel <see cref="ParcelId"/> records to <see cref="RelatedParcelId"/>,
 /// another parcel of the project. It names no flow run: a person records a blocked-by, which names none.
@@ -47,7 +57,7 @@ public sealed record ParcelView(
 {
     /// <summary>
     /// The parcel as the API shows it, with every field <paramref name="type"/> declares, the version
-    /// the parcel was created under. With no type to read, it shows no fields, which only a parcel whose
+    /// the parcel keeps. With no type to read, it shows no fields, which only a parcel whose
     /// type version the node no longer holds can come to. It carries every relation the parcel records,
     /// in the order they were recorded, and its origin: the recorded text of what created it, or null when
     /// a person's add did.

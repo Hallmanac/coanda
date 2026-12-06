@@ -121,7 +121,7 @@ public sealed class ParcelFieldTests
         Parcel parcel = Parcel.Create(ParcelDecider.Create(older, Gates, "coanda", "Older", null, "brian", Now));
 
         DomainException exception = Assert.Throws<DomainException>(() => ParcelDecider.SetField(Task, parcel, "non-goals", FieldValue.OfItems("x"), "brian", Now));
-        Assert.Contains("was created under 'task@", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("keeps 'task@", exception.Message, StringComparison.Ordinal);
         DomainException exception2 = Assert.Throws<DomainException>(() => ParcelDecider.SetField(older, parcel, "non-goals", FieldValue.OfItems("x"), "brian", Now));
         Assert.Contains("declares no field 'non-goals'", exception2.Message, StringComparison.Ordinal);
     }

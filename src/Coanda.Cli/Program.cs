@@ -88,6 +88,8 @@ app.Configure(config =>
             .WithExample("parcel", "list").WithExample("parcel", "list", "--all", "--json");
         parcel.AddCommand<ParcelShowCommand>("show").WithDescription("Show one parcel.").WithExample("parcel", "show", "0192a3b4");
         parcel.AddCommand<ParcelMoveCommand>("move").WithDescription("Move a parcel to a stage its type allows.").WithExample("parcel", "move", "0192a3b4", "<stage>");
+        parcel.AddCommand<ParcelMigrateCommand>("migrate").WithDescription("Move an open parcel onto the version of its type the project holds now.")
+            .WithExample("parcel", "migrate", "0192a3b4");
         parcel.AddCommand<ParcelSetCommand>("set").WithDescription("Set one of a parcel's fields, replacing its value.")
             .WithExample("parcel", "set", "0192a3b4", "objective", "--text", "\"Teach the daemon fields\"")
             .WithExample("parcel", "set", "0192a3b4", "criteria", "--item", "\"It starts\"", "--item", "\"It answers\"")

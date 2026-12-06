@@ -71,6 +71,15 @@ public static class ParcelEndpoints
             })
             .Produces<ParcelView>();
 
+        group.MapPost("/migrate", async (HttpContext context, ParcelService parcels, ParcelMigrateRequest request, CancellationToken cancellationToken) =>
+            {
+                Principal principal = RequestPrincipal.PrincipalOf(context);
+                ParcelMigration migration = await parcels.MigrateAsync(principal, request.Project, request.ParcelId, cancellationToken);
+                ParcelView view = await ViewAsync(parcels, principal, request.Project, migration.Parcel, cancellationToken);
+                return Results.Ok(new ParcelMigrateResult(view, migration.Parcel.TypeName, migration.FromTypeHash, migration.ToTypeHash, migration.Recorded));
+            })
+            .Produces<ParcelMigrateResult>();
+
         group.MapPost("/claim", async (HttpContext context, ParcelClaimant claimant, ParcelClaimRequest request, CancellationToken cancellationToken) =>
             {
                 Principal principal = RequestPrincipal.PrincipalOf(context);
@@ -97,7 +106,7 @@ public static class ParcelEndpoints
         return routes;
     }
 
-    /// <summary>The parcel with the fields of the type version it was created under.</summary>
+    /// <summary>The parcel with the fields of the type version it keeps.</summary>
     private static async Task<ParcelView> ViewAsync(
         ParcelService parcels, Principal principal, string project, Parcel parcel, CancellationToken cancellationToken) =>
         ParcelView.From(parcel, await parcels.TypeVersionAsync(principal, project, parcel.TypeHash, cancellationToken));

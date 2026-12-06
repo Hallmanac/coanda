@@ -122,6 +122,65 @@ public static class ParcelDecider
     }
 
     /// <summary>
+    /// Moves the parcel onto <paramref name="current"/>, the version of its type the project holds now, or gives
+    /// null when the parcel already keeps that version, which records nothing. A closed parcel is migrated by
+    /// nobody, and neither is one a live flow run holds. The parcel's current stage must be a stage of
+    /// <paramref name="current"/> by name and not its terminal stage, from which an open parcel could only be
+    /// closed, and every value the parcel holds in a field <paramref name="current"/> declares must be of the
+    /// kind it declares; a value in a field it does not declare is kept and refuses nothing. The gates of the
+    /// new version are not run: the parcel stays at its stage.
+    /// </summary>
+    public static ParcelMigrated? Migrate(ParcelType current, Parcel parcel, string migratedBy, DateTimeOffset now)
+    {
+        if (parcel.IsClosed)
+        {
+            throw new DomainException(
+                $"Parcel {Ids.Short(parcel.Id)} is closed ({parcel.Resolution}); a closed parcel keeps the version of its type it closed under, and nothing migrates it.");
+        }
+
+        if (!string.Equals(current.Name, parcel.TypeName, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new DomainException($"Parcel {Ids.Short(parcel.Id)} is a '{parcel.TypeName}', not a '{current.Name}'.");
+        }
+
+        string version = $"{current.Name}@{current.Hash}";
+        if (string.Equals(current.Hash, parcel.TypeHash, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        if (parcel.LiveFlowRunId is Guid live)
+        {
+            throw new DomainException(
+                $"Parcel {Ids.Short(parcel.Id)} is held by flow run {Ids.Short(live)}, and a parcel a live flow run holds is migrated by nobody; stop flow run {Ids.Short(live)} (flow-run.stop) before migrating the parcel.");
+        }
+
+        if (!current.IsStage(parcel.Stage))
+        {
+            throw new DomainException(
+                $"Parcel {Ids.Short(parcel.Id)} is at stage '{parcel.Stage}', which '{version}', the version the project holds now, does not have; its stages are {string.Join(", ", current.Stages)}. A parcel migrates only onto a version that has its current stage by name.");
+        }
+
+        if (current.IsTerminal(parcel.Stage))
+        {
+            throw new DomainException(
+                $"Parcel {Ids.Short(parcel.Id)} is at stage '{parcel.Stage}', which is the terminal stage of '{version}', the version the project holds now; an open parcel there could only be closed, so it is not migrated.");
+        }
+
+        string[] mismatched =
+        [
+            .. current.Fields
+                .Select(f => (Declared: f, Held: parcel.ValueOf(f.Name)))
+                .Where(f => f.Held is not null && !string.Equals(f.Held.Kind, f.Declared.Kind, StringComparison.Ordinal))
+                .Select(f => $"field '{f.Declared.Name}' holds {(f.Held?.Kind is { } kind ? $"a {Describe(kind)}" : "no one kind of value")}, and the version declares it a {Describe(f.Declared.Kind)}"),
+        ];
+        return mismatched.Length > 0
+            ? throw new DomainException(
+                $"Parcel {Ids.Short(parcel.Id)} holds a value of another kind than '{version}', the version the project holds now, declares its field: {string.Join("; ", mismatched)}. A parcel migrates only onto a version that declares each field it holds a value in with that value's kind.")
+            : new ParcelMigrated(parcel.Id, parcel.TypeName, parcel.TypeHash, current.Hash, migratedBy, now);
+    }
+
+    /// <summary>
     /// Records a value in one of the parcel's fields, replacing the value it held. The field must be
     /// one the parcel's type version declares, the value must be of the field's kind, and it must not
     /// be empty, so a field that has been set always holds a value. A closed parcel is set by nobody.
@@ -398,7 +457,7 @@ public static class ParcelDecider
         if (!string.Equals(type.Hash, parcel.TypeHash, StringComparison.Ordinal))
         {
             throw new DomainException(
-                $"Parcel {Ids.Short(parcel.Id)} was created under '{parcel.TypeName}@{parcel.TypeHash}', not '{type.Name}@{type.Hash}'.");
+                $"Parcel {Ids.Short(parcel.Id)} keeps '{parcel.TypeName}@{parcel.TypeHash}', not '{type.Name}@{type.Hash}'.");
         }
     }
 }

@@ -230,7 +230,7 @@ public sealed class SetFieldFlowRunTests
         Assert.Equal([Plan, Keep], paused.Steps.Select(s => s.Step));
         Parcel parcel = await ShowAsync(daemon, parcelId);
         Assert.Equal(
-            $"Step 'keep' could not set field 'estimate' of parcel {Ids.Short(parcelId)}: version {parcel.TypeHash} of parcel type 'source', which parcel {Ids.Short(parcelId)} was created under, declares no field 'estimate'; it declares objective, criteria, non-goals, pull-request.",
+            $"Step 'keep' could not set field 'estimate' of parcel {Ids.Short(parcelId)}: version {parcel.TypeHash} of parcel type 'source', which parcel {Ids.Short(parcelId)} keeps, declares no field 'estimate'; it declares objective, criteria, non-goals, pull-request.",
             paused.PauseReason);
         Assert.Equal(FlowRunLevers.FieldUnwritable(Keep, "estimate"), paused.Lever);
         Assert.Empty(await FieldSetsAsync(daemon, parcelId));
