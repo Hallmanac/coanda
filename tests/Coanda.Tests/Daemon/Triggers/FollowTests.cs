@@ -48,6 +48,24 @@ public sealed class FollowTests
         Closes = "completed",
     };
 
+    /// <summary>
+    /// A flow that replaces the shipped merge by name and declares no closing resolution of its own,
+    /// but whose one transition to end closes the parcel as <c>completed</c>.
+    /// </summary>
+    private static readonly Flow MergeClosingThroughItsTransition = Ending("merge", new FlowFollow { Outcome = "pr-opened", Flow = "build", DepthCap = 1 }) with
+    {
+        Outcome = "merged",
+        Steps =
+        [
+            new FlowStep
+            {
+                Name = "look",
+                SystemStep = SoftwareSteps.Worktree,
+                Transitions = [new FlowTransition { Field = "verdict", Value = FlowValue.Of("done"), VisitCap = 1, Target = Flow.End, Closes = "completed" }],
+            },
+        ],
+    };
+
     private static Flow Ending(string name, FlowFollow follow) => new()
     {
         Name = name,
@@ -188,6 +206,40 @@ public sealed class FollowTests
         Assert.Equal([AfterBuild.Name, NotifyAfterBuild.Name, "merge"], followers.Select(f => f.FlowName));
         Assert.Equal(["followed", "followed", "merged"], followers.Select(f => f.Outcome));
         Assert.Equal("closed", (await client.GetAsync<ParcelView>($"/parcels/{parcel.Id}?project={Project}", None)).Stage);
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_follower_whose_flow_closes_only_through_a_transition_starts_after_every_follower_that_does_not_close()
+    {
+        Assert.Null(MergeClosingThroughItsTransition.Closes);
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = Scripts.CleanBuildExecutor() }, None);
+        await RegisteredProjects.AddAsync(daemon, Project, None);
+        using var client = new DaemonClient(temp.Home);
+        await Publishing.FlowAsync(daemon, Project, AfterBuild);
+        await Publishing.FlowAsync(daemon, Project, NotifyAfterBuild);
+        await Publishing.FlowAsync(daemon, Project, MergeClosingThroughItsTransition);
+        ParcelView parcel = await FlowRunDriver.TaskAtBuildAsync(client, Project, "Build, then close through a transition");
+
+        FlowRunView build = await FlowRunDriver.BoundAsync(client, Project, parcel.Id);
+        await FlowRunDriver.UntilAsync(client, Project, build.Id, "ended");
+        List<FlowRunView> followers = [];
+        await FlowRunDriver.UntilAsync(
+            async () =>
+            {
+                List<FlowRunView> flowRuns = await FlowRunDriver.OfParcelAsync(client, Project, parcel.Id);
+                followers = [.. flowRuns.Where(f => f.ParentFlowRunId == build.Id && f.Status == "ended")];
+                return followers.Count == 3;
+            },
+            $"every follower of flow run {build.Id} ends");
+
+        // "notify-pr" sorts after "merge", and this merge declares no closing resolution, but its
+        // transition to end closes the parcel, so it is a closing follower and starts last.
+        Assert.Equal([AfterBuild.Name, NotifyAfterBuild.Name, "merge"], followers.Select(f => f.FlowName));
+        ParcelView closed = await client.GetAsync<ParcelView>($"/parcels/{parcel.Id}?project={Project}", None);
+        Assert.Equal(("closed", "completed"), (closed.Stage, closed.Resolution));
 
         await daemon.StopAsync(None);
     }
