@@ -1,4 +1,6 @@
 using System.ComponentModel;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using Coanda.Core;
 using Coanda.Core.Parcels;
 using Coanda.Daemon;
@@ -57,6 +59,10 @@ public sealed class ParcelListSettings : ProjectSettings
     [CommandOption("--all")]
     [Description("Include closed parcels.")]
     public bool All { get; init; }
+
+    [CommandOption("--json")]
+    [Description("Write the parcels as one JSON array, in the loopback API's parcel view with every field's value, and nothing else.")]
+    public bool Json { get; init; }
 }
 
 public sealed class ParcelListCommand : AsyncCommand<ParcelListSettings>
@@ -67,6 +73,11 @@ public sealed class ParcelListCommand : AsyncCommand<ParcelListSettings>
         string project = settings.ResolveProject();
         List<ParcelView> parcels = await client.GetAsync<List<ParcelView>>($"/parcels?project={Uri.EscapeDataString(project)}", cancellationToken);
         IEnumerable<ParcelView> shown = settings.All ? parcels : parcels.Where(p => p.Resolution is null);
+        if (settings.Json)
+        {
+            await WriteJsonAsync(Console.OpenStandardOutput(), [.. shown], cancellationToken);
+            return 0;
+        }
 
         var table = new Table().AddColumns("Id", "Type", "Stage", "Title", "Updated");
         foreach (ParcelView parcel in shown)
@@ -89,6 +100,22 @@ public sealed class ParcelListCommand : AsyncCommand<ParcelListSettings>
         AnsiConsole.Write(table);
         return 0;
     }
+
+    /// <summary>
+    /// Writes <paramref name="parcels"/> to <paramref name="output"/> as one JSON array and a line break,
+    /// in UTF-8 whatever the console's encoding. It writes with the web defaults the loopback API answers
+    /// with, so the array is the API's parcel view; non-ASCII text is written as it is rather than escaped.
+    /// </summary>
+    public static async Task WriteJsonAsync(Stream output, IReadOnlyList<ParcelView> parcels, CancellationToken cancellationToken)
+    {
+        await JsonSerializer.SerializeAsync(output, parcels, JsonOutput, cancellationToken);
+        await output.WriteAsync(LineBreak, cancellationToken);
+        await output.FlushAsync(cancellationToken);
+    }
+
+    private static readonly JsonSerializerOptions JsonOutput = new(JsonSerializerOptions.Web) { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    private static readonly byte[] LineBreak = "\n"u8.ToArray();
 
     /// <summary>
     /// The markup line printed when there is no parcel to list: with <paramref name="all"/>, closed parcels
