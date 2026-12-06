@@ -40,7 +40,7 @@ public sealed class ParcelAddCommand : AsyncCommand<ParcelAddSettings>
 
         var request = new ParcelAddRequest(project, settings.Type, settings.Title, settings.Stage);
         ParcelView parcel = await client.PostAsync<ParcelView>("/parcels", request, cancellationToken);
-        AnsiConsole.MarkupLineInterpolated($"Created {parcel.Type} parcel {Ids.Short(parcel.Id)} in {parcel.Project} at {parcel.Stage}: {parcel.Title}");
+        AnsiConsole.MarkupLine(Printable.Interpolated($"Created {parcel.Type} parcel {Ids.Short(parcel.Id)} in {parcel.Project} at {parcel.Stage}: {parcel.Title}"));
         return 0;
     }
 
@@ -85,9 +85,9 @@ public sealed class ParcelListCommand : AsyncCommand<ParcelListSettings>
             string stage = parcel.Resolution is null ? parcel.Stage : $"{parcel.Stage} ({parcel.Resolution})";
             table.AddRow(
                 Ids.Short(parcel.Id),
-                parcel.Type,
-                stage,
-                Markup.Escape(parcel.Title),
+                Printable.Markup(parcel.Type),
+                Printable.Markup(stage),
+                Printable.Markup(parcel.Title),
                 parcel.UpdatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm"));
         }
 
@@ -123,8 +123,8 @@ public sealed class ParcelListCommand : AsyncCommand<ParcelListSettings>
     /// </summary>
     public static string EmptyLine(string project, bool all) =>
         all
-            ? $"No parcels in {Markup.Escape(project)}."
-            : $"No open parcels in {Markup.Escape(project)}.";
+            ? $"No parcels in {Printable.Markup(project)}."
+            : $"No open parcels in {Printable.Markup(project)}.";
 }
 
 public class ParcelIdSettings : ProjectSettings
@@ -142,32 +142,7 @@ public sealed class ParcelShowCommand : AsyncCommand<ParcelIdSettings>
         string project = settings.ResolveProject();
         ParcelView parcel = await ParcelLookup.FindAsync(client, project, settings.Id, cancellationToken);
 
-        var table = new Table().HideHeaders().AddColumns("k", "v");
-        table.AddRow("Id", parcel.Id.ToString());
-        table.AddRow("Project", parcel.Project);
-        table.AddRow("Type", $"{parcel.Type}@{parcel.TypeHash}");
-        table.AddRow("Stage", parcel.Stage);
-        table.AddRow("Title", Markup.Escape(parcel.Title));
-        table.AddRow("Created", $"{parcel.CreatedAt.ToLocalTime():yyyy-MM-dd HH:mm zzz} by {parcel.CreatedBy}");
-        table.AddRow("Updated", parcel.UpdatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm zzz"));
-        if (parcel.Resolution is not null)
-        {
-            table.AddRow("Resolution", $"{parcel.Resolution}: {Markup.Escape(parcel.CloseReason ?? string.Empty)}");
-        }
-
-        table.AddRow("Flow run", parcel.LiveFlowRunId is Guid flowRun ? flowRun.ToString() : "none");
-        table.AddRow(ParcelRendering.OriginRow(parcel));
-        foreach (string[] row in ParcelRendering.RelationRows(parcel))
-        {
-            table.AddRow(row);
-        }
-
-        foreach (string[] row in ParcelRendering.FieldRows(parcel))
-        {
-            table.AddRow(row);
-        }
-
-        AnsiConsole.Write(table);
+        AnsiConsole.Write(ParcelRendering.ShowTable(parcel));
         return 0;
     }
 }
@@ -187,7 +162,7 @@ public sealed class ParcelMoveCommand : AsyncCommand<ParcelMoveSettings>
         string project = settings.ResolveProject();
         ParcelView found = await ParcelLookup.FindAsync(client, project, settings.Id, cancellationToken);
         ParcelView parcel = await client.PostAsync<ParcelView>("/parcels/move", new ParcelMoveRequest(project, found.Id, settings.To), cancellationToken);
-        AnsiConsole.MarkupLineInterpolated($"Moved {Ids.Short(parcel.Id)} from {found.Stage} to {parcel.Stage}.");
+        AnsiConsole.MarkupLine(Printable.Interpolated($"Moved {Ids.Short(parcel.Id)} from {found.Stage} to {parcel.Stage}."));
         return 0;
     }
 }
@@ -235,7 +210,7 @@ public sealed class ParcelSetCommand : AsyncCommand<ParcelSetSettings>
         ParcelView found = await ParcelLookup.FindAsync(client, project, settings.Id, cancellationToken);
         ParcelView parcel = await client.PostAsync<ParcelView>(
             "/parcels/set-field", new ParcelSetFieldRequest(project, found.Id, settings.Field, settings.ToValue()), cancellationToken);
-        AnsiConsole.MarkupLineInterpolated($"Set {settings.Field} on {Ids.Short(parcel.Id)}.");
+        AnsiConsole.MarkupLine(Printable.Interpolated($"Set {settings.Field} on {Ids.Short(parcel.Id)}."));
         return 0;
     }
 }
@@ -260,7 +235,7 @@ public sealed class ParcelCloseCommand : AsyncCommand<ParcelCloseSettings>
         ParcelView found = await ParcelLookup.FindAsync(client, project, settings.Id, cancellationToken);
         ParcelView parcel = await client.PostAsync<ParcelView>(
             "/parcels/close", new ParcelCloseRequest(project, found.Id, settings.Resolution, settings.Reason), cancellationToken);
-        AnsiConsole.MarkupLineInterpolated($"Closed {Ids.Short(parcel.Id)} as {parcel.Resolution}.");
+        AnsiConsole.MarkupLine(Printable.Interpolated($"Closed {Ids.Short(parcel.Id)} as {parcel.Resolution}."));
         return 0;
     }
 }
@@ -289,7 +264,7 @@ public sealed class ParcelRelateCommand : AsyncCommand<ParcelRelateSettings>
             : (await ParcelLookup.FindAsync(client, project, settings.BlockedBy, cancellationToken)).Id;
         ParcelView parcel = await client.PostAsync<ParcelView>(
             "/parcels/relate", new ParcelRelateRequest(project, found.Id, RelationKinds.BlockedBy, blocker), cancellationToken);
-        AnsiConsole.MarkupLineInterpolated($"Recorded that {Ids.Short(parcel.Id)} is blocked by {Ids.Short(blocker)}.");
+        AnsiConsole.MarkupLine(Printable.Interpolated($"Recorded that {Ids.Short(parcel.Id)} is blocked by {Ids.Short(blocker)}."));
         return 0;
     }
 }
@@ -313,19 +288,19 @@ public sealed class ParcelClaimCommand : AsyncCommand<ParcelIdSettings>
             : 1;
     }
 
-    /// <summary>The claim's result as one line.</summary>
+    /// <summary>The claim's result as one line, with the winner and the reason the daemon sent escaped.</summary>
     public static string Describe(ParcelClaimResult claimed)
     {
         string parcel = Ids.Short(claimed.ParcelId);
         string recorded = claimed.Recorded
             ? $"Recorded this node's claim on parcel {parcel}"
             : $"This node had already claimed parcel {parcel}";
-        return claimed.Result switch
+        return Printable.Text(claimed.Result switch
         {
             ParcelClaimResult.Held => $"{recorded}; this node holds it.",
             ParcelClaimResult.Lost => $"Parcel {parcel} is lost to node {claimed.Winner}, whose claim wins it; this node does not hold it.",
             _ => $"{recorded}; it is not yet held: {claimed.Reason}",
-        };
+        });
     }
 }
 

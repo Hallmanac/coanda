@@ -9,7 +9,8 @@ namespace Coanda.Cli.Commands;
 
 /// <summary>
 /// Prints this node's id, its public key, and the key's fingerprint, one to a line. These commands write plain
-/// lines, never wrapped to the terminal's width, so a key or a fingerprint is copied whole.
+/// lines, never wrapped to the terminal's width, so a key or a fingerprint is copied whole, each with its control
+/// characters escaped.
 /// </summary>
 public sealed class NodeShowCommand : AsyncCommand
 {
@@ -28,8 +29,8 @@ public sealed class NodeShowCommand : AsyncCommand
     public static IReadOnlyList<string> Describe(NodeView node) =>
     [
         $"Node id:     {node.NodeId:D}",
-        $"Public key:  {node.PublicKey}",
-        $"Fingerprint: {node.Fingerprint}",
+        $"Public key:  {Printable.Text(node.PublicKey)}",
+        $"Fingerprint: {Printable.Text(node.Fingerprint)}",
     ];
 }
 
@@ -89,7 +90,7 @@ public sealed class NodeVouchCommand : AsyncCommand<NodeVouchSettings>
         }
 
         lines.Add(VouchingRule);
-        return lines;
+        return [.. lines.Select(Printable.Text)];
     }
 
     /// <summary>The rule for which nodes may be vouched, printed on every answer, and what would lift it.</summary>
@@ -154,6 +155,6 @@ public sealed class JoinCommand : AsyncCommand<JoinSettings>
         lines.Add(joined.Trusted
             ? "This node's key is trusted in the project: the owner's vouch for it has arrived."
             : "This node's key is not yet trusted in the project: the owner's vouch for it has not arrived. The owner's node stores what this node records once that vouch is recorded.");
-        return lines;
+        return [.. lines.Select(Printable.Text)];
     }
 }

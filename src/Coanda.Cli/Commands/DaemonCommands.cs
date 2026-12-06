@@ -28,6 +28,9 @@ public sealed class DaemonRunCommand : AsyncCommand<DaemonRunSettings>
         NodeHome home = NodeHome.Resolve();
         if (settings.LogToFile)
         {
+            // A failure opening the log is printed to the daemon output file, which coa daemon start
+            // quotes with its control characters escaped, so it is printed there plainly too.
+            AnsiConsole.Console = PlainConsole(Console.Out);
             StreamWriter log = OpenLog(home);
             Console.SetOut(log);
             Console.SetError(log);
@@ -35,12 +38,7 @@ public sealed class DaemonRunCommand : AsyncCommand<DaemonRunSettings>
             // The exception handler prints a refusal through AnsiConsole, which keeps the console
             // it was created on, so it is pointed at the log too or a refusal would miss it. A log
             // line is not wrapped at a terminal's width.
-            IAnsiConsole console = AnsiConsole.Create(new AnsiConsoleSettings
-            {
-                Out = new AnsiConsoleOutput(log),
-                Ansi = AnsiSupport.No,
-                ColorSystem = ColorSystemSupport.NoColors,
-            });
+            IAnsiConsole console = PlainConsole(log);
             console.Profile.Width = 4096;
             AnsiConsole.Console = console;
         }
@@ -57,6 +55,18 @@ public sealed class DaemonRunCommand : AsyncCommand<DaemonRunSettings>
         await daemon.WaitForShutdownAsync(cancellationToken);
         return 0;
     }
+
+    /// <summary>
+    /// A console writing to <paramref name="writer"/> with no colors, styles, or links. Its profile is not
+    /// enriched, since the enricher for a CI runner turns escape sequences back on.
+    /// </summary>
+    private static IAnsiConsole PlainConsole(TextWriter writer) => AnsiConsole.Create(new AnsiConsoleSettings
+    {
+        Out = new AnsiConsoleOutput(writer),
+        Ansi = AnsiSupport.No,
+        ColorSystem = ColorSystemSupport.NoColors,
+        Enrichment = new ProfileEnrichment { UseDefaultEnrichers = false },
+    });
 
     /// <summary>
     /// Creates or narrows the home, then opens its log for appending. The log is owner-only from
@@ -82,12 +92,12 @@ public sealed class DaemonStartCommand : AsyncCommand
                 throw new DomainException(refusal);
             }
 
-            AnsiConsole.MarkupLineInterpolated($"The daemon is already running on {already.BaseAddress} (pid {already.Pid}).");
+            AnsiConsole.MarkupLine(Printable.Interpolated($"The daemon is already running on {already.BaseAddress} (pid {already.Pid})."));
             return 0;
         }
 
         DaemonInfo info = await client.EnsureRunningAsync(cancellationToken);
-        AnsiConsole.MarkupLineInterpolated($"Started the daemon on {info.BaseAddress} (pid {info.Pid}); log at {client.Home.LogPath}.");
+        AnsiConsole.MarkupLine(Printable.Interpolated($"Started the daemon on {info.BaseAddress} (pid {info.Pid}); log at {client.Home.LogPath}."));
         return 0;
     }
 }
@@ -111,7 +121,7 @@ public sealed class DaemonStatusCommand : AsyncCommand
         DaemonStatusView? status = await client.StatusAsync(cancellationToken);
         if (status is null)
         {
-            AnsiConsole.MarkupLineInterpolated($"No daemon is running. Home: {client.Home.Path}");
+            AnsiConsole.MarkupLine(Printable.Interpolated($"No daemon is running. Home: {client.Home.Path}"));
             return 0;
         }
 
@@ -126,17 +136,17 @@ public sealed class DaemonStatusCommand : AsyncCommand
     }
 
     /// <summary>
-    /// The rows <c>coa daemon status</c> prints, as markup with the text the daemon sends escaped: its
+    /// The rows <c>coa daemon status</c> prints, as markup with the text the daemon sends escaped, control characters included: its
     /// version, its home, and its database. The address, pid, and start time are built from numbers
     /// and a date and need no escaping.
     /// </summary>
     public static IReadOnlyList<(string Key, string Value)> StatusRows(DaemonStatusView status) =>
     [
-        ("Version", Markup.Escape(string.IsNullOrWhiteSpace(status.Version) ? "(none recorded)" : status.Version)),
+        ("Version", Printable.Markup(string.IsNullOrWhiteSpace(status.Version) ? "(none recorded)" : status.Version)),
         ("Address", $"http://127.0.0.1:{status.Port}"),
         ("Pid", status.Pid.ToString()),
         ("Started", status.StartedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm zzz")),
-        ("Home", Markup.Escape(status.Home)),
-        ("Database", Markup.Escape(status.Database)),
+        ("Home", Printable.Markup(status.Home)),
+        ("Database", Printable.Markup(status.Database)),
     ];
 }

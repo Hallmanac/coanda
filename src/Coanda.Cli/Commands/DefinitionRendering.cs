@@ -1,13 +1,13 @@
 using System.Globalization;
 using Coanda.Core;
 using Coanda.Daemon.Api.Endpoints;
-using Spectre.Console;
 
 namespace Coanda.Cli.Commands;
 
 /// <summary>
 /// The rows <c>coa type list</c>, <c>coa flow list</c>, and <c>coa definition</c> write, as markup with every cell
-/// escaped, so a name holding square brackets prints as itself rather than being read as a style.
+/// escaped, so a name holding square brackets prints as itself rather than being read as a style, and a control
+/// character prints as a visible escape.
 /// </summary>
 internal static class DefinitionRendering
 {
@@ -72,5 +72,5 @@ internal static class DefinitionRendering
         _ => definition.Scope,
     };
 
-    private static string[] Escaped(string[] cells) => [.. cells.Select(Markup.Escape)];
+    private static string[] Escaped(string[] cells) => [.. cells.Select(Printable.Markup)];
 }

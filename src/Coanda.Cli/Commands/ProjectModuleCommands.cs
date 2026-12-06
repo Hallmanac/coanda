@@ -111,12 +111,12 @@ public static class ProjectModuleSwitch
 
     /// <summary>
     /// The lines <c>coa project module on</c> and <c>off</c> print: what the switch did, or that nothing changed,
-    /// and the project's modules as they stand after it.
+    /// and the project's modules as they stand after it, with their control characters escaped.
     /// </summary>
     public static IReadOnlyList<string> Describe(ProjectModuleSwitched switched)
     {
         string state = switched.On ? "on" : "off";
-        return
+        string[] lines =
         [
             switched.Changed
                 ? $"Switched module {switched.Module} {state} for project {switched.Project}."
@@ -125,6 +125,7 @@ public static class ProjectModuleSwitch
                 ? $"Project {switched.Project} has no modules on."
                 : $"Modules on for project {switched.Project}: {string.Join(", ", switched.Modules)}.",
         ];
+        return [.. lines.Select(Printable.Text)];
     }
 }
 
@@ -149,15 +150,15 @@ public sealed class ProjectModuleShowCommand : AsyncCommand<ProjectModuleSetting
     }
 
     /// <summary>
-    /// The rows <c>coa project module show</c> prints, as markup with the settings' own text escaped:
+    /// The rows <c>coa project module show</c> prints, as markup with the settings' own text escaped, control characters included:
     /// each replicated setting with its value, its default marked as the default, or unset; the
     /// credential profile setting; and the module's state on this node.
     /// </summary>
     public static IReadOnlyList<(string Key, string Value)> ShowRows(ModuleSettingsShown shown) =>
     [
-        ("Project", Markup.Escape(shown.Project)),
-        ("Module", Markup.Escape(shown.Module)),
-        .. shown.Replicated.Select(s => (Markup.Escape(s.Name), Required(s.Required, s.Source switch
+        ("Project", Printable.Markup(shown.Project)),
+        ("Module", Printable.Markup(shown.Module)),
+        .. shown.Replicated.Select(s => (Printable.Markup(s.Name), Required(s.Required, s.Source switch
         {
             SettingSource.Set => Json(s.Value),
             SettingSource.Default => $"{Json(s.Value)} (the default)",
@@ -166,18 +167,18 @@ public sealed class ProjectModuleShowCommand : AsyncCommand<ProjectModuleSetting
         .. shown.CredentialProfile is { } profile ? [(ModuleSettingsService.CredentialProfileName, Required(profile.Required, Profile(profile)))] : Array.Empty<(string, string)>(),
         ("State", shown.Configuration.State == ModuleState.Configured
             ? "configured on this node"
-            : $"on and unconfigured on this node; needs {Markup.Escape(string.Join(", ", shown.Configuration.Missing))}"),
+            : $"on and unconfigured on this node; needs {Printable.Markup(string.Join(", ", shown.Configuration.Missing))}"),
     ];
 
     private static string Profile(CredentialProfileShown profile) => profile.Source switch
     {
-        SettingSource.Set => Markup.Escape(profile.Profile ?? string.Empty),
-        SettingSource.Missing => $"{Markup.Escape(profile.Profile ?? string.Empty)}, which this node no longer holds",
+        SettingSource.Set => Printable.Markup(profile.Profile),
+        SettingSource.Missing => $"{Printable.Markup(profile.Profile)}, which this node no longer holds",
         SettingSource.Default => "the node's default identity (the default)",
         _ => "none",
     };
 
     private static string Required(bool required, string value) => required ? $"{value}; required" : value;
 
-    private static string Json(JsonElement? value) => Markup.Escape(value is { } element ? element.GetRawText() : "null");
+    private static string Json(JsonElement? value) => Printable.Markup(value is { } element ? element.GetRawText() : "null");
 }

@@ -44,7 +44,8 @@ public sealed class DefinitionShowCommand : AsyncCommand<DefinitionIdSettings>
         if (shown.Content is { } content)
         {
             AnsiConsole.WriteLine();
-            AnsiConsole.WriteLine(content);
+            // A definition's content is JSON a person or a module wrote, printed across its lines as written.
+            AnsiConsole.WriteLine(Printable.Lines(content));
         }
 
         return 0;
@@ -82,7 +83,7 @@ public sealed class DefinitionDraftCommand : AsyncCommand<DefinitionDraftSetting
             "/definitions",
             new DefinitionDraftRequest(settings.ResolveProject(), settings.Kind, content, settings.Scope, settings.Fork),
             cancellationToken);
-        AnsiConsole.MarkupLineInterpolated($"Drafted {drafted.Kind} {drafted.Name} version {drafted.Version}; publish it with coa definition publish {Ids.Short(drafted.Id)}.");
+        AnsiConsole.MarkupLine(Printable.Interpolated($"Drafted {drafted.Kind} {drafted.Name} version {drafted.Version}; publish it with coa definition publish {Ids.Short(drafted.Id)}."));
         DefinitionOutput.Write(drafted);
         return 0;
     }
@@ -96,7 +97,7 @@ public sealed class DefinitionPublishCommand : AsyncCommand<DefinitionIdSettings
         string project = settings.ResolveProject();
         Guid id = await DefinitionLookup.IdOfAsync(client, project, settings.Id, cancellationToken);
         DefinitionView published = await client.PostAsync<DefinitionView>("/definitions/publish", new DefinitionIdRequest(project, id), cancellationToken);
-        AnsiConsole.MarkupLineInterpolated($"Published {published.Kind} {published.Name} version {published.Version}.");
+        AnsiConsole.MarkupLine(Printable.Interpolated($"Published {published.Kind} {published.Name} version {published.Version}."));
         DefinitionOutput.Write(published);
         return 0;
     }
@@ -110,7 +111,7 @@ public sealed class DefinitionRetireCommand : AsyncCommand<DefinitionIdSettings>
         string project = settings.ResolveProject();
         Guid id = await DefinitionLookup.IdOfAsync(client, project, settings.Id, cancellationToken);
         DefinitionView retired = await client.PostAsync<DefinitionView>("/definitions/retire", new DefinitionIdRequest(project, id), cancellationToken);
-        AnsiConsole.MarkupLineInterpolated($"Retired {retired.Kind} {retired.Name} version {retired.Version}.");
+        AnsiConsole.MarkupLine(Printable.Interpolated($"Retired {retired.Kind} {retired.Name} version {retired.Version}."));
         DefinitionOutput.Write(retired);
         return 0;
     }

@@ -105,9 +105,11 @@ public sealed class ProjectAddCommand : AsyncCommand<ProjectAddSettings>
     /// <summary>
     /// The line a registration prints: the project and its repos, or that it has none, then each module its record switches on
     /// with the <c>coa project module show</c> command that shows that module's settings, or that it
-    /// switches on none.
+    /// switches on none, with its control characters escaped.
     /// </summary>
-    public static string RegisteredLine(ProjectView project)
+    public static string RegisteredLine(ProjectView project) => Printable.Text(Registered(project));
+
+    private static string Registered(ProjectView project)
     {
         string registered = project.Repos.Count == 0
             ? $"Registered project {project.Name} with no repos"
@@ -125,7 +127,7 @@ public sealed class ProjectSetProfileCommand : AsyncCommand<ProjectSetProfileSet
         using var client = new DaemonClient(NodeHome.Resolve());
         ProjectView project = await client.PostAsync<ProjectView>(
             "/projects/profile", new ProjectSetProfileRequest(settings.Name, settings.Profile), cancellationToken);
-        AnsiConsole.MarkupLineInterpolated($"Project {project.Name} spawns its agent steps with the credential profile {project.Profile ?? string.Empty} on this node.");
+        AnsiConsole.MarkupLine(Printable.Interpolated($"Project {project.Name} spawns its agent steps with the credential profile {project.Profile ?? string.Empty} on this node."));
         return 0;
     }
 }
@@ -154,14 +156,14 @@ public sealed class ProjectShowCommand : AsyncCommand<ProjectNameSettings>
     /// </summary>
     public static IReadOnlyList<(string Key, string Value)> ShowRows(ProjectView project) =>
     [
-        ("Name", Markup.Escape(project.Name)),
+        ("Name", Printable.Markup(project.Name)),
         .. project.Repos.Count == 0
             ? [("Repo", "none; with no repo to carry its ledger, its parcels cannot be claimed")]
-            : project.Repos.Select(r => ("Repo", $"{Markup.Escape(r.Name)}  {Markup.Escape(r.Remote)}")),
+            : project.Repos.Select(r => ("Repo", $"{Printable.Markup(r.Name)}  {Printable.Markup(r.Remote)}")),
         ("Profile", project.Profile is null
             ? "none set; coa project set-profile names one"
-            : Markup.Escape(project.Profile)),
-        ("Registered", $"{project.RegisteredAt.ToLocalTime():yyyy-MM-dd HH:mm zzz} by {Markup.Escape(project.RegisteredBy)}"),
+            : Printable.Markup(project.Profile)),
+        ("Registered", $"{project.RegisteredAt.ToLocalTime():yyyy-MM-dd HH:mm zzz} by {Printable.Markup(project.RegisteredBy)}"),
     ];
 }
 
@@ -188,25 +190,26 @@ public sealed class ProjectListCommand : AsyncCommand
     /// <summary>
     /// The lines <c>coa project list</c> prints: each project's name, then for each of its repos the
     /// repo's name and remote, in aligned columns, a project's later repos on lines of their own; a project
-    /// with no repos gets one line, its name and that it has no repos.
+    /// with no repos gets one line, its name and that it has no repos. The names and remotes are escaped before
+    /// the columns are measured, so an escaped control character keeps them aligned.
     /// </summary>
     public static IReadOnlyList<string> ListLines(IReadOnlyList<ProjectView> projects)
     {
-        int nameWidth = projects.Max(p => p.Name.Length);
-        int repoWidth = projects.SelectMany(p => p.Repos).Select(r => r.Name.Length).DefaultIfEmpty(0).Max();
+        int nameWidth = projects.Max(p => Printable.Text(p.Name).Length);
+        int repoWidth = projects.SelectMany(p => p.Repos).Select(r => Printable.Text(r.Name).Length).DefaultIfEmpty(0).Max();
         List<string> lines = [];
         foreach (ProjectView project in projects)
         {
             if (project.Repos.Count == 0)
             {
-                lines.Add($"{project.Name.PadRight(nameWidth)}  no repos");
+                lines.Add($"{Printable.Text(project.Name).PadRight(nameWidth)}  no repos");
                 continue;
             }
 
-            string name = project.Name;
+            string name = Printable.Text(project.Name);
             foreach (ProjectRepoView repo in project.Repos)
             {
-                lines.Add($"{name.PadRight(nameWidth)}  {repo.Name.PadRight(repoWidth)}  {repo.Remote}");
+                lines.Add($"{name.PadRight(nameWidth)}  {Printable.Text(repo.Name).PadRight(repoWidth)}  {Printable.Text(repo.Remote)}");
                 name = string.Empty;
             }
         }

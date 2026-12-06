@@ -16,10 +16,10 @@ public sealed class AgentListCommand : AsyncCommand<ProjectSettings>
         foreach (AgentView agent in agents)
         {
             table.AddRow(
-                Markup.Escape(agent.Name),
+                Printable.Markup(agent.Name),
                 agent.Version.ToString(),
-                Markup.Escape(agent.Model.ToString()),
-                agent.Hash);
+                Printable.Markup(agent.Model.ToString()),
+                Printable.Markup(agent.Hash));
         }
 
         AnsiConsole.Write(table);
