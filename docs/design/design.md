@@ -951,6 +951,11 @@ window has not been sent in one message, oldest pause first, up to what one send
 done with the verdict `delivered`, `no-window`, `nothing-undelivered`, or `failed`. It never pauses,
 since its own pause would be attention to deliver, and it keeps no wait between failed deliveries,
 since a failed send spends nothing; `coa window show` reports the last delivery and the last failure.
+The message opens with a sentence framing its fenced values as data, and every string in it that the
+daemon does not compose itself is folded onto one line, shortened, and fenced below that sentence: a
+parcel's title, a reason, and a lever, and the names the project's registration or a definition supplies
+(the project name, and each entry's flow and step names), since a module or a peer's ledger can supply
+those too.
 
 The CLI, `coa`: noun-first
 (parcel,
