@@ -1117,6 +1117,9 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
             return null;
         }
 
+        // The session is stopped once: before the pause whose reason says it was stopped, and after
+        // the recording for every other outcome.
+        bool sessionStopped = false;
         try
         {
             switch (outcome)
@@ -1152,6 +1155,8 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
                     await PauseAgentStepAsync(principal, project, flowRunId, launched, paused.Reason, paused.Lever, paused.Usage, paused.Hashes, cancellationToken);
                     return null;
                 case AgentStepOutcome.SkillsChanged changed:
+                    sessionStopped = true;
+                    await StopSessionAsync(changed.Session);
                     await PauseAgentStepAsync(
                         principal, project, flowRunId, launched,
                         $"Step '{step.Name}' did not resume the session agent '{launched.Agent}' was launched in (session {Ids.Short(changed.Session.Id)}) to retry its missing or invalid answer, "
@@ -1167,7 +1172,10 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
         }
         finally
         {
-            await StopSessionAsync(outcome.Session);
+            if (!sessionStopped)
+            {
+                await StopSessionAsync(outcome.Session);
+            }
         }
     }
 
