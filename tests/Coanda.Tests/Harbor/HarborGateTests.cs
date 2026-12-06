@@ -25,8 +25,7 @@ namespace Coanda.Tests.Harbor;
 /// The gate of phase 4 (plan section 6.3): a module with no software noun in it, <see cref="HarborModule"/>,
 /// runs end to end on the scripted executor, hosted by a daemon composed as <c>coa daemon run</c> composes one,
 /// with no change to Core or the daemon made for it. The test drives the run through the loopback API and the
-/// module's own core client, and reads the daemon's record in process only to observe it, except for the one
-/// relation no surface records yet.
+/// module's own core client, and reads the daemon's record in process only to observe it.
 /// </summary>
 public sealed class HarborGateTests
 {
@@ -137,8 +136,9 @@ public sealed class HarborGateTests
 
         // The second crate waits on the first: its move into unloading starts nothing while the first is open, and the unload flow once it closes.
         (Guid first, Guid second) = (crates[0], crates[1]);
-        // No surface records a blocked-by relation in phase 4, so the parcel service records it in process, standing for the person who would.
-        await parcels.RelateAsync(Principal.LocalOwner, Project, second, RelationKinds.BlockedBy, first, null, None);
+        // A person records the blocker through the relate route, and the parcel it returns lists the relation.
+        ParcelView blocked = await client.PostAsync<ParcelView>("/parcels/relate", new ParcelRelateRequest(Project, second, RelationKinds.BlockedBy, first), None);
+        Assert.Equal([new ParcelRelation(RelationKinds.DerivedFrom, vessel.Id, dock.Id), new ParcelRelation(RelationKinds.BlockedBy, first, null)], blocked.Relations);
         await client.PostAsync<ParcelView>("/parcels/move", new ParcelMoveRequest(Project, second, "unloading"), None);
         await FlowRunDriver.UntilAsync(async () => await WaitingAsync(store, second) is not null, "the second crate's entry waits");
         Assert.Empty(await FlowRunDriver.OfParcelAsync(client, Project, second));

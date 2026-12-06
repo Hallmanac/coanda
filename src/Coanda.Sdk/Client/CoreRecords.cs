@@ -44,17 +44,36 @@ public sealed record CoreCredentialProfile(bool Required, string Source, string?
 /// <summary>
 /// A parcel as the core's API shows it, with every field the type version it was created under declares.
 /// <see cref="Resolution"/> is how it was closed, and null while it is open: a parcel is closed exactly
-/// when its resolution is set, whatever its stage is named.
+/// when its resolution is set, whatever its stage is named. <see cref="Relations"/> are the relations the
+/// parcel records, in the order they were recorded, and none when the core sends none. <see cref="Origin"/>
+/// is the recorded text of what created the parcel, or null when a person's add created it.
 /// </summary>
 public sealed record CoreParcel(
-    Guid Id, string Project, string Type, string Stage, string Title, Guid? LiveFlowRunId, IReadOnlyList<CoreParcelField> Fields, string? Resolution = null)
+    Guid Id,
+    string Project,
+    string Type,
+    string Stage,
+    string Title,
+    Guid? LiveFlowRunId,
+    IReadOnlyList<CoreParcelField> Fields,
+    string? Resolution = null,
+    IReadOnlyList<CoreParcelRelation>? Relations = null,
+    string? Origin = null)
 {
+    public IReadOnlyList<CoreParcelRelation> Relations { get; init; } = Relations ?? [];
+
     /// <summary>Whether the parcel is closed, which it is exactly when its resolution is set.</summary>
     public bool IsClosed => Resolution is not null;
 
     /// <summary>The value the parcel holds in the field <paramref name="name"/>, or null when it holds none or its type declares no such field.</summary>
     public CoreFieldValue? ValueOf(string name) => Fields.FirstOrDefault(f => string.Equals(f.Name, name, StringComparison.Ordinal))?.Value;
 }
+
+/// <summary>
+/// A relation a parcel records to another parcel of its project: its kind, such as <c>blocked-by</c> or
+/// <c>derived-from</c>, the other parcel's id, and the flow run it names, or null when it names none.
+/// </summary>
+public sealed record CoreParcelRelation(string Kind, Guid RelatedParcelId, Guid? FlowRunId);
 
 /// <summary>A field a parcel's type version declares, with the value the parcel holds in it, or null when it holds none.</summary>
 public sealed record CoreParcelField(string Name, string Kind, CoreFieldValue? Value);

@@ -37,7 +37,9 @@ public sealed class ParcelRenderingTests
             [
                 new ParcelFieldView("objective", FieldKinds.Text, FieldValue.OfText("Use [bold] as text")),
                 new ParcelFieldView("criteria", FieldKinds.TextList, null),
-            ]);
+            ],
+            [],
+            null);
 
         Assert.Equal([["objective", "Use [[bold]] as text"], ["criteria", "not set"]], ParcelRendering.FieldRows(parcel));
     }
