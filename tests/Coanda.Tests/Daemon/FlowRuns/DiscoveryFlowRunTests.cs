@@ -130,7 +130,7 @@ public sealed class DiscoveryFlowRunTests
                 IReadOnlyList<IEvent> stream = await session.Events.FetchStreamAsync(flowRunId, token: None);
                 AgentStepSpawned spawned = Assert.Single(stream.Select(e => e.Data).OfType<AgentStepSpawned>());
                 Assert.Equal(("discover", "discovery"), (spawned.Step, spawned.Agent));
-                Assert.Equal("e0c61ce2774cf5ef", spawned.AgentHash);
+                Assert.Equal("f2ce7bf6e567554b", spawned.AgentHash);
                 Assert.Equal(SoftwareAgents.Discovery.Hash, spawned.AgentHash);
             }
 

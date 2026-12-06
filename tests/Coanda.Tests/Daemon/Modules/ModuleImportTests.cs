@@ -58,7 +58,7 @@ public sealed class ModuleImportTests
         { DefinitionKind.Agent, "reviewer-adversarial", "282d8d44b1c51255" },
         { DefinitionKind.Agent, "reviewer-conformance", "8a5e994ba08f9e6f" },
         { DefinitionKind.Agent, "fix", "6052573ca3d9be35" },
-        { DefinitionKind.Agent, "discovery", "e0c61ce2774cf5ef" },
+        { DefinitionKind.Agent, "discovery", "f2ce7bf6e567554b" },
         { DefinitionKind.Trigger, "rebase-on-base-moved", "a206f63bacc89ce3" },
     };
 

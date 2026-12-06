@@ -1327,7 +1327,9 @@ one file per type, flow, and agent; the GitHub client, in `GitHub/` (before the 
 `ProjectClones`, and `FlowRunEnds`, through which the module removes a flow run's worktree when the
 module feed delivers that flow run's end or stop. The discovery flow's agent works in a checkout of
 the project's repository, the read-only checkout of the primary branch that the flow's checkout step
-makes, and the discovery agent is confined and holds only read and search, so its session is offered
+makes when the project has a single repository to check out (otherwise the step makes none, the agent's
+work path holds only its `.coanda` folder, and its persona tells it to report that it could not read
+the code rather than treat the project as empty), and the discovery agent is confined and holds only read and search, so its session is offered
 no shell and no web tool, and the tool guard judges its file tools by the confined rules. The
 checkout's files, AGENTS.md among them, are the owner's own repository text, which the agent follows
 as its persona tells it to: as guidance, except where it conflicts with the answer it is asked to
