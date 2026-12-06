@@ -52,7 +52,9 @@ public sealed record ToolGuardOutcome(int ExitCode, string? Reason)
 /// <c>CDPATH</c> it inherits may be searched for. A Bash word or a Glob pattern holding braces is judged as each word
 /// its brace expansion gives (<see cref="ShellWords.Braces"/>), and one giving too many is refused. A
 /// path holding a wildcard is judged by the highest directory it may reach
-/// (<see cref="ShellWords.HighestReach"/>). Files a
+/// (<see cref="ShellWords.HighestReach"/>); a file tool's path, and a Glob's or a Grep's path, is also
+/// judged as written, with every component and every link in it resolved, and is refused when either
+/// reading refuses. Files a
 /// process the command starts reads on its own are not paths a call names, and stay allowed. The
 /// reason never quotes a file's contents: it names the path, the directory it reaches, and nothing else.
 /// <para>
@@ -141,13 +143,13 @@ public static class ToolGuard
         IReadOnlyList<Named>? named = tool switch
         {
             "Read" or "Edit" or "Write" => Text(toolInput, "file_path") is { } file
-                ? [new(Expanded(file), atCwd)]
+                ? [new(Expanded(file), atCwd, Literal: true)]
                 : null,
             "Glob" => Text(toolInput, "pattern") is { } pattern
                 ? Glob(pattern, Text(toolInput, "path"))
                 : null,
             "Grep" => Text(toolInput, "path") is { } path
-                ? [new(Expanded(path), atCwd)]
+                ? [new(Expanded(path), atCwd, Literal: true)]
                 : [new(string.Empty, atCwd)],
             "Bash" => Text(toolInput, "command") is { } command
                 ? Bash(command)
@@ -218,9 +220,9 @@ public static class ToolGuard
             switch (tool)
             {
                 case "Read" or "Edit" or "Write" when Text(toolInput, "file_path") is { } file:
-                    return [.. AsOpened(file).Select(text => new Named(text, atCwd, Collapsed: true))];
+                    return [.. AsOpened(file).Select(text => new Named(text, atCwd, Collapsed: true, Literal: true))];
                 case "Grep":
-                    return [.. AsOpened(Text(toolInput, "path") ?? string.Empty).Select(text => new Named(text, atCwd, Collapsed: true))];
+                    return [.. AsOpened(Text(toolInput, "path") ?? string.Empty).Select(text => new Named(text, atCwd, Collapsed: true, Literal: true))];
                 case "Glob" when Text(toolInput, "pattern") is { } pattern:
                     IReadOnlyList<string> patterns = ShellWords.Braces(pattern) is { } words
                         ? [.. words.SelectMany(AsOpened)]
@@ -230,8 +232,8 @@ public static class ToolGuard
                     {
                         foreach (string under in AsOpened(path))
                         {
-                            paths.Add(new(under, atCwd, Collapsed: true));
-                            IReadOnlyList<string> bases = [.. GuardPath.Readings(ShellWords.HighestReach(under)).Select(reading => GuardPath.Collapsed(reading, cwd))];
+                            paths.Add(new(under, atCwd, Collapsed: true, Literal: true));
+                            IReadOnlyList<string> bases = [.. GlobBases(under).Select(reading => GuardPath.Collapsed(reading, cwd))];
                             paths.AddRange(patterns.Select(text => new Named(text, bases, Collapsed: true)));
                         }
                     }
@@ -288,13 +290,16 @@ public static class ToolGuard
             {
                 // A relative pattern is matched under the Glob's own path, so it is judged there too.
                 string under = Expanded(path);
-                paths.Add(new(under, atCwd));
-                IReadOnlyList<string> bases = [.. GuardPath.Readings(ShellWords.HighestReach(under)).Select(reading => GuardPath.Resolve(reading, cwd))];
+                paths.Add(new(under, atCwd, Literal: true));
+                IReadOnlyList<string> bases = [.. GlobBases(under).Select(reading => GuardPath.Resolve(reading, cwd))];
                 paths.AddRange(patterns.Select(expanded => new Named(expanded, bases)));
             }
 
             return paths;
         }
+
+        // A Glob's path, under which its pattern is matched, read by the highest directory it may reach and as written.
+        static IReadOnlyList<string> GlobBases(string under) => Readings(under, literal: true);
 
         // A relative word is judged against each directory a cd or pushd earlier in the command may
         // have moved the shell to, or the one the call starts in when there is none. A directory change
@@ -474,9 +479,28 @@ public static class ToolGuard
     /// </summary>
     /// <remarks>
     /// A <see cref="Collapsed"/> path has its <c>.</c> and <c>..</c> collapsed by name before its links
-    /// are resolved, as the CLI opens the path of a Read, Edit, Write, Glob, or Grep.
+    /// are resolved, as the CLI opens the path of a Read, Edit, Write, Glob, or Grep. A
+    /// <see cref="Literal"/> path is one the CLI opens as the name it is rather than as a pattern: the
+    /// file path of a Read, Edit, or Write, and the path of a Grep or a Glob. It is judged as written
+    /// as well as by the highest directory it may reach (<see cref="Readings(string, bool)"/>).
     /// </remarks>
-    private sealed record Named(string Text, IReadOnlyList<string> Bases, bool Collapsed = false);
+    private sealed record Named(string Text, IReadOnlyList<string> Bases, bool Collapsed = false, bool Literal = false);
+
+    /// <summary>
+    /// The texts a path is resolved as before it is judged. Everything a pattern may match lies under
+    /// the highest directory it may reach, so every path is judged there; a <paramref name="literal"/>
+    /// path, which the CLI opens as the name it is, is also judged as
+    /// written, so that a component holding <c>*</c>, <c>?</c>, <c>[</c>, or <c>{</c> and everything
+    /// after it are resolved, links and all, rather than cut off, and a call either reading refuses
+    /// is refused.
+    /// </summary>
+    private static IReadOnlyList<string> Readings(string text, bool literal)
+    {
+        IReadOnlyList<string> reach = GuardPath.Readings(ShellWords.HighestReach(text));
+        return literal
+            ? [.. GuardPath.Readings(text).Concat(reach).Distinct(StringComparer.Ordinal)]
+            : reach;
+    }
 
     /// <summary>
     /// Where the shell may be at one subshell depth: <see cref="Bases"/>, the directories the next
@@ -500,8 +524,10 @@ public static class ToolGuard
 
         public string? Refusal(Named named)
         {
-            // Everything a pattern may match lies under the highest directory it may reach.
-            foreach (string reading in GuardPath.Readings(ShellWords.HighestReach(named.Text)))
+            // Everything a pattern may match lies under the highest directory it may reach, so every path
+            // is judged there; a file tool's path, and a Glob's or Grep's, is also judged as written, with
+            // every link in it resolved, and either reading refusing refuses it.
+            foreach (string reading in Readings(named.Text, named.Literal))
             {
                 foreach (string directory in named.Bases)
                 {
