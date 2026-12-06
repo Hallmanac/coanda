@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Coanda.Cli;
 using Coanda.Core.Registry;
 using Coanda.Daemon.Api;
@@ -60,6 +61,28 @@ public sealed class CheckoutFlowRunTests
         Assert.Contains($"worktree add --quiet --detach --no-checkout --lock --reason {ProjectClones.PopulatingReason} {workPath} {ScriptedCommandRunner.PrimaryHead}", runner.GitCalls);
         Assert.Contains($"worktree remove --force --force {workPath}", runner.GitCalls);
         Assert.DoesNotContain(runner.GitCalls, c => c.StartsWith("branch", StringComparison.Ordinal) || c.StartsWith("config branch.", StringComparison.Ordinal));
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_discovery_flow_run_in_a_project_with_no_repos_skips_its_checkout_and_runs_its_agent()
+    {
+        using var temp = new TemporaryHome();
+        var runner = new ScriptedCommandRunner();
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = Discovering(CarryForward), CommandRunner = runner }, None);
+        await daemon.Services.GetRequiredService<ProjectService>().AddAsync(Principal.LocalOwner, Project, null, [], None);
+        using var client = new DaemonClient(temp.Home);
+
+        FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, (await DiscoveringAsync(client)).Id, "ended");
+
+        Assert.Equal("carried-forward", ended.Outcome);
+        Assert.Equal(["checkout", "discover"], ended.Steps.Select(s => s.Step));
+        JsonElement skipped = ended.Steps[0].Result.GetValueOrDefault();
+        Assert.Equal("done", skipped.GetProperty("verdict").GetString());
+        Assert.Contains("has 0 repos", skipped.GetProperty("reason").GetString(), StringComparison.Ordinal);
+        Assert.False(skipped.TryGetProperty("head", out _));
+        Assert.DoesNotContain(runner.GitCalls, c => c.StartsWith("worktree add", StringComparison.Ordinal) || c.StartsWith("fetch", StringComparison.Ordinal));
 
         await daemon.StopAsync(None);
     }

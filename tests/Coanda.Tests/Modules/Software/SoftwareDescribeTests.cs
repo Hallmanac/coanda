@@ -101,7 +101,9 @@ public sealed class SoftwareDescribeTests
     [InlineData("""{ "verdict": "done", "systemStep": "software/checkout" }""", false)]
     [InlineData("""{ "verdict": "done", "systemStep": "software/checkout", "head": "abc", "branch": "main" }""", false)]
     [InlineData("""{ "verdict": "failed", "systemStep": "software/checkout", "head": "abc" }""", false)]
-    public async Task The_checkout_result_names_the_commit_it_checked_out_and_no_branch(string result, bool accepted)
+    [InlineData("""{ "verdict": "done", "systemStep": "software/checkout", "reason": "project 'p' has 0 repos" }""", true)]
+    [InlineData("""{ "verdict": "done", "systemStep": "software/checkout", "head": "abc", "reason": "both" }""", false)]
+    public async Task The_checkout_result_names_the_commit_it_checked_out_and_no_branch_or_the_reason_it_made_none(string result, bool accepted)
     {
         StepDescription described = SoftwareDescribe.Answer.Steps.Single(s => s.Name == SoftwareSteps.Checkout);
         JsonSchema schema = await JsonSchema.FromJsonAsync(described.ResultSchema.GetRawText(), None);

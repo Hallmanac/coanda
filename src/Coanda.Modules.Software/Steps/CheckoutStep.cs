@@ -16,7 +16,11 @@ namespace Coanda.Modules.Software.Steps;
 /// core shows no record of, or a refusal (a fetch of the primary branch that fails, a commit tracking
 /// <c>.coanda</c> in any letter case or files under it, a work path holding a worktree on a branch, no
 /// clone at the clone's path, or something there that is no repository), pauses with the perform-again
-/// lever; any other failing git command throws, and the core pauses quoting it.
+/// lever; any other failing git command throws, and the core pauses quoting it. A parcel whose type
+/// version declares no repos field (an idea, which names no repo) in a project that does not have exactly
+/// one repo has no repo to check out and nothing a person could set to name one, so the step answers done
+/// with a <c>reason</c> in place of a <c>head</c> and makes no checkout, and the flow run's agent works in an empty work path, as
+/// it did before discovery had a checkout.
 /// </summary>
 public sealed class CheckoutStep(ProjectClones clones) : ISoftwareStep
 {
@@ -32,6 +36,13 @@ public sealed class CheckoutStep(ProjectClones clones) : ISoftwareStep
         catch (CoreApiException missing)
         {
             return await context.PerformAgainAsync($"has no repository to check out: {missing.Message}", cancellationToken);
+        }
+
+        if (project.Repos.Count != 1 && !StepTargets.DeclaresRepos(await context.ParcelAsync(cancellationToken)))
+        {
+            return Results.DoneWith(
+                Name,
+                ("reason", $"project '{project.Name}' has {project.Repos.Count} repos, and the parcel's type version declares no '{SoftwareSettings.ReposField}' field to name one"));
         }
 
         if ((await StepTargets.TargetAsync(context, project, clones, cancellationToken)).Lacks(out RepoTarget? target, out DispatchAnswer? pause))

@@ -1,5 +1,9 @@
 using System.Text.Json;
+using Coanda.Core;
 using Coanda.Core.Parcels;
+using Coanda.Core.Projects;
+using Coanda.Core.Projects.Events;
+using Coanda.Core.Registry;
 using Coanda.Daemon.FlowRuns;
 using Coanda.Daemon.SystemSteps;
 using Coanda.Modules.Software;
@@ -8,6 +12,8 @@ using Coanda.Sdk.Commands;
 using Coanda.Sdk.Repositories;
 using Coanda.Tests.Daemon;
 using Coanda.Tests.Daemon.Commands;
+using Coanda.Tests.Daemon.FlowRuns;
+using Fisher;
 
 namespace Coanda.Tests.Modules.Software.Steps;
 
@@ -214,6 +220,48 @@ public sealed class CheckoutStepTests : IAsyncLifetime
             c.StartsWith("branch", StringComparison.Ordinal)
             || c.StartsWith("update-ref refs/heads/", StringComparison.Ordinal)
             || (c.StartsWith("config ", StringComparison.Ordinal) && !c.StartsWith("config -z --name-only --get-regexp", StringComparison.Ordinal)));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task A_parcel_whose_type_declares_no_repos_field_in_a_project_without_exactly_one_repo_answers_done_with_no_checkout(int repos)
+    {
+        const string other = "other";
+        IReadOnlyList<ProjectRepo> held = [.. Enumerable.Range(1, repos).Select(i => new ProjectRepo($"r{i}", $"https://github.com/example/r{i}.git"))];
+        var registered = new ProjectRegistered(Ids.New(), other, held, Principal.LocalOwner.Id, DateTimeOffset.UtcNow);
+        Coanda.Core.Projects.Project project = Coanda.Core.Projects.Project.Create(registered);
+        ProjectModulesSet on = ProjectDecider.SetModules(other, project, [SoftwareSteps.Module], Principal.LocalOwner.Id, registered.RegisteredAt);
+        await using (IDocumentSession session = node.Store.LightweightSession(other))
+        {
+            session.Events.StartStream<Coanda.Core.Projects.Project>(registered.ProjectId, registered, on);
+            await session.SaveChangesAsync(None);
+        }
+
+        await Publishing.FlowAsync(node.Daemon, other, SoftwareNode.Steps);
+        await Publishing.TypeAsync(node.Daemon, other, SoftwareTypes.UnownedTask);
+        Parcel parcel = await node.TaskAsync("Names no repo", other);
+        Assert.Equal(SoftwareTypes.UnownedTask.Hash, parcel.TypeHash);
+        (Guid flowRunId, Guid dispatchId) = await node.HeldAsync(parcel.Id, "checkout", other);
+        runner.ForgetCommands();
+
+        JsonElement result = Done(await node.DispatchAsync(SoftwareSteps.Checkout, parcel.Id, flowRunId, dispatchId, other));
+
+        Assert.False(result.TryGetProperty("head", out _));
+        Assert.Equal($"project 'other' has {repos} repos, and the parcel's type version declares no 'repos' field to name one", result.GetProperty("reason").GetString());
+        Assert.Empty(runner.Commands);
+    }
+
+    [Fact]
+    public async Task A_parcel_whose_type_declares_no_repos_field_in_a_project_with_one_repo_is_checked_out()
+    {
+        await Publishing.TypeAsync(node.Daemon, Project, SoftwareTypes.UnownedTask);
+        Parcel parcel = await node.TaskAsync("From before the field");
+        Assert.Equal(SoftwareTypes.UnownedTask.Hash, parcel.TypeHash);
+        Guid flowRunId = (await node.HeldAsync(parcel.Id, "checkout")).FlowRunId;
+        parcelIds[flowRunId] = parcel.Id;
+
+        Assert.Equal(Head, Done(await DispatchAsync(flowRunId)).GetProperty("head").GetString());
     }
 
     /// <summary>The settings a command gives git through <c>GIT_CONFIG_COUNT</c>, by key.</summary>

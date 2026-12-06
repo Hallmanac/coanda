@@ -124,6 +124,10 @@ public static class StepTargets
         };
     }
 
+    /// <summary>Whether the parcel's type version declares the <see cref="SoftwareSettings.ReposField"/> field, empty or not.</summary>
+    public static bool DeclaresRepos(CoreParcel parcel) =>
+        parcel.Fields.Any(f => string.Equals(f.Name, SoftwareSettings.ReposField, StringComparison.Ordinal));
+
     /// <summary>The repo the task works in, as <see cref="TargetAsync"/> finds it.</summary>
     public static async Task<Needed<CoreRepo>> RepoAsync(StepContext context, CoreProject project, CancellationToken cancellationToken)
     {
