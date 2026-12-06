@@ -205,9 +205,48 @@ public sealed class ContextSourceTests
 
         Assert.Equal("Source open parcels of type decision:", lines[0]);
         Assert.Equal("- 3 earlier created open parcels of type decision were left out", lines[1]);
-        Assert.Equal(ContextAssembler.OpenParcelLimit, lines.Length - 2);
+        Assert.Equal(FlowSource.DefaultLimit, lines.Length - 2);
         Assert.Equal($"- parcel {Id(4)}, stage build, title `Decision 4`", lines[2]);
         Assert.Equal($"- parcel {Id(53)}, stage build, title `Decision 53`", lines[^1]);
+    }
+
+    [Fact]
+    public void A_type_source_declaring_the_ceiling_lists_all_sixty_open_parcels_where_one_declaring_none_lists_the_newest_fifty()
+    {
+        Parcel[] open = [.. Enumerable.Range(1, 60).Select(n => ParcelOf(Id(n), "decision", $"Decision {n}", n))];
+        SourceReads reads = Reads(parcels: [.. open.Reverse()], resolved: ["decision"]);
+
+        string[] all = SourceLines(Own(), StepWith(new FlowSource { Type = "decision", Limit = FlowSource.LimitCeiling }), reads);
+
+        Assert.Equal(
+            ["Source open parcels of type decision:", .. Enumerable.Range(1, 60).Select(n => $"- parcel {Id(n)}, stage build, title `Decision {n}`")],
+            all);
+
+        string[] newest = SourceLines(Own(), StepWith(new FlowSource { Type = "decision" }), reads);
+
+        Assert.Equal(
+            [
+                "Source open parcels of type decision:",
+                "- 10 earlier created open parcels of type decision were left out",
+                .. Enumerable.Range(11, 50).Select(n => $"- parcel {Id(n)}, stage build, title `Decision {n}`"),
+            ],
+            newest);
+    }
+
+    [Fact]
+    public void A_type_source_declaring_a_limit_below_the_open_count_lists_that_many_of_the_newest_and_says_how_many_were_left_out()
+    {
+        Parcel[] open = [.. Enumerable.Range(1, 8).Select(n => ParcelOf(Id(n), "decision", $"Decision {n}", n))];
+
+        string[] lines = SourceLines(Own(), StepWith(new FlowSource { Type = "decision", Limit = 5 }), Reads(parcels: open, resolved: ["decision"]));
+
+        Assert.Equal(
+            [
+                "Source open parcels of type decision:",
+                "- 3 earlier created open parcels of type decision were left out",
+                .. Enumerable.Range(4, 5).Select(n => $"- parcel {Id(n)}, stage build, title `Decision {n}`"),
+            ],
+            lines);
     }
 
     [Fact]
