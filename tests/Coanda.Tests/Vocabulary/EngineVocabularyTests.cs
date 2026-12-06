@@ -1,18 +1,20 @@
+using System.Text.Json;
 using Coanda.Tests.Sdk;
 
 namespace Coanda.Tests.Vocabulary;
 
 /// <summary>
-/// The boundary rule's vocabulary test: Core, the daemon, the CLI, and the SDK's contract name no domain
-/// noun except where an entry of <see cref="Allowed"/> allows it. Every entry names its file, the nouns it
-/// allows there, and its reason. A domain-sense entry is a recorded exception with the condition that
+/// The boundary rule's vocabulary test: Core, the daemon, the CLI, and the whole SDK name no domain noun, and
+/// no module bundled under src by the name its module.json gives it, except where an entry of
+/// <see cref="Allowed"/> allows it. Every entry names its file, the nouns or module names it allows there, and
+/// its reason. A domain-sense entry is a recorded exception with the condition that
 /// ends it; an other-sense entry names the one declared name or literal it allows, which renaming would
 /// change a stored shape, a module API document, hashed definition content, or a name Coanda does not own.
 /// </summary>
 public sealed class EngineVocabularyTests
 {
     /// <summary>The folders searched, from the repository's root.</summary>
-    private static readonly string[] Searched = ["src/Coanda.Core", "src/Coanda.Daemon", "src/Coanda.Cli", "src/Coanda.Sdk/Contract"];
+    private static readonly string[] Searched = ["src/Coanda.Core", "src/Coanda.Daemon", "src/Coanda.Cli", "src/Coanda.Sdk"];
 
     /// <summary>The one file in which the host composes the modules, which plan section 2.3 lets name a module and which is not engine code.</summary>
     private const string CompositionFile = "src/Coanda.Cli/ModuleComposition.cs";
@@ -21,7 +23,7 @@ public sealed class EngineVocabularyTests
     [
         AllowedUse.DomainSense(
             "src/Coanda.Daemon/SystemSteps/UnprefixedSoftwareSteps.cs",
-            ["worktree", "merge", "rebase"],
+            ["worktree", "merge", "rebase", "pr", "software"],
             "It maps the software module's five earlier unprefixed step names (plan section 3.2 item 7, ruling 2), because a stored flow keeps its content and its hash.",
             "It ends when no stored flow run or agent in a live node home names the earlier form."),
         AllowedUse.DomainSense(
@@ -31,11 +33,11 @@ public sealed class EngineVocabularyTests
             "It ends when no stored flow run or agent in a live node home names the earlier form."),
         AllowedUse.DomainSense(
             "src/Coanda.Daemon/Store/EarlierShapes.cs",
-            ["branch", "build", "test"],
-            "The members of a registration stored before repos, which the earlier-shape check names so a home holding one is refused with a rebuild.",
-            "It ends when the daemon no longer recognizes a registration from before repos as an earlier shape.",
+            ["branch", "build", "test", "checks"],
+            "The members of a registration stored before repos, and the stored event type that set a merge's required checks before module settings, which the earlier-shape check names so a home holding one is refused with a rebuild.",
+            "It ends when the daemon no longer recognizes a registration from before repos, or that event, as an earlier shape.",
             NounSite.Literal,
-            ["primaryBranch", "buildCommand", "testCommand"]),
+            ["primaryBranch", "buildCommand", "testCommand", "project_required_checks_set"]),
         AllowedUse.OtherSense(
             "src/Coanda.Daemon/Store/RecordExportFile.cs",
             ["build"],
@@ -54,7 +56,34 @@ public sealed class EngineVocabularyTests
             NounSite.Literal,
             ["test"],
             "The shell builtin test, a name Coanda does not own."),
+        AllowedUse.OtherSense(
+            "src/Coanda.Daemon/Executors/ClaudeCode/ShellWords.cs",
+            ["eval"],
+            NounSite.Literal,
+            ["eval"],
+            "The shell builtin eval, a name Coanda does not own."),
+        AllowedUse.OtherSense(
+            "src/Coanda.Daemon/Executors/ClaudeCode/DetachedProcess.cs",
+            ["thread"],
+            NounSite.DeclaredName,
+            ["InitializeProcThreadAttributeList", "UpdateProcThreadAttribute", "DeleteProcThreadAttributeList"],
+            "Three kernel32 functions, declared under their Win32 names so the import binds to them by name: names Coanda does not own."),
+        AllowedUse.OtherSense(
+            "src/Coanda.Daemon/Executors/ClaudeCode/DetachedProcess.cs",
+            ["thread"],
+            NounSite.DeclaredName,
+            ["hThread", "dwThreadId"],
+            "Members of Win32's PROCESS_INFORMATION, kept under the names the documented structure gives them: names Coanda does not own."),
+        AllowedUse.OtherSense(
+            "src/Coanda.Daemon/Executors/ClaudeCode/ClaudeCodeInvocation.cs",
+            ["pr"],
+            NounSite.Literal,
+            ["pr"],
+            "The pr key of Claude Code's attribution setting, a name Coanda does not own."),
     ];
+
+    /// <summary>The name of every module whose module.json lies under src, read once.</summary>
+    private static readonly Lazy<string[]> ModuleNames = new(ReadModuleNames);
 
     [Fact]
     public void The_engine_names_no_domain_noun_that_no_entry_allows()
@@ -116,12 +145,25 @@ public sealed class EngineVocabularyTests
     }
 
     [Fact]
+    public void A_literal_naming_a_module_read_from_its_module_json_is_reported()
+    {
+        Assert.All(ModuleNames.Value, name =>
+        {
+            string source = $"static class C\n{{\n    const string Said = \"switch on {name} first\";\n}}\n";
+
+            NounHit hit = Assert.Single(DomainNounMatcher.Find("src/Sample.cs", source, ModuleNames.Value), hit => hit.Noun == name);
+            Assert.Equal(new NounHit("src/Sample.cs", 3, name, NounSite.Literal, $"switch on {name} first"), hit);
+        });
+    }
+
+    [Fact]
     public void Every_entry_names_a_listed_noun_and_a_reason()
     {
+        string[] listed = [.. DomainNounMatcher.NounList, .. ModuleNames.Value];
         Assert.All(Allowed, entry =>
         {
             Assert.NotEmpty(entry.Nouns);
-            Assert.All(entry.Nouns, noun => Assert.Contains(noun, DomainNounMatcher.NounList));
+            Assert.All(entry.Nouns, noun => Assert.Contains(noun, listed));
             Assert.False(string.IsNullOrWhiteSpace(entry.Reason));
         });
     }
@@ -131,7 +173,7 @@ public sealed class EngineVocabularyTests
     {
         foreach (string file in SearchedFiles())
         {
-            foreach (NounHit hit in DomainNounMatcher.Find(file, File.ReadAllText(RepositoryFiles.PathOf(file))))
+            foreach (NounHit hit in DomainNounMatcher.Find(file, File.ReadAllText(RepositoryFiles.PathOf(file)), ModuleNames.Value))
             {
                 yield return hit;
             }
@@ -161,6 +203,34 @@ public sealed class EngineVocabularyTests
     {
         string first = Path.GetRelativePath(folder, file).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
         return first is "bin" or "obj";
+    }
+
+    /// <summary>
+    /// The name of every module whose module.json lies under src outside a project's build output, failing when
+    /// there is none, since a search for no module's name would pass whatever the engine names.
+    /// </summary>
+    private static string[] ReadModuleNames()
+    {
+        string src = RepositoryFiles.PathOf("src");
+        string[] names =
+        [
+            .. Directory.EnumerateFiles(src, "module.json", SearchOption.AllDirectories)
+                .Where(file => !Path.GetRelativePath(src, file).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(part => part is "bin" or "obj"))
+                .Select(NameOf)
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal),
+        ];
+
+        Assert.True(names.Length > 0, "No module.json under src names a module, so the search for a module's name would find nothing.");
+        return names;
+    }
+
+    private static string NameOf(string moduleJson)
+    {
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(moduleJson));
+        return document.RootElement.TryGetProperty("name", out JsonElement name) && name.GetString() is { Length: > 0 } text
+            ? text
+            : throw new InvalidOperationException($"{moduleJson} names no module.");
     }
 
     /// <summary>

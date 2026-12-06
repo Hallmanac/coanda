@@ -93,6 +93,33 @@ public sealed class DomainNounMatcherTests
     public void It_reports_github_in_a_literal(string literal) =>
         Assert.Equal([("GitHub", literal)], Hits($"static class C {{ const string S = \"{literal}\"; }}").Select(hit => (hit.Noun, hit.Text)));
 
+    [Theory]
+    [InlineData("open-pr", "pr")]
+    [InlineData("OpenPrs", "pr")]
+    [InlineData("a comment", "comment")]
+    [InlineData("threadAttributes", "thread")]
+    [InlineData("mentions", "mention")]
+    [InlineData("required-checks", "checks")]
+    [InlineData("evals", "eval")]
+    [InlineData("the guard judges", "judge")]
+    [InlineData("scores", "score")]
+    public void It_reports_each_phase_five_noun_in_a_literal(string literal, string noun) =>
+        Assert.Equal([(noun, literal)], Hits($"static class C {{ const string S = \"{literal}\"; }}").Select(hit => (hit.Noun, hit.Text)));
+
+    [Fact]
+    public void It_reports_nothing_for_the_singular_check()
+    {
+        Assert.Empty(Hits("static class C { static bool Check(int checkCount) => \"check\".Length == checkCount; }"));
+    }
+
+    [Fact]
+    public void It_reports_the_names_it_is_given_as_words()
+    {
+        IReadOnlyList<NounHit> hits = DomainNounMatcher.Find(File, "static class C { const string S = \"software\"; const string T = \"softwares, softwareish\"; int SoftwareSteps; }", ["software"]);
+
+        Assert.Equal([("software", NounSite.DeclaredName, "SoftwareSteps"), ("software", NounSite.Literal, "software")], hits.Select(hit => (hit.Noun, hit.Site, hit.Text)));
+    }
+
     [Fact]
     public void It_reports_the_names_a_file_declares_of_every_kind()
     {

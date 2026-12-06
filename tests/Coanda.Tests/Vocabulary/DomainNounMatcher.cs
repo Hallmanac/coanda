@@ -61,6 +61,14 @@ public static partial class DomainNounMatcher
         Single("lesson", "lessons"),
         Single("evaluation", "evaluations"),
         Single("epic", "epics"),
+        Single("pr", "prs"),
+        Single("comment", "comments"),
+        Single("thread", "threads"),
+        Single("mention", "mentions"),
+        PluralOnly("checks"),
+        Single("eval", "evals"),
+        Single("judge", "judges"),
+        Single("score", "scores"),
     ];
 
     /// <summary>The nouns as the list names them.</summary>
@@ -71,7 +79,15 @@ public static partial class DomainNounMatcher
     /// naming the file, when the source parses with an error, because a parse that recovers may drop
     /// declarations and so hide a noun.
     /// </summary>
-    public static IReadOnlyList<NounHit> Find(string file, string source)
+    public static IReadOnlyList<NounHit> Find(string file, string source) =>
+        Find(file, source, []);
+
+    /// <summary>
+    /// The domain nouns in <paramref name="source"/>, as <see cref="Find(string, string)"/> finds them, and each of
+    /// <paramref name="names"/> where the source holds it as a word or, when it splits into several, as those words
+    /// side by side, ignoring case. A hit on one of <paramref name="names"/> carries the name as its noun.
+    /// </summary>
+    public static IReadOnlyList<NounHit> Find(string file, string source, IReadOnlyList<string> names)
     {
         SyntaxTree tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview), file);
         Diagnostic[] errors = [.. tree.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)];
@@ -81,16 +97,17 @@ public static partial class DomainNounMatcher
                 $"{file} parses with an error, so its declarations cannot be trusted: {string.Join("; ", errors.Select(error => error.ToString()))}");
         }
 
+        (string Noun, string[][] Words)[] nouns = [.. Nouns, .. names.Select(AsWords)];
         List<NounHit> hits = [];
         SyntaxNode root = tree.GetRoot();
         foreach (SyntaxToken name in DeclaredNames(root))
         {
-            AddHits(hits, tree, file, name, name.ValueText, NounSite.DeclaredName);
+            AddHits(hits, nouns, tree, file, name, name.ValueText, NounSite.DeclaredName);
         }
 
         foreach (SyntaxToken literal in root.DescendantTokens().Where(IsLiteral))
         {
-            AddHits(hits, tree, file, literal, literal.ValueText, NounSite.Literal);
+            AddHits(hits, nouns, tree, file, literal, literal.ValueText, NounSite.Literal);
         }
 
         return [.. hits.OrderBy(hit => hit.Line).ThenBy(hit => hit.Noun, StringComparer.Ordinal)];
@@ -108,24 +125,24 @@ public static partial class DomainNounMatcher
     public static IReadOnlyList<NounInText> NounsIn(string text)
     {
         IReadOnlyList<string> words = Words(text);
-        return [.. Matches(words).Select(match => new NounInText(match.Noun, string.Join(" ", words.Skip(match.At).Take(match.Length))))];
+        return [.. Matches(words, Nouns).Select(match => new NounInText(match.Noun, string.Join(" ", words.Skip(match.At).Take(match.Length))))];
     }
 
-    private static void AddHits(List<NounHit> hits, SyntaxTree tree, string file, SyntaxToken token, string text, NounSite site)
+    private static void AddHits(List<NounHit> hits, (string Noun, string[][] Words)[] nouns, SyntaxTree tree, string file, SyntaxToken token, string text, NounSite site)
     {
         IReadOnlyList<string> words = Words(text);
-        foreach ((string noun, int at, int _) in Matches(words))
+        foreach ((string noun, int at, int _) in Matches(words, nouns))
         {
             hits.Add(new NounHit(file, LineOf(tree, token, words[at], at, words), noun, site, text));
         }
     }
 
     /// <summary>Each noun that starts at a word, with the word's index and the number of words its matching form spans.</summary>
-    private static IEnumerable<(string Noun, int At, int Length)> Matches(IReadOnlyList<string> words)
+    private static IEnumerable<(string Noun, int At, int Length)> Matches(IReadOnlyList<string> words, (string Noun, string[][] Words)[] nouns)
     {
         for (int at = 0; at < words.Count; at++)
         {
-            foreach ((string noun, string[][] forms) in Nouns)
+            foreach ((string noun, string[][] forms) in nouns)
             {
                 if (forms.FirstOrDefault(form => StartsAt(words, at, form)) is { } form)
                 {
@@ -227,6 +244,14 @@ public static partial class DomainNounMatcher
 
     private static (string, string[][]) Single(string singular, string plural) =>
         (singular, [[singular], [plural]]);
+
+    /// <summary>A name matched as the words it splits into, side by side, with no plural.</summary>
+    private static (string, string[][]) AsWords(string name) =>
+        (name, [[.. Words(name)]]);
+
+    /// <summary>A noun matched in its plural alone, as checks is, whose singular check is a word of the engine's own.</summary>
+    private static (string, string[][]) PluralOnly(string plural) =>
+        (plural, [[plural]]);
 
     [GeneratedRegex(@"\\.")]
     private static partial Regex Escapes();

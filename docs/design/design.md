@@ -984,9 +984,10 @@ the step kinds, trigger, paused, module, dispatch, watch request, feed), plus no
 the one sense of a named remote that carries the ledger, ledger, claim, member, owner, role,
 principal, setting, credential profile, executor, session, artifact, measurement, and the five
 vendor-neutral tool names. A domain's nouns fail it. The list to start with is task, idea,
-discovery, review, build, fix, test, the gates step, branch, worktree, pull request, merge, rebase,
-diff, GitHub, issue, card, decision, lesson, evaluation, and epic. Git passes only as the ledger's
-carrier: a ref, a fetch, a push, a clone.
+discovery, review, build, fix, test, the gates step, branch, worktree, pull request, PR, merge,
+rebase, diff, GitHub, issue, card, comment, thread, mention, checks (the plural alone, since a check
+is the engine's own word), decision, lesson, evaluation, eval, judge, score, and epic. Git passes
+only as the ledger's carrier: a ref, a fetch, a push, a clone.
 
 **The need test.** At least one of two things is true.
 
@@ -1022,8 +1023,10 @@ generic" is how a thing that belongs in a module gets into the engine.
 **How it is checked.**
 
 1. **The vocabulary test** is a test in the test project. It searches the engine's projects (Core,
-   Daemon, Cli, and the Sdk's contract) for the domain noun list and passes only when every hit is
-   in the exception list. The phase 3 sweep ran this search by hand for Core.
+   Daemon, Cli, and the whole Sdk, not only its contract) for the domain noun list, and for the name
+   of every module bundled in the repository's source, read from that module's `module.json`, so the
+   engine naming a module fails it as a domain noun does. It passes only when every hit is in the
+   exception list. The phase 3 sweep ran this search by hand for Core.
 2. **The reference test** is the test that holds every project to its allowed references. Core
    references no Coanda project, the SDK references none, the daemon references Core and the SDK
    only, and a module is referenced only by the host, in one file.
