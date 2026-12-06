@@ -32,6 +32,18 @@ public sealed class HostedModules(IReadOnlyDictionary<string, ModuleHostAdapter>
     public IReadOnlyCollection<string> Names => adapters.Keys.ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
+    /// What a refusal says the node hosts, given the names of the modules it hosts: <c>hosts no module</c>, or
+    /// <c>hosts 'a', 'b'</c> in ordinal order.
+    /// </summary>
+    public static string Listing(IEnumerable<string> hosted)
+    {
+        string[] names = [.. hosted.Order(StringComparer.Ordinal)];
+        return names.Length == 0
+            ? "hosts no module"
+            : $"hosts {string.Join(", ", names.Select(m => $"'{m}'"))}";
+    }
+
+    /// <summary>
     /// Waits on every module's health and asks it to describe itself, refusing an answer that names a
     /// step without the module's own prefix, or an argument, result, or setting's schema the daemon
     /// cannot read or that refers to anything outside its own document, and a hosted module that a
