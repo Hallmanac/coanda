@@ -48,7 +48,7 @@ public sealed class ModuleImportTests
     public static TheoryData<DefinitionKind, string, string> HashesOnMain() => new()
     {
         { DefinitionKind.ParcelType, "idea", "ba8ba31be0a921be" },
-        { DefinitionKind.ParcelType, "task", "3e16509d2543dbb9" },
+        { DefinitionKind.ParcelType, "task", "2a4ba0903f0321be" },
         { DefinitionKind.Flow, "build", "96172170513f94b9" },
         { DefinitionKind.Flow, "merge", "3ea9bf7b75a6e9f4" },
         { DefinitionKind.Flow, "rebase", "fcea4a4c035a0144" },

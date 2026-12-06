@@ -81,5 +81,8 @@
       "Owner": "software",
       "Tag": true
     }
+  ],
+  "ReleasingResolutions": [
+    "completed"
   ]
 }

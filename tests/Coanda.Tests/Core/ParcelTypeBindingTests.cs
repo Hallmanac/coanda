@@ -13,7 +13,7 @@ public sealed class ParcelTypeBindingTests
     /// The shipped task without the gate bindings it ships with, so a test binds only the gates it names,
     /// and without the fields those bindings enforce, which a type may not declare unenforced.
     /// </summary>
-    private static readonly ParcelType Ungated = SoftwareTypes.Task with { GateBindings = [], Fields = [] };
+    private static readonly ParcelType Ungated = PreviousTypes.TaskBeforeRelease with { GateBindings = [], Fields = [] };
 
     [Fact]
     public void The_shipped_task_binds_build_to_build_and_the_shipped_idea_binds_discovery_to_discovery_and_nothing_else()
