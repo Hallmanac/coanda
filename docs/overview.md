@@ -68,7 +68,8 @@ Phase 0: build from source with the .NET 11 SDK (`dotnet build`), then run
   `coa project module select-profile <project> <module> <profile>`,
   `coa project module show <project> <module>`
 - `coa parcel add`, `coa parcel list`, `coa parcel show <id>`, `coa parcel move <id> <stage>`,
-  `coa parcel close <id>`, `coa parcel claim <id>`, `coa parcel relate <id> --blocked-by <other>`
+  `coa parcel close <id>`, `coa parcel claim <id>`, `coa parcel relate <id> --blocked-by <other>`,
+  `coa parcel migrate <id>`
 
   `coa parcel relate` records that another parcel of the project blocks a parcel, so a flow bound to a
   stage the parcel enters later waits until the blocker closes with a resolution its type lists as
@@ -78,6 +79,15 @@ Phase 0: build from source with the .NET 11 SDK (`dotnet build`), then run
   the parcel itself or one the project does not hold, when the parcel is closed, and when the same
   relation is already recorded. `coa parcel show` prints the parcel's relations and its origin, the
   recorded text of what created it when a person's add did not.
+
+  `coa parcel migrate` moves an open parcel onto the version of its type the project holds now, since a
+  parcel otherwise keeps the version it was created under for its moves, gates, fields, and derives. It
+  prints the type with the version the parcel left and the version it keeps, in the `type@hash` form
+  `coa parcel show` prints. It is refused, recording nothing, when the project resolves no version of the
+  type, when the parcel's stage is not a stage of the version held now or is its terminal stage, when the
+  parcel is closed, when a flow run is live on it (stop the flow run first), and when a field the parcel
+  holds a value in is declared by the version held now with another kind. A parcel already at that version
+  is left as it is.
 
   `coa parcel list --json` writes the parcels to standard output as one JSON array and nothing else,
   for a script to parse instead of the table. Each element is the loopback API's parcel view, the one
