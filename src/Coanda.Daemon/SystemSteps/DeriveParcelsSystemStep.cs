@@ -20,14 +20,22 @@ namespace Coanda.Daemon.SystemSteps;
 /// parcel naming the flow run in the save that creates it. An entry may also hold a <c>fields</c> object, whose
 /// members name fields of the entry's type and hold values in the form <c>parcel.set-field</c> takes them
 /// (<c>{ "text": "..." }</c>, <c>{ "items": ["..."] }</c>, or <c>{ "reference": { "id": "...", "url": "..." } }</c>);
-/// a derived parcel is created with those field values, recorded in the same save. Every entry is checked before
-/// any is created: its type is one the type version the flow run's parcel recorded may derive, and one the project
-/// resolves, its title is one the parcel decider accepts, and each of its field values is one the parcel decider
-/// would let the step's principal set; an entry refused pauses the flow run and creates nothing.
+/// a derived parcel is created with those field values, recorded in the same save. An entry may also hold a
+/// <c>blockedBy</c> array of the 1-based positions of earlier entries of the same list; its parcel is created blocked
+/// by the parcel derived from each, recording one blocked-by relation to each in the same save, so the order a list
+/// gives its entries travels as relations. Naming only earlier entries keeps the relations acyclic, and since the
+/// entries are created in list order, each blocker exists when its dependent is created. Such a relation holds back
+/// the flow bound to a stage the derived parcel later enters, as any blocked-by does, but not a flow bound to the
+/// entry stage it is created at, which starts as it would on a parcel blocked by nothing. Every entry is checked
+/// before any is created: its type is one the type version the flow run's parcel recorded may derive, and one the
+/// project resolves, its title is one the parcel decider accepts, each of its field values is one the parcel decider
+/// would let the step's principal set, and its <c>blockedBy</c> names distinct earlier positions; an entry refused
+/// pauses the flow run and creates nothing.
 /// <para>
 /// Each derived parcel records an origin naming the answer it came from (<see cref="OriginOf"/>), so
 /// performing the step again on an answer already derived from, after a restart or a resume, reuses the
-/// parcels already created, without setting any field on them again, and creates only the missing ones. The
+/// parcels already created, without setting any field or recording any relation on them again, and creates only
+/// the missing ones, each blocked by the parcels, found or created, of the positions its entry names. The
 /// parcels are created as a Member-role principal named for the flow run (<see cref="PrincipalFor"/>), since
 /// <c>parcel.add</c> is open to people only; every read is made as the flow run's own principal. Neither the principal's id nor an origin
 /// carries any text from the answer.
@@ -45,6 +53,9 @@ public sealed class DeriveParcelsSystemStep(ParcelService parcels, FlowRunServic
 
     /// <summary>An entry's member that holds the values its parcel is created with, by field name.</summary>
     public const string FieldsMember = "fields";
+
+    /// <summary>An entry's member that lists the 1-based positions of the earlier entries whose parcels block its own.</summary>
+    public const string BlockedByMember = "blockedBy";
 
     /// <summary>The most entries one answer may list.</summary>
     public const int MaxEntries = 50;
@@ -96,7 +107,7 @@ public sealed class DeriveParcelsSystemStep(ParcelService parcels, FlowRunServic
         foreach (JsonElement listedEntry in listed.EnumerateArray())
         {
             position++;
-            (Entry? entry, string? refusal, string? lever) = await CheckAsync(request, parcelType, listedEntry, cancellationToken);
+            (Entry? entry, string? refusal, string? lever) = await CheckAsync(request, parcelType, listedEntry, position, cancellationToken);
             if (entry is null)
             {
                 return Paused(request, from, $"entry {position} of the answer of step '{from}' {refusal}", lever);
@@ -107,17 +118,22 @@ public sealed class DeriveParcelsSystemStep(ParcelService parcels, FlowRunServic
 
         Principal creator = PrincipalFor(request.FlowRunId);
         var derivedFrom = new DerivedFrom(request.ParcelId, request.FlowRunId);
-        JsonArray ids = [];
+        // The parcel of each position so far, whether found by origin or created here, so an entry an earlier
+        // performance did not reach is blocked by the parcels that performance created.
+        List<Guid> derivedIds = [];
         position = 0;
         foreach (Entry entry in entries)
         {
             position++;
             string origin = OriginOf(request.FlowRunId, from, visit, position);
             Parcel derived = await parcels.FindByOriginAsync(request.Principal, request.Project, origin, cancellationToken)
-                ?? await parcels.AddAsync(creator, request.Project, entry.Type.Name, entry.Title, null, origin, derivedFrom, entry.Fields, cancellationToken);
-            ids.Add(derived.Id.ToString());
+                ?? await parcels.AddAsync(
+                    creator, request.Project, entry.Type.Name, entry.Title, null, origin, derivedFrom, entry.Fields,
+                    [.. entry.BlockedBy.Select(blocker => derivedIds[blocker - 1])], cancellationToken);
+            derivedIds.Add(derived.Id);
         }
 
+        JsonArray ids = [.. derivedIds.Select(id => (JsonNode?)id.ToString())];
         return SystemStepAnswer.DoneWith(Name, (FromArgument, from), (ParcelIdsMember, ids));
     }
 
@@ -143,17 +159,18 @@ public sealed class DeriveParcelsSystemStep(ParcelService parcels, FlowRunServic
     }
 
     /// <summary>
-    /// The type, the trimmed title, and the field values an entry derives, or what refuses it: an entry that is not
-    /// an object with a string <c>type</c> and a string <c>title</c>, a type <paramref name="parcelType"/> does not list
-    /// as one it may derive or the project does not resolve, a title the parcel decider refuses, or a <c>fields</c>
-    /// member <see cref="CheckFields"/> refuses. When
+    /// The type, the trimmed title, the field values, and the blocking positions an entry derives, or what refuses it:
+    /// an entry that is not an object with a string <c>type</c> and a string <c>title</c>, a type
+    /// <paramref name="parcelType"/> does not list as one it may derive or the project does not resolve, a title the
+    /// parcel decider refuses, a <c>fields</c> member <see cref="CheckFields"/> refuses, or a <c>blockedBy</c> member
+    /// <see cref="CheckBlockedBy"/> refuses for the entry at <paramref name="position"/>. When
     /// <paramref name="parcelType"/> is an earlier version of a type whose version the project holds now may
     /// derive the entry's type, the refusal says so, since a parcel keeps the type version it was created under,
     /// and it carries the lever <see cref="FlowRunLevers.TypeVersionKept"/> in place of a resume no change can
     /// make succeed.
     /// </summary>
     private async Task<(Entry? Entry, string? Refusal, string? Lever)> CheckAsync(
-        SystemStepDispatch request, ParcelType parcelType, JsonElement entry, CancellationToken cancellationToken)
+        SystemStepDispatch request, ParcelType parcelType, JsonElement entry, int position, CancellationToken cancellationToken)
     {
         if (entry.ValueKind != JsonValueKind.Object)
         {
@@ -202,9 +219,57 @@ public sealed class DeriveParcelsSystemStep(ParcelService parcels, FlowRunServic
         }
 
         (IReadOnlyList<(string Field, FieldValue Value)> fields, string? fieldRefusal) = CheckFields(request, type, entry);
-        return fieldRefusal is null
-            ? (new Entry(type, title, fields), null, null)
-            : (null, fieldRefusal, null);
+        if (fieldRefusal is not null)
+        {
+            return (null, fieldRefusal, null);
+        }
+
+        (IReadOnlyList<int> blockedBy, string? blockedByRefusal) = CheckBlockedBy(entry, position);
+        return blockedByRefusal is null
+            ? (new Entry(type, title, fields, blockedBy), null, null)
+            : (null, blockedByRefusal, null);
+    }
+
+    /// <summary>
+    /// The 1-based positions of the earlier entries an entry's <c>blockedBy</c> member names, in the order it lists them,
+    /// or what refuses it: a <c>blockedBy</c> that is not an array of integers, <c>null</c> included, a position that
+    /// is not one of an entry listed before the entry at <paramref name="position"/>, or a position named twice. An
+    /// entry with no <c>blockedBy</c> member, or an empty one, is blocked by no entry.
+    /// </summary>
+    private static (IReadOnlyList<int> BlockedBy, string? Refusal) CheckBlockedBy(JsonElement entry, int position)
+    {
+        if (!entry.TryGetProperty(BlockedByMember, out JsonElement listed))
+        {
+            return ([], null);
+        }
+
+        if (listed.ValueKind != JsonValueKind.Array
+            || !listed.EnumerateArray().All(item => item.ValueKind == JsonValueKind.Number && item.TryGetInt32(out _)))
+        {
+            return ([], $"has a '{BlockedByMember}' member that is not an array of the positions of earlier entries, counting from 1.");
+        }
+
+        List<int> blockers = [];
+        foreach (JsonElement item in listed.EnumerateArray())
+        {
+            int blocker = item.GetInt32();
+            if (blocker < 1 || blocker >= position)
+            {
+                string earlier = position == 1
+                    ? "the first entry is blocked by no entry of the list."
+                    : $"an entry is blocked only by entries listed before it, here 1 to {position - 1}.";
+                return ([], $"names {blocker} in its '{BlockedByMember}', which is not the position of an earlier entry; {earlier}");
+            }
+
+            if (blockers.Contains(blocker))
+            {
+                return ([], $"names {blocker} more than once in its '{BlockedByMember}'.");
+            }
+
+            blockers.Add(blocker);
+        }
+
+        return (blockers, null);
     }
 
     /// <summary>
@@ -323,8 +388,11 @@ public sealed class DeriveParcelsSystemStep(ParcelService parcels, FlowRunServic
             : FieldValue.OfReference(id, url);
     }
 
-    /// <summary>A checked entry: the type and the trimmed title its parcel is created with, and the field values it holds.</summary>
-    private sealed record Entry(ParcelType Type, string Title, IReadOnlyList<(string Field, FieldValue Value)> Fields);
+    /// <summary>
+    /// A checked entry: the type and the trimmed title its parcel is created with, the field values it holds, and the
+    /// 1-based positions of the earlier entries whose parcels block it.
+    /// </summary>
+    private sealed record Entry(ParcelType Type, string Title, IReadOnlyList<(string Field, FieldValue Value)> Fields, IReadOnlyList<int> BlockedBy);
 
     private static bool MayDerive(ParcelType parcelType, string typeName) =>
         parcelType.Derives.Any(derived => DefinitionResolution.SameName(derived, typeName));
