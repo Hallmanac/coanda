@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Coanda.Core.FlowRuns;
 using Coanda.Core.FlowRuns.Events;
 using Coanda.Core.Flows;
@@ -63,14 +62,8 @@ public static class UnprefixedSoftwareSteps
     public static StepResult OpenPrResult(FlowStep step, StepResult result) =>
         step.SystemStep == UnprefixedOpenPr
         && result.Verdict == OpenedVerdict
-        && RoutesOn(step, SystemStepAnswer.DoneVerdict)
-        && !RoutesOn(step, OpenedVerdict)
+        && SystemStepAnswer.RoutesOn(step, SystemStepAnswer.DoneVerdict)
+        && !SystemStepAnswer.RoutesOn(step, OpenedVerdict)
             ? result with { Verdict = SystemStepAnswer.DoneVerdict }
             : result;
-
-    private static bool RoutesOn(FlowStep step, string verdict) =>
-        step.Transitions.Any(t =>
-            t.Field == SystemStepAnswer.Verdict
-            && t.Value.ValueKind == JsonValueKind.String
-            && t.Value.GetString() == verdict);
 }
