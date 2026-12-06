@@ -595,13 +595,13 @@ public sealed class DeriveParcelsFlowRunTests
     }
 
     [Fact]
-    public async Task A_parcel_created_before_its_type_could_derive_pauses_saying_it_keeps_the_earlier_version_with_a_lever_to_add_a_new_parcel()
+    public async Task A_parcel_created_before_its_type_could_derive_pauses_saying_it_keeps_the_earlier_version_and_derives_once_migrated()
     {
         ParcelType before = Source with { Name = "elder", Derives = [] };
         ParcelType after = before with { Derives = ["piece"] };
         Flow flow = Split(Flow.End) with { Accepts = [before.Name] };
         using var temp = new TemporaryHome();
-        await using RunningDaemon daemon = await StartAsync(temp);
+        await using RunningDaemon daemon = await StartAsync(temp, spawns: 2);
         using var client = new DaemonClient(temp.Home);
         await Publishing.TypeAsync(daemon, Project, before);
         await Publishing.FlowAsync(daemon, Project, flow);
@@ -614,11 +614,24 @@ public sealed class DeriveParcelsFlowRunTests
         Assert.Equal("derive", paused.CurrentStep);
         Assert.Equal(
             "Step 'derive' could not derive parcels: entry 1 of the answer of step 'plan' names the type 'piece', which the flow run's parcel's type 'elder' "
-            + $"does not list as one it may derive; it declares no type it may derive. The parcel was created under version {before.Hash} of its type and keeps "
-            + $"that version, so the version {after.Hash} the project holds now, which may derive 'piece', does not apply to it; resuming cannot derive from this parcel.",
+            + $"does not list as one it may derive; it declares no type it may derive. The parcel keeps version {before.Hash} of its type, so the version "
+            + $"{after.Hash} the project holds now, which may derive 'piece', does not apply to it until the parcel is migrated onto it; resuming cannot derive from this parcel.",
             paused.PauseReason);
-        Assert.Equal(FlowRunLevers.TypeVersionKept(before.Name), paused.Lever);
-        Assert.Single(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None));
+        Assert.Equal(FlowRunLevers.TypeVersionKept(before.Name, elder.Id), paused.Lever);
+        Assert.Contains($"coa parcel migrate {Ids.Short(elder.Id)}", paused.Lever, StringComparison.Ordinal);
+        ParcelService parcels = daemon.Services.GetRequiredService<ParcelService>();
+        Assert.Single(await parcels.ListAsync(Principal.LocalOwner, Project, None));
+
+        // The way out the lever names: stop the flow run and migrate the parcel, and a flow run on it then derives.
+        await FlowRunDriver.StopAsync(client, Project, started.Id, "Migrating the parcel.");
+        ParcelMigrateResult migrated = await client.PostAsync<ParcelMigrateResult>("/parcels/migrate", new ParcelMigrateRequest(Project, elder.Id), None);
+        Assert.Equal((true, before.Hash, after.Hash), (migrated.Migrated, migrated.FromTypeHash, migrated.ToTypeHash));
+        FlowRunView again = await FlowRunDriver.StartAsync(client, Project, elder.Id, flow.Name);
+
+        FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, again.Id, "ended");
+
+        IReadOnlyList<Parcel> derived = await ShowAllAsync(parcels, ParcelIdsOf(ended.Steps[^1].Result));
+        Assert.Equal([(Piece.Name, "First piece"), (Piece.Name, "Second piece")], derived.Select(p => (p.TypeName, p.Title)));
 
         await daemon.StopAsync(None);
     }
@@ -792,7 +805,7 @@ public sealed class DeriveParcelsFlowRunTests
             "Step 'derive' could not derive parcels: entry 1 of the answer of step 'plan' names the type 'piece', which the flow run's parcel's type 'elder' ",
             paused.PauseReason,
             StringComparison.Ordinal);
-        Assert.Equal(FlowRunLevers.TypeVersionKept(before.Name), paused.Lever);
+        Assert.Equal(FlowRunLevers.TypeVersionKept(before.Name, elder.Id), paused.Lever);
         Assert.Single(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None));
 
         await daemon.StopAsync(None);
@@ -840,11 +853,12 @@ public sealed class DeriveParcelsFlowRunTests
         await daemon.StopAsync(None);
     }
 
-    private static async Task<RunningDaemon> StartAsync(TemporaryHome temp, string? answer = null)
+    /// <summary>A daemon whose 'build' agent answers <paramref name="answer"/> on each of its first <paramref name="spawns"/> spawns.</summary>
+    private static async Task<RunningDaemon> StartAsync(TemporaryHome temp, string? answer = null, int spawns = 1)
     {
         var executor = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
         {
-            ["build"] = [new ScriptEntry(answer ?? PlanAnswer, "/transcripts/1.jsonl", Scripts.Usage(1))],
+            ["build"] = [.. Enumerable.Range(1, spawns).Select(n => new ScriptEntry(answer ?? PlanAnswer, $"/transcripts/{n}.jsonl", Scripts.Usage(1)))],
         });
         RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
         await RegisteredProjects.AddAsync(daemon, Project, None);

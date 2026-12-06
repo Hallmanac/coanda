@@ -1,3 +1,5 @@
+using Coanda.Core;
+
 namespace Coanda.Daemon.FlowRuns;
 
 /// <summary>The lever a pause carries when nothing more specific names what a person acts on.</summary>
@@ -30,12 +32,13 @@ public static class FlowRunLevers
         $"Stop the flow run, or change what refused the answer; a resume performs step '{step}' again on the same answer of step '{from}', so it pauses again while that refuses it.";
 
     /// <summary>
-    /// Names the way out of a flow run whose parcel keeps a version of its type <paramref name="type"/> that may not
-    /// derive what the answer lists, while the version the project holds now may: no change to the project lets a
-    /// resume derive from that parcel, so the way forward is a new parcel, created under the version held now.
+    /// Names the way out of a flow run whose parcel <paramref name="parcelId"/> keeps a version of its type
+    /// <paramref name="type"/> that may not derive what the answer lists, while the version the project holds now may:
+    /// no resume derives from the parcel while it keeps that version, so the way forward is to stop the flow run,
+    /// migrate the parcel onto the version held now, and enter the stage again.
     /// </summary>
-    public static string TypeVersionKept(string type) =>
-        $"Stop the flow run and add a new '{type}' parcel to derive from; the flow run's parcel keeps the earlier version of type '{type}' it was created under, so a resume pauses again.";
+    public static string TypeVersionKept(string type, Guid parcelId) =>
+        $"Stop the flow run, migrate parcel {Ids.Short(parcelId)} onto the version of type '{type}' the project holds now (coa parcel migrate {Ids.Short(parcelId)}), and move it to its type's paused stage and back to enter the stage again; the parcel keeps an earlier version of type '{type}', so a resume pauses again.";
 
     /// <summary>
     /// Names the way out of a flow run whose step <paramref name="step"/> may not write the field <paramref name="field"/>
