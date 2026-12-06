@@ -526,7 +526,8 @@ emit outcome,
 move a parcel,
 derive parcels,
 deliver to a window,
-wait for derived parcels. The software engineering module brings
+wait for derived parcels,
+set a field. The software engineering module brings
 worktree,
 gates,
 review diff,
@@ -539,6 +540,29 @@ flow: build, three reviews, fix, two reviews, fix, until clean or capped. Its pl
 second. Idea discovery is a third. A flow may be one step. A flow run pauses when it waits for a
 person, an external event, or the parcels it derived, or when a cap or its budget is reached; a paused flow run is live and is
 resumed or stopped, and a stopped flow run is final.
+
+A flow keeps an agent's answer on its parcel through the `set-field` step, which takes three string
+arguments: `from`, an agent step of the same flow; `member`, a top-level member of that step's answer;
+and `field`, a field of the flow run's parcel. The flow fixes the field the step writes: a flow whose
+`set-field` step leaves out an argument, gives one that is not a string, gives a `member` or `field` that
+is not a plain name, or names in `from` anything but an agent step of the flow is refused when it is
+drafted or imported, and nothing in an answer selects or changes the field. The step reads the member of
+the latest answer the `from` step recorded on the flow run as the field's declared kind and converts
+nothing: a string sets a text, an array of strings sets a text list, and an object whose only members are
+a string `id` and, optionally, a string `url` sets a reference. It writes as an Agent-role principal named
+for the flow run, the `from` step, and the visit whose answer the value came from, so the value passes
+every check a set-field by such a principal passes, against the type version the parcel was created
+under, and the write is the existing field-set event. A field already holding an equal value is left
+alone, so a restart or a resume records no second field-set. A refusal a different answer could fix (no
+such member, a value not of the field's kind, an empty value, or one past the caps) answers `failed` with
+a reason when the step has a transition on `failed`, so a flow can send it back to the agent, and pauses
+otherwise. A refusal no answer can fix (no answer recorded, a field the type version does not declare, a
+field a module owns, or a closed parcel) always pauses, and is checked first. No reason quotes the value.
+An agent's answer can carry text the agent read from outside, such as an issue body or a web page, so a
+value this step writes is untrusted: wherever it later reaches an agent's context, in the context the
+daemon assembles and in `parcel.md`, it is fenced as a value, as every field value is, and nothing in it
+is framed as an instruction. Its field-set event reaches, through the module feed, the modules switched on
+for the project that subscribe to field-set events, as any field-set event does.
 
 A trigger is a definition, drafted, published, scoped, and forked like the others, and a module
 may ship one (decision d97f5f86). It is an event subscription: an event kind plus equality filters,
@@ -1518,7 +1542,7 @@ credential profile. The task type gains a module-owned repos field. The shipped 
 with review requested, have not moved yet: no shipped trigger exists, and triggers as module
 definitions are phase 4 work.
 
-What stays core: the system step seam and its eight core steps
+What stays core: the system step seam and its nine core steps
 (move-parcel,
 timer,
 wait-for-human,
@@ -1526,7 +1550,8 @@ wait-for-external-event,
 emit-outcome,
 derive-parcels,
 deliver-to-window,
-wait-for-derived-parcels), whose request and outcome types become the
+wait-for-derived-parcels,
+set-field), whose request and outcome types become the
 C# rendering of the wire contract; everything in `Executors/`, the Claude Code adapter, the tool
 guard, reattach, session tokens, and credential profiles; the registry, the store, the trigger loop,
 the definition service, the parcel and flow run services; the required-fields gate, which is a
