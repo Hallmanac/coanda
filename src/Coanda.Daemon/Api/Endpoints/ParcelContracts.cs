@@ -13,6 +13,12 @@ public sealed record ParcelCloseRequest(string Project, Guid ParcelId, string Re
 public sealed record ParcelClaimRequest(string Project, Guid ParcelId);
 
 /// <summary>
+/// A relation of <see cref="Kind"/> the parcel <see cref="ParcelId"/> records to <see cref="RelatedParcelId"/>,
+/// another parcel of the project. It names no flow run: a person records a blocked-by, which names none.
+/// </summary>
+public sealed record ParcelRelateRequest(string Project, Guid ParcelId, string Kind, Guid RelatedParcelId);
+
+/// <summary>
 /// A value for one of a parcel's fields: exactly one of its text, its items, and its reference, the one
 /// the field's kind names. <see cref="Dispatch"/> names the dispatch the value is set under, by its flow
 /// run and its id; a module's set-field must name one it holds, and any other caller may leave it out.
@@ -35,15 +41,21 @@ public sealed record ParcelView(
     string? Resolution,
     string? CloseReason,
     Guid? LiveFlowRunId,
-    IReadOnlyList<ParcelFieldView> Fields)
+    IReadOnlyList<ParcelFieldView> Fields,
+    IReadOnlyList<ParcelRelation> Relations,
+    string? Origin)
 {
     /// <summary>
     /// The parcel as the API shows it, with every field <paramref name="type"/> declares, the version
     /// the parcel was created under. With no type to read, it shows no fields, which only a parcel whose
-    /// type version the node no longer holds can come to.
+    /// type version the node no longer holds can come to. It carries every relation the parcel records,
+    /// in the order they were recorded, and its origin: the recorded text of what created it, or null when
+    /// a person's add did.
     /// </summary>
     public static ParcelView From(Parcel parcel, ParcelType? type) => new(
         parcel.Id, parcel.Project, parcel.TypeName, parcel.TypeHash, parcel.Stage, parcel.Title,
         parcel.CreatedBy, parcel.CreatedAt, parcel.UpdatedAt, parcel.Resolution, parcel.CloseReason, parcel.LiveFlowRunId,
-        [.. (type?.Fields ?? []).Select(f => new ParcelFieldView(f.Name, f.Kind, parcel.ValueOf(f.Name)))]);
+        [.. (type?.Fields ?? []).Select(f => new ParcelFieldView(f.Name, f.Kind, parcel.ValueOf(f.Name)))],
+        parcel.Relations,
+        parcel.Origin);
 }

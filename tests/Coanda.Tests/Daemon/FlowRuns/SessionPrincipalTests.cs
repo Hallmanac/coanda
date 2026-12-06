@@ -209,6 +209,31 @@ public sealed class SessionPrincipalTests
     }
 
     [Fact]
+    public async Task A_session_is_refused_the_relate_route_since_relating_parcels_is_open_only_to_people_and_nothing_is_recorded()
+    {
+        using var temp = new TemporaryHome();
+        var executor = new GatedExecutor(BuildScript());
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
+        await RegisteredProjects.AddAsync(daemon, Project, None);
+        await PublishSingleAsync(daemon, Project);
+        using var owner = new DaemonClient(temp.Home, sessionToken: null);
+        FlowRunView own = await StartSingleAsync(owner, Project, "Its own");
+        await executor.Collecting.WaitAsync(Patience);
+        using var session = new DaemonClient(temp.Home, AccessOf(executor, own.Id).Token);
+        ParcelView blocked = await owner.PostAsync<ParcelView>("/parcels", new ParcelAddRequest(Project, "task", "Blocked", null), None);
+        ParcelView blocker = await owner.PostAsync<ParcelView>("/parcels", new ParcelAddRequest(Project, "task", "Blocker", null), None);
+
+        DomainException refused = await Assert.ThrowsAsync<DomainException>(
+            () => session.PostAsync<ParcelView>("/parcels/relate", new ParcelRelateRequest(Project, blocked.Id, RelationKinds.BlockedBy, blocker.Id), None));
+
+        Assert.Equal("'parcel.relate' is not open to the Agent role.", refused.Message);
+        Assert.Empty((await owner.GetAsync<ParcelView>($"/parcels/{blocked.Id}?project={Project}", None)).Relations);
+        Assert.Single(await EventsAsync(daemon, Project, blocked.Id));
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
     public async Task A_token_still_resolves_during_the_retry_after_an_invalid_answer_and_stops_once_the_answer_is_recorded()
     {
         using var temp = new TemporaryHome();

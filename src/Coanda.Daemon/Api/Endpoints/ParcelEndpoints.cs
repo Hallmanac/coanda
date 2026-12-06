@@ -86,6 +86,14 @@ public static class ParcelEndpoints
             })
             .Produces<ParcelView>();
 
+        group.MapPost("/relate", async (HttpContext context, ParcelService parcels, ParcelRelateRequest request, CancellationToken cancellationToken) =>
+            {
+                Principal principal = RequestPrincipal.PrincipalOf(context);
+                Parcel parcel = await parcels.RelateAsync(principal, request.Project, request.ParcelId, request.Kind, request.RelatedParcelId, null, cancellationToken);
+                return Results.Ok(await ViewAsync(parcels, principal, request.Project, parcel, cancellationToken));
+            })
+            .Produces<ParcelView>();
+
         return routes;
     }
 
