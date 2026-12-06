@@ -142,13 +142,17 @@ public sealed class StoreRebuiltTests
         Assert.Equal(Expected(AlphaBuild, GatedBuild), await ResolvedAsync(store, Alpha));
         Assert.Equal(Expected(SoftwareFlows.Build), await ResolvedAsync(store, "beta"));
 
-        // The fixture's fifteen definitions, the task type a start imports as its next version, since it
-        // has gained the repos field since main wrote the home, the five agents it imports as their
-        // next versions, since they have come to carry their answer schema content (the discovery agent's
-        // listing the parcels it derives), the build flow it imports as its next version, since it has
-        // gained the review diff step, and the idea type and the discovery flow it imports as their next
-        // versions, since the idea has come to derive tasks and the discovery flow's derive-parcels step
-        // to name the step it derives from, and the rebase flow and its trigger, which main never shipped, as their first versions.
+        // The fixture's fifteen definitions, and these that a start imports beside them:
+        // - the task type as its next version, since it has gained the repos field since main wrote the home;
+        // - the five agents as their next versions, since they have come to carry their answer schema
+        //   content (the discovery agent's listing the parcels it derives), and the discovery agent has
+        //   also come to be confined to the read and search tools;
+        // - the build flow as its next version, since it has gained the review diff step;
+        // - the idea type as its next version, since the idea has come to derive tasks;
+        // - the discovery flow as its next version, since it has gained the checkout step it runs first,
+        //   the gate step, and the carried-forward and stopped end outcomes, and its derive-parcels step
+        //   has come to name the step it derives from;
+        // - and the rebase flow and its trigger, which main never shipped, as their first versions.
         List<Definition> held = await HeldAsync(store);
         Assert.Equal(26, held.Count);
         Definition task = held.Where(d => d.Kind == DefinitionKind.ParcelType && d.Name == "task").MaxBy(d => d.VersionNumber)
