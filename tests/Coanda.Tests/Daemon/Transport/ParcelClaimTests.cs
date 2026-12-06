@@ -11,6 +11,7 @@ using Coanda.Daemon.Executors;
 using Coanda.Daemon.FlowRuns;
 using Coanda.Daemon.Parcels;
 using Coanda.Daemon.Transport;
+using Coanda.Modules.Software;
 using Coanda.Tests.Daemon.FlowRuns;
 using Fisher;
 using JasperFx.Events;
@@ -231,6 +232,9 @@ public sealed class ParcelClaimTests
         // The second node fetches the first's ref with no root key record, so it can read none of a peer's claims.
         Project project = await first.ProjectAsync(Alpha);
         await second.AddProjectAsync(Alpha, project.Id, [first.RemotePath(Alpha)]);
+        // The owner's switch-on is among the lines the second node cannot read yet, so it switches the software
+        // module on itself, as the task type it adds a parcel of resolves only while that module is on.
+        await ProjectServices.Software(second.Store, TimeProvider.System).SetModulesAsync(Owner, Alpha, [SoftwareSteps.Module], None);
         Parcel parcel = await AtBuildAsync(second);
 
         ParcelClaimResult claimed = await second.Claimant.ClaimAsync(Owner, Alpha, parcel.Id, None);

@@ -107,6 +107,7 @@ public sealed class OwnedFieldApiTests
     {
         await using OwnedNode owned = await StartAsync();
         ModuleNode node = owned.Node;
+        await node.SwitchOnAsync(On, ModuleNode.Module, ModuleNode.Other);
         await Publishing.FlowAsync(node.Daemon, On, RunningSystemStep.FlowNamed("relaying") with { Accepts = [Relay] });
         (Guid parcelId, Guid flowRunId, Guid dispatchId) = await node.DispatchedAsync(On, type: Relay, flow: "relaying");
         string token = await node.TokenAsync(ModuleNode.Module);
@@ -126,7 +127,10 @@ public sealed class OwnedFieldApiTests
     {
         await using OwnedNode owned = await StartAsync();
         ModuleNode node = owned.Node;
+        // Created while the module was on, as a parcel of its type can only be, and switched off since.
+        await node.SwitchOnAsync(Off, ModuleNode.Module);
         Parcel parcel = await node.ParcelAsync(Off, "Elsewhere", Probe);
+        await node.SwitchOnAsync(Off);
         string token = await node.TokenAsync(ModuleNode.Module);
 
         string refusal = await node.RefusedAsync(token, HttpMethod.Post, "/parcels/set-field", Set(parcel.Id, Mirror, "Not here.", project: Off));
@@ -154,7 +158,10 @@ public sealed class OwnedFieldApiTests
         Assert.Empty((await EventsAsync(node, On, newer.Id)).OfType<ParcelFieldSet>());
     }
 
-    /// <summary>A module node importing the stand-in modules' probe and relay types, both visible in every project.</summary>
+    /// <summary>
+    /// A module node importing the stand-in modules' probe and relay types, each visible in a project only while
+    /// its module is switched on there.
+    /// </summary>
     private static async Task<OwnedNode> StartAsync()
     {
         StandInModuleDirectory test = StandInModuleDirectory.Write(ModuleNode.Module, "1.0.0", ModuleDefinition.FromParcelType(ProbeType));

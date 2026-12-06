@@ -84,6 +84,8 @@ public sealed class TriggerDefinitionStoreTests
         await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
         DefinitionService definitions = await ImportedAsync(store);
         var resolver = new DefinitionResolver(store);
+        await RegisteredProjects.AddAsync(store, "alpha", ["tracker"], None);
+        await RegisteredProjects.AddAsync(store, "beta", ["tracker"], None);
         TriggerDefinition owners = SampleTriggers.IssueOpened with { HourlyCap = 3 };
         TriggerDefinition alphas = SampleTriggers.IssueOpened with { Name = "ISSUE-OPENED", HourlyCap = 2 };
 

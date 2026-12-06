@@ -18,11 +18,20 @@ public sealed class AgentListTests
     /// Starts a daemon over <paramref name="home"/>, acts, and stops it; <paramref name="newHome"/> starts over
     /// the home as it is, for a test whose subject is the first start on a home with no record.
     /// </summary>
-    private static async Task RunAndStopAsync(NodeHome home, Func<DaemonClient, Task> act, bool newHome = false)
+    /// <summary>
+    /// Runs the daemon on <paramref name="home"/>, registers <paramref name="projects"/> with the software module
+    /// switched on, so its agents resolve there, hands <paramref name="act"/> a client, and stops the daemon.
+    /// </summary>
+    private static async Task RunAndStopAsync(NodeHome home, Func<DaemonClient, Task> act, bool newHome = false, string[]? projects = null)
     {
         await using RunningDaemon daemon = newHome
             ? await Daemons.StartOnNewHomeAsync(home, CancellationToken.None)
             : await Daemons.StartAsync(home, CancellationToken.None);
+        foreach (string project in projects ?? [])
+        {
+            await RegisteredProjects.AddAsync(daemon, project, CancellationToken.None);
+        }
+
         using var client = new DaemonClient(home);
         await act(client);
         await client.StopAsync(CancellationToken.None);
@@ -82,14 +91,15 @@ public sealed class AgentListTests
             Assert.Equivalent(SoftwareAgents.All.Select(a => (a.Name, 1, a.Model, a.Hash)), agents.Select(a => (a.Name, a.Version, a.Model, a.Hash)), strict: true);
             Assert.Equal(5, agents.Count);
         },
-        newHome: true);
+        newHome: true,
+        projects: ["alpha"]);
     }
 
     [Fact]
     public async Task A_project_agent_published_in_one_project_shows_there_and_not_in_another()
     {
         using var temp = new TemporaryHome();
-        await RunAndStopAsync(temp.Home, _ => Task.CompletedTask);
+        await RunAndStopAsync(temp.Home, _ => Task.CompletedTask, projects: ["alpha", "beta"]);
 
         AgentDefinition custom = SoftwareAgents.Fix with { Persona = SoftwareAgents.Fix.Persona with { Role = "A house-style fixer." } };
         await using (IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath))

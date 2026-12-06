@@ -8,6 +8,7 @@ using Coanda.Daemon.Parcels;
 using Coanda.Daemon.Projects;
 using Coanda.Daemon.Store;
 using Coanda.Daemon.Transport;
+using Coanda.Modules.Software;
 using Coanda.Sdk.Contract;
 using Coanda.Sdk.Hosting;
 using Coanda.Tests.Daemon.FlowRuns;
@@ -39,7 +40,7 @@ public sealed class ImportedFeedTests
         {
             await RegisteredProjects.AddAsync(first, Project, None);
             await Publishing.FlowAsync(first, Project, RunningSystemStep.FlowNamed());
-            await first.Services.GetRequiredService<ProjectService>().SetModulesAsync(Principal.LocalOwner, Project, [Watcher], None);
+            await first.Services.GetRequiredService<ProjectService>().SetModulesAsync(Principal.LocalOwner, Project, [SoftwareSteps.Module, Watcher], None);
             await first.StopAsync(None);
         }
 
@@ -85,7 +86,7 @@ public sealed class ImportedFeedTests
         {
             await RegisteredProjects.AddAsync(first, Project, None);
             await Publishing.FlowAsync(first, Project, RunningSystemStep.FlowNamed());
-            await first.Services.GetRequiredService<ProjectService>().SetModulesAsync(Principal.LocalOwner, Project, [Watcher], None);
+            await first.Services.GetRequiredService<ProjectService>().SetModulesAsync(Principal.LocalOwner, Project, [SoftwareSteps.Module, Watcher], None);
             await first.StopAsync(None);
         }
 

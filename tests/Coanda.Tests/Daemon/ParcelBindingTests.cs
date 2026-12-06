@@ -29,6 +29,7 @@ public sealed class ParcelBindingTests
     {
         using var temp = new TemporaryHome();
         await using RunningDaemon daemon = await Daemons.StartOnNewHomeAsync(temp.Home, None);
+        await RegisteredProjects.AddAsync(daemon, Project, None);
         var resolver = new DefinitionResolver(daemon.Services.GetRequiredService<IDocumentStore>());
 
         ParcelType? task = await resolver.ResolveParcelTypeAsync(Project, "task", None);

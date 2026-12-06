@@ -23,11 +23,17 @@ public sealed class DaemonSeedingTests
 
     /// <summary>
     /// Starts a daemon over <paramref name="home"/> as it is, since what a start seeds into a home with no
-    /// record is these tests' subject, acts, and stops it.
+    /// record is these tests' subject, registers <paramref name="projects"/> with the software module switched on,
+    /// so its definitions resolve there, acts, and stops it.
     /// </summary>
-    private static async Task RunAndStopAsync(NodeHome home, Func<DaemonClient, Task> act)
+    private static async Task RunAndStopAsync(NodeHome home, Func<DaemonClient, Task> act, string[]? projects = null)
     {
         await using RunningDaemon daemon = await Daemons.StartOnNewHomeAsync(home, CancellationToken.None);
+        foreach (string project in projects ?? [])
+        {
+            await RegisteredProjects.AddAsync(daemon, project, CancellationToken.None);
+        }
+
         using var client = new DaemonClient(home);
         await act(client);
         await client.StopAsync(CancellationToken.None);
@@ -56,7 +62,8 @@ public sealed class DaemonSeedingTests
         {
             List<TypeView> types = await TypesAsync(client, "alpha");
             Assert.Equal(SoftwareTypes.All.Select(t => (t.Name, t.Hash)), types.Select(t => (t.Name, t.Hash)));
-        });
+        },
+        ["alpha"]);
         int afterFirst = await StreamCountAsync(temp.Home);
         Assert.Equal(SoftwareDefinitions.All.Count * 2, afterFirst);
 
@@ -68,7 +75,7 @@ public sealed class DaemonSeedingTests
     public async Task The_type_list_endpoint_takes_a_project_and_shows_that_projects_own_types()
     {
         using var temp = new TemporaryHome();
-        await RunAndStopAsync(temp.Home, _ => Task.CompletedTask);
+        await RunAndStopAsync(temp.Home, _ => Task.CompletedTask, ["beta"]);
 
         ParcelType qa = SoftwareTypes.UnownedTask with { EntryStages = ["refine", "build"] };
         await using (IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath))
@@ -133,14 +140,15 @@ public sealed class DaemonSeedingTests
 
             DomainException exception = await Assert.ThrowsAsync<DomainException>(() => client.GetAsync<List<FlowView>>("/flows?project=_node", CancellationToken.None));
             Assert.Contains("reserved for node-level records", exception.Message, StringComparison.Ordinal);
-        });
+        },
+        ["alpha"]);
     }
 
     [Fact]
     public async Task A_project_flow_overrides_the_shipped_one_in_that_project_only()
     {
         using var temp = new TemporaryHome();
-        await RunAndStopAsync(temp.Home, _ => Task.CompletedTask);
+        await RunAndStopAsync(temp.Home, _ => Task.CompletedTask, ["alpha", "beta"]);
 
         Flow quick = SoftwareFlows.ReviewOnAssignment with { Budget = 1m };
         await using (IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath))

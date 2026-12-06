@@ -8,6 +8,7 @@ using Coanda.Daemon.Definitions;
 using Coanda.Daemon.Modules;
 using Coanda.Daemon.Parcels;
 using Coanda.Daemon.Projects;
+using Coanda.Modules.Software;
 using Coanda.Sdk.Contract;
 using Coanda.Sdk.Hosting;
 using Coanda.Tests.Core;
@@ -198,8 +199,12 @@ public sealed class WatchRequestStartTests
         Assert.Equal([.. filters.Select(f => new WatchFilter(f.Field, f.Value))], watch.Filters);
     }
 
+    /// <summary>
+    /// Switches on <paramref name="modules"/> for the project and keeps the software module on beside them, as it
+    /// ships the task type the parcels here are created under.
+    /// </summary>
     private static Task SwitchOnAsync(RunningDaemon daemon, string project, params string[] modules) =>
-        daemon.Services.GetRequiredService<ProjectService>().SetModulesAsync(Principal.LocalOwner, project, modules, None);
+        daemon.Services.GetRequiredService<ProjectService>().SetModulesAsync(Principal.LocalOwner, project, [SoftwareSteps.Module, .. modules], None);
 
     private static async Task PublishAsync(RunningDaemon daemon, string project, TriggerDefinition trigger)
     {
