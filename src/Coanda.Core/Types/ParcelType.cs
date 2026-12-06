@@ -13,8 +13,9 @@ namespace Coanda.Core.Types;
 /// one terminal stage and its resolutions), the paused stage reachable from any live stage, its
 /// fields (each named, of a kind, required to leave the stages it names, owned by the module it
 /// names, if it names one, and at most one of them marked as the tag field), its bindings: a flow to
-/// start when a parcel enters a stage, and a gate that must pass before a move, and the names of the
-/// types it may derive. A type is data; the types the binary ships and a user's type are the same shape.
+/// start when a parcel enters a stage, and a gate that must pass before a move, the names of the
+/// types it may derive, and the resolutions that release the parcels a parcel of it blocks. A type is
+/// data; the types the binary ships and a user's type are the same shape.
 /// </summary>
 public sealed record ParcelType
 {
@@ -43,6 +44,12 @@ public sealed record ParcelType
     /// </summary>
     public IReadOnlyList<string> Derives { get; init; } = [];
 
+    /// <summary>
+    /// The resolutions, each one of the type's own and none twice, whose close releases the parcels a parcel
+    /// of this type blocks. A type that lists none releases them on any resolution.
+    /// </summary>
+    public IReadOnlyList<string> ReleasingResolutions { get; init; } = [];
+
     /// <summary>Content hash of the definition, recorded on every parcel created under it; computed, so never written into content.</summary>
     [JsonIgnore]
     public string Hash => ComputeHash();
@@ -56,6 +63,10 @@ public sealed record ParcelType
     public bool IsEntry(string stage) => EntryStages.Contains(stage, StringComparer.Ordinal);
 
     public bool IsResolution(string resolution) => Resolutions.Contains(resolution, StringComparer.Ordinal);
+
+    /// <summary>Whether a close with <paramref name="resolution"/> releases the parcels a parcel of this type blocks: any resolution when the type lists none.</summary>
+    public bool Releases(string resolution) =>
+        ReleasingResolutions.Count == 0 || ReleasingResolutions.Contains(resolution, StringComparer.Ordinal);
 
     /// <summary>The field the type marks as its tag field, whose values name the repos that carry a parcel's events, or null when it marks none.</summary>
     [JsonIgnore]
@@ -231,6 +242,7 @@ public sealed record ParcelType
 
         ValidateFields();
         ValidateDerives();
+        ValidateReleasingResolutions();
         ValidateFlowBindings();
         ValidateGateBindings(knownGates);
         ValidateFieldEnforcement();
@@ -377,6 +389,31 @@ public sealed record ParcelType
         }
     }
 
+    private void ValidateReleasingResolutions()
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string? resolution in ReleasingResolutions)
+        {
+            // Read content can carry a null element, whatever the annotations say.
+            if (resolution is null)
+            {
+                throw new DomainException($"Parcel type '{Name}' lists a releasing resolution that is null; each entry is one of the type's resolutions.");
+            }
+
+            if (!IsResolution(resolution))
+            {
+                throw new DomainException(
+                    $"Parcel type '{Name}' lists '{resolution}' as a releasing resolution, which is not one of its resolutions; a releasing resolution is one of {string.Join(", ", Resolutions.Select(r => $"'{r}'"))}.");
+            }
+
+            if (!seen.Add(resolution))
+            {
+                throw new DomainException(
+                    $"Parcel type '{Name}' lists '{resolution}' twice as a releasing resolution; each releasing resolution is listed once.");
+            }
+        }
+    }
+
     private void ValidateFlowBindings()
     {
         foreach (FlowBinding? binding in FlowBindings)
@@ -433,8 +470,9 @@ public sealed record ParcelType
     }
 
     /// <summary>
-    /// The fields, the bindings, and the types it may derive join the hashed shape only when the type has
-    /// some, so adding any of them to the shape left the hash of a type that declares none as it was.
+    /// The fields, the bindings, the types it may derive, and the releasing resolutions join the hashed
+    /// shape only when the type has some, so adding any of them to the shape left the hash of a type that
+    /// declares none as it was.
     /// That holds for those alone: a change to the lifecycle's own keys or stages (the paused stage of
     /// 2026-11-03, for one) changes every type's hash, and a record written before such a change is not
     /// read across it.
@@ -469,6 +507,11 @@ public sealed record ParcelType
         if (Derives.Count > 0)
         {
             lifecycle["derives"] = Derives;
+        }
+
+        if (ReleasingResolutions.Count > 0)
+        {
+            lifecycle["releasing"] = ReleasingResolutions;
         }
 
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(lifecycle);
