@@ -17,15 +17,19 @@ namespace Coanda.Daemon.SystemSteps;
 /// step; its latest recorded answer on the flow run holds a <c>parcels</c> array of
 /// <c>{ "type": "...", "title": "..." }</c> entries, and each entry becomes one parcel of that type in the
 /// project, at its type's first entry stage, whose stream records a derived-from relation to the flow run's
-/// parcel naming the flow run in the save that creates it. Every entry is checked before any is created: its
-/// type is one the type version the flow run's parcel recorded may derive, and one the project resolves, and
-/// its title is one the parcel decider accepts; an entry refused pauses the flow run and creates nothing.
+/// parcel naming the flow run in the save that creates it. An entry may also hold a <c>fields</c> object, whose
+/// members name fields of the entry's type and hold values in the form <c>parcel.set-field</c> takes them
+/// (<c>{ "text": "..." }</c>, <c>{ "items": ["..."] }</c>, or <c>{ "reference": { "id": "...", "url": "..." } }</c>);
+/// a derived parcel is created with those field values, recorded in the same save. Every entry is checked before
+/// any is created: its type is one the type version the flow run's parcel recorded may derive, and one the project
+/// resolves, its title is one the parcel decider accepts, and each of its field values is one the parcel decider
+/// would let the step's principal set; an entry refused pauses the flow run and creates nothing.
 /// <para>
 /// Each derived parcel records an origin naming the answer it came from (<see cref="OriginOf"/>), so
 /// performing the step again on an answer already derived from, after a restart or a resume, reuses the
-/// parcels already created and creates only the missing ones. The parcels are created as a Member-role
-/// principal named for the flow run (<see cref="PrincipalFor"/>), since <c>parcel.add</c> is open to people
-/// only; every read is made as the flow run's own principal. Neither the principal's id nor an origin
+/// parcels already created, without setting any field on them again, and creates only the missing ones. The
+/// parcels are created as a Member-role principal named for the flow run (<see cref="PrincipalFor"/>), since
+/// <c>parcel.add</c> is open to people only; every read is made as the flow run's own principal. Neither the principal's id nor an origin
 /// carries any text from the answer.
 /// </para>
 /// </summary>
@@ -38,6 +42,9 @@ public sealed class DeriveParcelsSystemStep(ParcelService parcels, FlowRunServic
 
     /// <summary>The result's member that lists the derived parcels' ids.</summary>
     public const string ParcelIdsMember = "parcelIds";
+
+    /// <summary>An entry's member that holds the values its parcel is created with, by field name.</summary>
+    public const string FieldsMember = "fields";
 
     /// <summary>The most entries one answer may list.</summary>
     public const int MaxEntries = 50;
@@ -84,30 +91,30 @@ public sealed class DeriveParcelsSystemStep(ParcelService parcels, FlowRunServic
             ?? throw new DomainException(
                 $"Project '{request.Project}' holds no version {parcel.TypeHash} of parcel type '{parcel.TypeName}', which parcel {Ids.Short(parcel.Id)} recorded.");
 
-        List<(ParcelType Type, string Title)> entries = [];
+        List<Entry> entries = [];
         int position = 0;
-        foreach (JsonElement entry in listed.EnumerateArray())
+        foreach (JsonElement listedEntry in listed.EnumerateArray())
         {
             position++;
-            (ParcelType? type, string? title, string? refusal, string? lever) = await CheckAsync(request, parcelType, entry, cancellationToken);
-            if (refusal is not null || type is null || title is null)
+            (Entry? entry, string? refusal, string? lever) = await CheckAsync(request, parcelType, listedEntry, cancellationToken);
+            if (entry is null)
             {
                 return Paused(request, from, $"entry {position} of the answer of step '{from}' {refusal}", lever);
             }
 
-            entries.Add((type, title));
+            entries.Add(entry);
         }
 
         Principal creator = PrincipalFor(request.FlowRunId);
         var derivedFrom = new DerivedFrom(request.ParcelId, request.FlowRunId);
         JsonArray ids = [];
         position = 0;
-        foreach ((ParcelType type, string title) in entries)
+        foreach (Entry entry in entries)
         {
             position++;
             string origin = OriginOf(request.FlowRunId, from, visit, position);
             Parcel derived = await parcels.FindByOriginAsync(request.Principal, request.Project, origin, cancellationToken)
-                ?? await parcels.AddAsync(creator, request.Project, type.Name, title, null, origin, derivedFrom, cancellationToken);
+                ?? await parcels.AddAsync(creator, request.Project, entry.Type.Name, entry.Title, null, origin, derivedFrom, entry.Fields, cancellationToken);
             ids.Add(derived.Id.ToString());
         }
 
@@ -136,30 +143,31 @@ public sealed class DeriveParcelsSystemStep(ParcelService parcels, FlowRunServic
     }
 
     /// <summary>
-    /// The type and the trimmed title an entry derives, or what refuses it: an entry that is not an object
-    /// with a string <c>type</c> and a string <c>title</c>, a type <paramref name="parcelType"/> does not list
-    /// as one it may derive or the project does not resolve, or a title the parcel decider refuses. When
+    /// The type, the trimmed title, and the field values an entry derives, or what refuses it: an entry that is not
+    /// an object with a string <c>type</c> and a string <c>title</c>, a type <paramref name="parcelType"/> does not list
+    /// as one it may derive or the project does not resolve, a title the parcel decider refuses, or a <c>fields</c>
+    /// member <see cref="CheckFields"/> refuses. When
     /// <paramref name="parcelType"/> is an earlier version of a type whose version the project holds now may
     /// derive the entry's type, the refusal says so, since a parcel keeps the type version it was created under,
     /// and it carries the lever <see cref="FlowRunLevers.TypeVersionKept"/> in place of a resume no change can
     /// make succeed.
     /// </summary>
-    private async Task<(ParcelType? Type, string? Title, string? Refusal, string? Lever)> CheckAsync(
+    private async Task<(Entry? Entry, string? Refusal, string? Lever)> CheckAsync(
         SystemStepDispatch request, ParcelType parcelType, JsonElement entry, CancellationToken cancellationToken)
     {
         if (entry.ValueKind != JsonValueKind.Object)
         {
-            return (null, null, "is not an object.", null);
+            return (null, "is not an object.", null);
         }
 
         if (!entry.TryGetProperty("type", out JsonElement typeValue) || typeValue.ValueKind != JsonValueKind.String)
         {
-            return (null, null, "has no string 'type'.", null);
+            return (null, "has no string 'type'.", null);
         }
 
         if (!entry.TryGetProperty("title", out JsonElement titleValue) || titleValue.ValueKind != JsonValueKind.String)
         {
-            return (null, null, "has no string 'title'.", null);
+            return (null, "has no string 'title'.", null);
         }
 
         string typeName = typeValue.GetString() ?? string.Empty;
@@ -171,27 +179,152 @@ public sealed class DeriveParcelsSystemStep(ParcelService parcels, FlowRunServic
             ParcelType? current = await parcels.ResolveTypeAsync(request.Principal, request.Project, parcelType.Name, cancellationToken);
             string refusal = $"names the type '{typeName}', which the flow run's parcel's type '{parcelType.Name}' does not list as one it may derive; it {derives}.";
             return current is not null && current.Hash != parcelType.Hash && MayDerive(current, typeName)
-                ? (null, null,
+                ? (null,
                     $"{refusal} The parcel was created under version {parcelType.Hash} of its type and keeps that version, so the version {current.Hash} the project holds now, which may derive '{typeName}', does not apply to it; resuming cannot derive from this parcel.",
                     FlowRunLevers.TypeVersionKept(parcelType.Name))
-                : (null, null, refusal, null);
+                : (null, refusal, null);
         }
 
         ParcelType? type = await parcels.ResolveTypeAsync(request.Principal, request.Project, typeName, cancellationToken);
         if (type is null)
         {
-            return (null, null, $"names the type '{typeName}', which project '{request.Project}' resolves no parcel type of.", null);
+            return (null, $"names the type '{typeName}', which project '{request.Project}' resolves no parcel type of.", null);
         }
 
+        string title;
         try
         {
-            return (type, ParcelDecider.RequireTitle(titleValue.GetString()), null, null);
+            title = ParcelDecider.RequireTitle(titleValue.GetString());
         }
         catch (DomainException refused)
         {
-            return (null, null, $"has a title the parcel decider refuses: {refused.Message}", null);
+            return (null, $"has a title the parcel decider refuses: {refused.Message}", null);
         }
+
+        (IReadOnlyList<(string Field, FieldValue Value)> fields, string? fieldRefusal) = CheckFields(request, type, entry);
+        return fieldRefusal is null
+            ? (new Entry(type, title, fields), null, null)
+            : (null, fieldRefusal, null);
     }
+
+    /// <summary>
+    /// The field values an entry's <c>fields</c> member holds, in the order it lists them, or what refuses it: a
+    /// <c>fields</c> that is not an object, a field named twice, a value not in the form <see cref="FieldValueOf"/>
+    /// reads, or a field and value the parcel decider would refuse the step's principal setting on a parcel of
+    /// <paramref name="type"/> (<see cref="ParcelDecider.RequireMaySetField"/>, <see cref="ParcelDecider.RequireFieldValue"/>):
+    /// one the type does not declare, one a module owns, or a value not of the field's kind, empty, or past its caps.
+    /// An entry with no <c>fields</c> member holds no field values.
+    /// </summary>
+    private static (IReadOnlyList<(string Field, FieldValue Value)> Fields, string? Refusal) CheckFields(
+        SystemStepDispatch request, ParcelType type, JsonElement entry)
+    {
+        if (!entry.TryGetProperty(FieldsMember, out JsonElement listed))
+        {
+            return ([], null);
+        }
+
+        if (listed.ValueKind != JsonValueKind.Object)
+        {
+            return ([], $"has a '{FieldsMember}' member that is not an object.");
+        }
+
+        Principal creator = PrincipalFor(request.FlowRunId);
+        List<(string Field, FieldValue Value)> fields = [];
+        foreach (JsonProperty member in listed.EnumerateObject())
+        {
+            string field = member.Name;
+            if (fields.Any(f => string.Equals(f.Field, field, StringComparison.Ordinal)))
+            {
+                return ([], $"names the field '{field}' more than once in its '{FieldsMember}'.");
+            }
+
+            if (FieldValueOf(member.Value) is not { } value)
+            {
+                return ([], $"has a value for the field '{field}' that is not in the form a field value takes: "
+                    + """{"text": "..."}, {"items": ["...", "..."]}, or {"reference": {"id": "...", "url": "..."}}.""");
+            }
+
+            try
+            {
+                ParcelDecider.RequireMaySetField(type, field, creator, underDispatch: false);
+                fields.Add(ParcelDecider.RequireFieldValue(type, field, value));
+            }
+            catch (DomainException refused)
+            {
+                return ([], $"has a value for the field '{field}' that the parcel decider refuses: {refused.Message}");
+            }
+        }
+
+        return (fields, null);
+    }
+
+    /// <summary>
+    /// The field value <paramref name="value"/> holds in the form <c>parcel.set-field</c> takes it, or null when it is
+    /// not in that form: an object holding exactly one of <c>text</c>, a string; <c>items</c>, a list of strings; or
+    /// <c>reference</c>, an object holding a string <c>id</c> and, when it holds one, a <c>url</c> that is a string
+    /// or null, and nothing else. Whether the value suits the field it is given for is the parcel decider's to say.
+    /// </summary>
+    private static FieldValue? FieldValueOf(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        List<JsonProperty> members = [.. value.EnumerateObject()];
+        if (members is not [JsonProperty only])
+        {
+            return null;
+        }
+
+        return (only.Name, only.Value.ValueKind) switch
+        {
+            ("text", JsonValueKind.String) => FieldValue.OfText(only.Value.GetString() ?? string.Empty),
+            ("items", JsonValueKind.Array) when only.Value.EnumerateArray().All(item => item.ValueKind == JsonValueKind.String) =>
+                FieldValue.OfItems([.. only.Value.EnumerateArray().Select(item => item.GetString() ?? string.Empty)]),
+            ("reference", JsonValueKind.Object) => ReferenceOf(only.Value),
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// The reference value <paramref name="reference"/> holds, or null when it holds anything beyond a string <c>id</c>
+    /// and a <c>url</c> that is a string or null, or holds either of them twice, or holds no <c>id</c>.
+    /// </summary>
+    private static FieldValue? ReferenceOf(JsonElement reference)
+    {
+        List<JsonProperty> members = [.. reference.EnumerateObject()];
+        if (members.Count != members.Select(m => m.Name).Distinct(StringComparer.Ordinal).Count())
+        {
+            return null;
+        }
+
+        string? id = null;
+        string? url = null;
+        foreach (JsonProperty member in members)
+        {
+            switch (member.Name, member.Value.ValueKind)
+            {
+                case ("id", JsonValueKind.String):
+                    id = member.Value.GetString();
+                    break;
+                case ("url", JsonValueKind.String):
+                    url = member.Value.GetString();
+                    break;
+                case ("url", JsonValueKind.Null):
+                    break;
+                default:
+                    return null;
+            }
+        }
+
+        return id is null
+            ? null
+            : FieldValue.OfReference(id, url);
+    }
+
+    /// <summary>A checked entry: the type and the trimmed title its parcel is created with, and the field values it holds.</summary>
+    private sealed record Entry(ParcelType Type, string Title, IReadOnlyList<(string Field, FieldValue Value)> Fields);
 
     private static bool MayDerive(ParcelType parcelType, string typeName) =>
         parcelType.Derives.Any(derived => DefinitionResolution.SameName(derived, typeName));

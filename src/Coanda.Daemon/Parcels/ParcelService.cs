@@ -43,9 +43,21 @@ public sealed class ParcelService(IDocumentStore store, TimeProvider clock, Gate
     /// stream. The relation names a parcel of the project this node holds and, when it names a flow run, one this
     /// node holds that runs on that parcel (<see cref="ParcelDecider.DeriveFrom"/>); a relation refused creates no parcel.
     /// </summary>
+    public Task<Parcel> AddAsync(
+        Principal principal, string project, string typeName, string title, string? stage, string? origin, DerivedFrom? derivedFrom,
+        CancellationToken cancellationToken) =>
+        AddAsync(principal, project, typeName, title, stage, origin, derivedFrom, fields: [], cancellationToken);
+
+    /// <summary>
+    /// Creates a parcel as <see cref="AddAsync(Principal, string, string, string, string?, string?, DerivedFrom?, CancellationToken)"/>
+    /// does, holding each of <paramref name="fields"/>' values: one field-set per value, in order, appended after the
+    /// creation and any derived-from relation in the same save, so no reader finds the parcel without them. Each value
+    /// is held to the rules a set-field holds it to, as <paramref name="principal"/> under no dispatch
+    /// (<see cref="ParcelDecider.RequireMaySetField"/>, <see cref="ParcelDecider.SetField"/>); a value refused creates no parcel.
+    /// </summary>
     public async Task<Parcel> AddAsync(
         Principal principal, string project, string typeName, string title, string? stage, string? origin, DerivedFrom? derivedFrom,
-        CancellationToken cancellationToken)
+        IReadOnlyList<(string Field, FieldValue Value)> fields, CancellationToken cancellationToken)
     {
         CommandRegistry.Require("parcel.add", principal);
         string tenant = Tenants.RequireProject(project);
@@ -53,23 +65,29 @@ public sealed class ParcelService(IDocumentStore store, TimeProvider clock, Gate
         ParcelType type = await RequireTypeAsync(tenant, typeName, cancellationToken);
         DateTimeOffset now = clock.GetUtcNow();
         ParcelCreated created = ParcelDecider.Create(type, gates, tenant, title, stage, principal.Id, now, origin);
+        Parcel parcel = Parcel.Create(created);
+        List<object> events = [created];
 
         await using IDocumentSession session = store.LightweightSession(created.Project);
-        if (derivedFrom is null)
+        if (derivedFrom is not null)
         {
-            session.Events.StartStream<Parcel>(created.ParcelId, created);
-            await session.SaveChangesAsync(cancellationToken);
-            return Parcel.Create(created);
+            Parcel? related = await session.LoadAsync<Parcel>(derivedFrom.ParcelId, cancellationToken);
+            FlowRun? flowRun = await FlowRunOfAsync(session, derivedFrom.FlowRunId, cancellationToken);
+            ParcelRelationRecorded relation = ParcelDecider.DeriveFrom(created, derivedFrom, related, flowRun, now);
+            parcel.Apply(relation);
+            events.Add(relation);
         }
 
-        Parcel? related = await session.LoadAsync<Parcel>(derivedFrom.ParcelId, cancellationToken);
-        FlowRun? flowRun = await FlowRunOfAsync(session, derivedFrom.FlowRunId, cancellationToken);
-        ParcelRelationRecorded relation = ParcelDecider.DeriveFrom(created, derivedFrom, related, flowRun, now);
-        session.Events.StartStream<Parcel>(created.ParcelId, created, relation);
-        await session.SaveChangesAsync(cancellationToken);
+        foreach ((string field, FieldValue value) in fields)
+        {
+            ParcelDecider.RequireMaySetField(type, field, principal, underDispatch: false);
+            ParcelFieldSet set = ParcelDecider.SetField(type, parcel, field, value, principal.Id, now);
+            parcel.Apply(set);
+            events.Add(set);
+        }
 
-        Parcel parcel = Parcel.Create(created);
-        parcel.Apply(relation);
+        session.Events.StartStream<Parcel>(created.ParcelId, [.. events]);
+        await session.SaveChangesAsync(cancellationToken);
         return parcel;
     }
 

@@ -2,7 +2,9 @@ using System.Text.Json;
 using Coanda.Cli;
 using Coanda.Core.FlowRuns;
 using Coanda.Core.Flows;
+using Coanda.Core;
 using Coanda.Core.Parcels;
+using Coanda.Core.Parcels.Events;
 using Coanda.Core.Registry;
 using Coanda.Core.Types;
 using Coanda.Daemon.Api;
@@ -12,6 +14,7 @@ using Coanda.Daemon.FlowRuns;
 using Coanda.Daemon.Parcels;
 using Coanda.Daemon.SystemSteps;
 using Fisher;
+using JasperFx.Events;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Coanda.Tests.Daemon.FlowRuns;
@@ -205,6 +208,152 @@ public sealed class DeriveParcelsFlowRunTests
         Assert.Single(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None));
 
         await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_derived_parcel_holds_the_field_values_its_entry_carries_and_leaves_refine_through_the_required_fields_gate()
+    {
+        const string answer = """
+            {"verdict":"done","parcels":[
+              {"type":"piece","title":"Specified","fields":{
+                "objective":{"text":"Ship the derived fields."},
+                "criteria":{"items":["One.","Two."]},
+                "pull-request":{"reference":{"id":"42","url":"https://example.com/pull/42"}},
+                "non-goals":{"items":["None."]}}},
+              {"type":"piece","title":"Bare"},
+              {"type":"piece","title":"Empty fields","fields":{}},
+              {"type":"piece","title":"Reference alone","fields":{"pull-request":{"reference":{"id":"7","url":null}}}}
+            ]}
+            """;
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await StartAsync(temp, answer);
+        using var client = new DaemonClient(temp.Home);
+        (ParcelView source, Guid flowRunId) = await StartedAsync(daemon, client, Split(Flow.End));
+
+        FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
+
+        IReadOnlyList<Guid> ids = ParcelIdsOf(ended.Steps[^1].Result);
+        ParcelService parcels = daemon.Services.GetRequiredService<ParcelService>();
+        IReadOnlyList<Parcel> derived = await ShowAllAsync(parcels, ids);
+        Parcel specified = derived[0];
+        Assert.Equal("Ship the derived fields.", specified.Fields["objective"].Text);
+        Assert.Equal(["One.", "Two."], specified.Fields["criteria"].Items);
+        Assert.Equal(new FieldReference("42", "https://example.com/pull/42"), specified.Fields["pull-request"].Reference);
+        Assert.Equal(["None."], specified.Fields["non-goals"].Items);
+        Assert.Empty(derived[1].Fields);
+        Assert.Empty(derived[2].Fields);
+        Assert.Equal(new FieldReference("7"), Assert.Single(derived[3].Fields).Value.Reference);
+        Assert.All(derived, parcel => Assert.Equal(source.Id, Assert.Single(parcel.Relations).RelatedParcelId));
+
+        // The creation, the derived-from relation, and one field-set per value start each stream.
+        IReadOnlyList<long> versions = await StreamVersionsAsync(daemon, ids);
+        Assert.Equal([6L, 2L, 2L, 3L], versions);
+        await using (IQuerySession session = daemon.Services.GetRequiredService<IDocumentStore>().QuerySession(Project))
+        {
+            IReadOnlyList<IEvent> events = await session.Events.FetchStreamAsync(specified.Id, token: None);
+            Assert.Equal(
+                [typeof(ParcelCreated), typeof(ParcelRelationRecorded), typeof(ParcelFieldSet), typeof(ParcelFieldSet), typeof(ParcelFieldSet), typeof(ParcelFieldSet)],
+                events.Select(e => e.EventType));
+            Assert.All(events.Skip(2), e => Assert.Equal(DeriveParcelsSystemStep.PrincipalFor(flowRunId).Id, ((ParcelFieldSet)e.Data).SetBy));
+        }
+
+        // The same dispatch sent again, as a daemon restart sends it, reuses the parcels and sets no field again.
+        FlowRun flowRun = await FlowRunsOf(daemon).ShowAsync(Principal.LocalOwner, Project, flowRunId, None) ?? throw new InvalidOperationException("No flow run.");
+        Flow flow = Split(Flow.End);
+        var again = new SystemStepDispatch(
+            FlowRunAdvancer.PrincipalFor(flowRunId), Project, flowRunId, source.Id, flow, flow.Step("derive") ?? throw new InvalidOperationException("No derive step."),
+            Resumed: false, Visit: 1, flowRun.Steps[^1].DispatchId ?? throw new InvalidOperationException("No dispatch id."), WorkPath: temp.Home.Path);
+        SystemStepAnswer redone = await daemon.Services.GetRequiredService<FlowSystemSteps>().DispatchAsync(again, None);
+        Assert.Equal(ids, ParcelIdsOf(Assert.IsType<SystemStepAnswer.Done>(redone).Result));
+        Assert.Equal(versions, await StreamVersionsAsync(daemon, ids));
+
+        Parcel built = await parcels.MoveAsync(Principal.LocalOwner, Project, specified.Id, "build", None);
+        Assert.Equal("build", built.Stage);
+        DomainException refused = await Assert.ThrowsAsync<DomainException>(() => parcels.MoveAsync(Principal.LocalOwner, Project, derived[1].Id, "build", None));
+        Assert.Contains("required-fields", refused.Message, StringComparison.Ordinal);
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task An_entry_setting_a_field_a_module_owns_pauses_and_creates_no_parcel()
+    {
+        ParcelType carrier = Source with { Name = "carrier", Derives = ["task"] };
+        Flow flow = Split(Flow.End) with { Accepts = [carrier.Name] };
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await StartAsync(
+            temp, Listing("""{"type":"task","title":"Owned","fields":{"objective":{"text":"Fine."},"repos":{"items":["repo"]}}}"""));
+        using var client = new DaemonClient(temp.Home);
+        await Publishing.TypeAsync(daemon, Project, carrier);
+        (_, Guid flowRunId) = await StartedAsync(daemon, client, flow, carrier);
+
+        FlowRunView paused = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "paused");
+
+        Assert.Equal(
+            "Step 'derive' could not derive parcels: entry 1 of the answer of step 'plan' has a value for the field 'repos' that the parcel decider refuses: "
+            + $"Field 'repos' of a 'task' is owned by module 'software'; it is set by that module and by an Owner-role principal, and the Member principal '{DeriveParcelsSystemStep.PrincipalFor(flowRunId).Id}' is neither.",
+            paused.PauseReason);
+        Assert.Equal(FlowRunLevers.AnswerReadAgain("derive", "plan"), paused.Lever);
+        Assert.Single(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None));
+
+        await daemon.StopAsync(None);
+    }
+
+    /// <summary>An answer listing a valid entry, then a piece whose <c>fields</c> member is <paramref name="fields"/>.</summary>
+    private static string WithFields(string fields) =>
+        Listing("""{"type":"piece","title":"Fine","fields":{"objective":{"text":"Fine."}}}""", $$"""{"type":"piece","title":"Second","fields":{{fields}}}""");
+
+    public static TheoryData<string, string> RefusedFields()
+    {
+        const string entry2 = "entry 2 of the answer of step 'plan' ";
+        const string form = "that is not in the form a field value takes: "
+            + """{"text": "..."}, {"items": ["...", "..."]}, or {"reference": {"id": "...", "url": "..."}}.""";
+        const string decider = "that the parcel decider refuses: ";
+        const string declared = "Parcel type 'piece' declares no field '{0}'; a parcel holds values only in the fields its type declares: objective, criteria, non-goals, pull-request.";
+        const string empty = "The value given for field '{0}' is empty; a field takes no empty value: no text that is empty or only white space, no list without items or with an empty item, and no reference without an identifier.";
+        string tooMany = string.Join(",", Enumerable.Repeat("\"x\"", ParcelCaps.ItemCount + 1));
+        return new TheoryData<string, string>
+        {
+            { WithFields("\"objective\""), $"{entry2}has a 'fields' member that is not an object." },
+            { WithFields("null"), $"{entry2}has a 'fields' member that is not an object." },
+            { WithFields("[]"), $"{entry2}has a 'fields' member that is not an object." },
+            { WithFields("""{"objective":"bare"}"""), $"{entry2}has a value for the field 'objective' {form}" },
+            { WithFields("""{"objective":null}"""), $"{entry2}has a value for the field 'objective' {form}" },
+            { WithFields("""{"objective":{"text":3}}"""), $"{entry2}has a value for the field 'objective' {form}" },
+            { WithFields("""{"objective":{"text":"a","items":["b"]}}"""), $"{entry2}has a value for the field 'objective' {form}" },
+            { WithFields("""{"objective":{"Text":"a"}}"""), $"{entry2}has a value for the field 'objective' {form}" },
+            { WithFields("""{"criteria":{"items":"one"}}"""), $"{entry2}has a value for the field 'criteria' {form}" },
+            { WithFields("""{"criteria":{"items":["one",2]}}"""), $"{entry2}has a value for the field 'criteria' {form}" },
+            { WithFields("""{"criteria":{"items":[null]}}"""), $"{entry2}has a value for the field 'criteria' {form}" },
+            { WithFields("""{"pull-request":{"reference":"42"}}"""), $"{entry2}has a value for the field 'pull-request' {form}" },
+            { WithFields("""{"pull-request":{"reference":{"url":"https://example.com"}}}"""), $"{entry2}has a value for the field 'pull-request' {form}" },
+            { WithFields("""{"pull-request":{"reference":{"id":"1","title":"x"}}}"""), $"{entry2}has a value for the field 'pull-request' {form}" },
+            { WithFields("""{"objective":{"text":"a"},"objective":{"text":"b"}}"""), $"{entry2}names the field 'objective' more than once in its 'fields'." },
+            { WithFields("""{"branch":{"text":"main"}}"""), $"{entry2}has a value for the field 'branch' {decider}{string.Format(declared, "branch")}" },
+            { WithFields("""{"Objective":{"text":"a"}}"""), $"{entry2}has a value for the field 'Objective' {decider}{string.Format(declared, "Objective")}" },
+            {
+                WithFields("""{"objective":{"items":["a"]}}"""),
+                $"{entry2}has a value for the field 'objective' {decider}Field 'objective' of a 'piece' holds a text, and the value given is a list of text; a field takes only a value of its own kind."
+            },
+            { WithFields("""{"objective":{"text":"  "}}"""), $"{entry2}has a value for the field 'objective' {decider}{string.Format(empty, "objective")}" },
+            { WithFields("""{"criteria":{"items":[]}}"""), $"{entry2}has a value for the field 'criteria' {decider}{string.Format(empty, "criteria")}" },
+            { WithFields("""{"pull-request":{"reference":{"id":" "}}}"""), $"{entry2}has a value for the field 'pull-request' {decider}{string.Format(empty, "pull-request")}" },
+            {
+                WithFields($$$"""{"objective":{"text":"{{{new string('x', ParcelCaps.TextLength + 1)}}}"}}"""),
+                $"{entry2}has a value for the field 'objective' {decider}Field 'objective' takes a text value of at most {ParcelCaps.TextLength} characters, and the one given is {ParcelCaps.TextLength + 1} characters long."
+            },
+            {
+                WithFields($$$"""{"criteria":{"items":[{{{tooMany}}}]}}"""),
+                $"{entry2}has a value for the field 'criteria' {decider}Field 'criteria' holds a list of at most {ParcelCaps.ItemCount} items, and the list given holds {ParcelCaps.ItemCount + 1}."
+            },
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(RefusedFields))]
+    public async Task An_entry_whose_field_values_the_step_refuses_pauses_naming_the_entry_and_the_reason_and_creates_no_parcel(string answer, string refusal)
+    {
+        await AssertPausesAsync(answer, Source, Split(Flow.End), refusal);
     }
 
     /// <summary>An answer whose <c>parcels</c> array lists <paramref name="entries"/>, each a JSON value.</summary>
