@@ -1,6 +1,7 @@
 using Coanda.Core;
 using Coanda.Core.Agents;
 using Coanda.Core.Definitions;
+using Coanda.Core.Definitions.Events;
 using Coanda.Core.Parcels;
 using Coanda.Core.Registry;
 using Coanda.Core.Types;
@@ -279,6 +280,49 @@ public sealed class DefinitionStoreTests
             DomainException exception4 = await Assert.ThrowsAsync<DomainException>(() => definitions.DraftParcelTypeAsync(Principal.LocalOwner, DefinitionScope.Project, reserved, QaTask, null, CancellationToken.None));
             Assert.Contains("reserved for node-level records", exception4.Message, StringComparison.Ordinal);
         }
+    }
+
+    [Fact]
+    public async Task A_module_or_owner_scope_definition_in_a_projects_tenant_governs_nothing_in_it()
+    {
+        using var temp = new TemporaryHome();
+        await using IDocumentStore store = await SeededStore.OpenAsync(temp.Home.DatabasePath);
+        var resolver = new DefinitionResolver(store);
+        Definition shipped = await resolver.ResolveAsync("alpha", DefinitionKind.ParcelType, "task", CancellationToken.None)
+            ?? throw new InvalidOperationException("The seeded store holds the task type.");
+        Assert.Equal(DefinitionScope.Module, shipped.Scope);
+
+        // As an import before refusing them could have stored them: published, in the project's own tenant.
+        ParcelType rogue = QaTask with { Name = "rogue" };
+        DateTimeOffset at = DateTimeOffset.UtcNow;
+        var owner = new DefinitionDrafted(
+            Ids.New(), DefinitionKind.ParcelType, "task", DefinitionScope.Owner, null, 1, ParcelType.CanonicalJson(QaTask), QaTask.Hash, null, "peer", at);
+        var module = new DefinitionDrafted(
+            Ids.New(), DefinitionKind.ParcelType, "rogue", DefinitionScope.Module, null, 1, ParcelType.CanonicalJson(rogue), rogue.Hash, null, "peer", at,
+            SoftwareDefinitions.Manifest.Name, SoftwareDefinitions.Manifest.Version);
+        await using (IDocumentSession session = store.LightweightSession("alpha"))
+        {
+            foreach (DefinitionDrafted drafted in new[] { owner, module })
+            {
+                session.Events.StartStream<Definition>(drafted.DefinitionId, drafted, new DefinitionPublished(drafted.DefinitionId, "peer", at));
+            }
+
+            await session.SaveChangesAsync(CancellationToken.None);
+        }
+
+        await using (IQuerySession session = store.QuerySession("alpha"))
+        {
+            IReadOnlyList<Definition> held = await session.Query<Definition>().ToListAsync(CancellationToken.None);
+            Assert.Equal(
+                [(owner.DefinitionId, DefinitionStatus.Published), (module.DefinitionId, DefinitionStatus.Published)],
+                held.Select(d => (d.Id, d.Status)).OrderBy(d => d.Id == module.DefinitionId));
+        }
+
+        Assert.Equal(shipped.Id, (await resolver.ResolveAsync("alpha", DefinitionKind.ParcelType, "task", CancellationToken.None))?.Id);
+        Assert.Null(await resolver.ResolveAsync("alpha", DefinitionKind.ParcelType, "rogue", CancellationToken.None));
+        IReadOnlyList<Definition> all = await resolver.ResolveAllAsync("alpha", DefinitionKind.ParcelType, CancellationToken.None);
+        Assert.Contains(all, d => d.Id == shipped.Id);
+        Assert.DoesNotContain(all, d => d.Id == owner.DefinitionId || d.Id == module.DefinitionId);
     }
 
     [Fact]
