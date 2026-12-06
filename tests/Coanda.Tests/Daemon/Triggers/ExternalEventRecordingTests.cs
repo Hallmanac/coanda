@@ -3,6 +3,7 @@ using Coanda.Core.Registry;
 using Coanda.Core.Triggers;
 using Coanda.Core.Triggers.Events;
 using Coanda.Daemon;
+using Coanda.Daemon.Projects;
 using Coanda.Daemon.Store;
 using Coanda.Daemon.Triggers;
 using Coanda.Tests.Daemon.Modules;
@@ -171,6 +172,27 @@ public sealed class ExternalEventRecordingTests
         ExternalEventRecorded appended = Assert.Single(await AppendedAsync(store, Alpha));
         Assert.Equal([appended.EventId, appended.EventId], both.Select(e => e.Id));
         Assert.Single(await StoredAsync(store, Alpha));
+    }
+
+    [Fact]
+    public async Task An_external_event_recorded_under_a_project_name_this_node_holds_no_record_for_is_refused_and_nothing_is_recorded()
+    {
+        using var temp = new TemporaryHome();
+        await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
+        await RegisterAsync(store);
+        var triggers = new TriggerService(store, TimeProvider.System);
+        const string Mistyped = "aplha";
+
+        foreach (Principal recorder in new[] { Principal.LocalOwner, Teammate })
+        {
+            DomainException refused = await Assert.ThrowsAsync<DomainException>(
+                () => triggers.RecordEventAsync(recorder, Mistyped, Kind, "delivery-1", null, Fields, None));
+            Assert.Equal(ProjectService.Unregistered(Mistyped), refused.Message);
+        }
+
+        Assert.Empty(await StoredAsync(store, Mistyped));
+        Assert.Empty(await AppendedAsync(store, Mistyped));
+        Assert.Equal(Alpha, (await triggers.RecordEventAsync(Principal.LocalOwner, Alpha, Kind, "delivery-1", null, Fields, None)).Project);
     }
 
     [Fact]
