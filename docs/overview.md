@@ -71,7 +71,9 @@ Phase 0: build from source with the .NET 11 SDK (`dotnet build`), then run
   `coa parcel close <id>`, `coa parcel claim <id>`, `coa parcel relate <id> --blocked-by <other>`
 
   `coa parcel relate` records that another parcel of the project blocks a parcel, so a flow bound to a
-  stage the parcel enters later waits until the blocker closes. It is refused when the other parcel is
+  stage the parcel enters later waits until the blocker closes with a resolution its type lists as
+  releasing, or with any resolution when its type lists none; a task releases only when it is closed as
+  completed. It is refused when the other parcel is
   the parcel itself or one the project does not hold, when the parcel is closed, and when the same
   relation is already recorded. `coa parcel show` prints the parcel's relations and its origin, the
   recorded text of what created it when a person's add did not.

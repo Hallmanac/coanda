@@ -354,9 +354,13 @@ sequence renumbered to its event's place in the export), and is handled again in
 once the claim is held or lost, so a claim waiting on its push and fetch does not drop the starts it was
 made to protect; while any entry is held back on a parcel, later entries on it wait behind it. A bound
 entry whose start these claims allow also waits while any parcel the parcel listed as blocking it at the
-entry is not closed in this node's record, a blocker this node has not imported counting as open, and its
-flow starts once every one of them is closed, as the principal a start at the entry would have acted as,
-unless the parcel is by then closed, holds a live flow run, or has moved since the entry. Only a node whose
+entry has not released it in this node's record. A blocker releases its dependents only by closing with a
+resolution its type lists as releasing, and with any resolution when its type lists none, judged against the
+type version the blocker's record names. A blocker this node has not imported counts as open, and a closed
+blocker whose type version this node does not hold counts as not released; nothing judges that hold again
+when the version arrives, so a person starts the flow by hand. The flow starts once every blocker has
+released the parcel, as the principal a start at the entry would have acted as, unless the parcel is by then
+closed, holds a live flow run, or has moved since the entry. Only a node whose
 claims let it start the flow judges the blockers, the claims weighed again when the wait ends, and the
 wait is node-local and records nothing, so no other node ever reads a judgement made from this node's view.
 A follow waiting for a release starts on any node's release, since it waits only once this node's claims let it
@@ -617,7 +621,8 @@ A parcel is the unit of work a flow run acts on and the place its stage, record,
 pause and its lever live on the parcel's flow run, and the paused stage of the lifecycle is a person's
 pause of the parcel itself. A parcel has exactly one type and one stage. A parcel type is a
 definition declaring the lifecycle (stages, allowed moves, entry stages, a paused stage reachable
-from any live stage, exactly one terminal stage with a resolution set), the fields, and the
+from any live stage, exactly one terminal stage with a resolution set, and the resolutions among
+that set which release the parcels a parcel of the type blocks), the fields, and the
 bindings: a gate before a transition and a flow after it. Those two extension points are the
 whole middleware story.
 
@@ -628,16 +633,20 @@ blocked-by,
 stacked-on,
 member-of). An epic is member-of with a name. A type declares which types it may
 derive. A blocked-by holds back the start of the flow a parcel's type binds to the stage it enters:
-while any parcel blocking it at the entry is not closed, the flow waits, and it starts once the last of
-them closes, with any resolution. Only a node whose claims on the parcel let it start the flow judges
-this, and it never counts a blocker it cannot see as closed (section 6). A blocked-by recorded after the
+while any parcel blocking it at the entry has not released it, the flow waits, and it starts once the last
+of them does. A blocker releases its dependents only on a resolution its type lists as releasing, and on any
+resolution when its type lists none; the list belongs to the blocker's type, since only that type can check
+the names against its own resolutions. Only a node whose claims on the parcel let it start the flow judges
+this, and it never counts a blocker it cannot see, or one closed under a type version it does not hold, as
+having released it (section 6). A blocked-by recorded after the
 entry holds nothing back, and since a parcel lists no relation at its creation, a flow bound to its entry
 stage never waits. Relations stay within a project for now; crossing projects waits until a real
 dependency between separately owned projects appears.
 
 The software engineering module ships two types (section 14.10). Idea, with a discovery lifecycle: open, discovery, paused, closed
 (resolution split, concluded, or archived). Task, with a build lifecycle: refine, build, review,
-paused, closed (resolution completed, abandoned, superseded, duplicate). Discovery either carries
+paused, closed (resolution completed, abandoned, superseded, duplicate), and a task releases the parcels
+it blocks only when it is closed as completed. Discovery either carries
 the idea forward or derives task parcels and closes the idea as split; each derived task starts at
 refine, as does a task created directly. A derived task may be created with field values its entry
 carries, such as its objective and criteria, recorded in the same save that creates it and held to the
