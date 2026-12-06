@@ -103,6 +103,7 @@ public sealed class DiscoveryFlowRunTests
 
     /// <summary>The flow-run-ended event the trigger loop builds for <paramref name="ended"/>, from the outcome it recorded.</summary>
     private static TriggerEvent EndedEvent(FlowRunView ended, Parcel idea) => TriggerEvent.FlowRunEnded(
+        ended.Id,
         ended.FlowName,
         ended.Outcome ?? throw new InvalidOperationException("The ended flow run recorded no outcome."),
         idea.TypeName,

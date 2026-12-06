@@ -7,6 +7,9 @@ public sealed class TriggerTests
 {
     private static readonly Trigger Assigned = new("pr-assigned", new Dictionary<string, string> { ["assignee"] = "brian", ["repo"] = "coanda" });
 
+    /// <summary>The id of the flow run whose end these tests read.</summary>
+    private static readonly Guid Ended = Guid.Parse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b");
+
     private static TriggerEvent Event(string kind, params (string Name, string Value)[] fields) =>
         new(kind, fields.ToDictionary(f => f.Name, f => f.Value));
 
@@ -51,10 +54,10 @@ public sealed class TriggerTests
     [Fact]
     public void A_follow_matches_a_flow_run_end_with_its_outcome_and_its_flow_when_it_names_one()
     {
-        TriggerEvent ended = TriggerEvent.FlowRunEnded("build", "pr-opened", "task", "Add the button");
+        TriggerEvent ended = TriggerEvent.FlowRunEnded(Ended, "build", "pr-opened", "task", "Add the button");
         Assert.Equal("flow-run-ended", ended.Kind);
         Assert.Equivalent(
-            new Dictionary<string, string> { ["flow"] = TriggerEvent.FlowKey("build"), ["outcome"] = "pr-opened", ["type"] = "task", ["title"] = "Add the button" },
+            new Dictionary<string, string> { ["flow-run"] = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", ["flow"] = TriggerEvent.FlowKey("build"), ["outcome"] = "pr-opened", ["type"] = "task", ["title"] = "Add the button" },
             ended.Fields,
             strict: true);
 
@@ -67,11 +70,11 @@ public sealed class TriggerTests
     [Fact]
     public void A_follow_names_its_flow_in_any_spelling_as_flow_names_compare_without_case()
     {
-        TriggerEvent ended = TriggerEvent.FlowRunEnded("build", "pr-opened", "task", "Add the button");
+        TriggerEvent ended = TriggerEvent.FlowRunEnded(Ended, "build", "pr-opened", "task", "Add the button");
 
         Assert.True(Trigger.ForFollow(new FlowFollow { Outcome = "pr-opened", Flow = "Build", DepthCap = 1 }).Matches(ended));
         Assert.True(Trigger.ForFollow(new FlowFollow { Outcome = "pr-opened", Flow = "build", DepthCap = 1 })
-            .Matches(TriggerEvent.FlowRunEnded("BUILD", "pr-opened", "task", "Add the button")));
+            .Matches(TriggerEvent.FlowRunEnded(Ended, "BUILD", "pr-opened", "task", "Add the button")));
         Assert.False(Trigger.ForFollow(new FlowFollow { Outcome = "PR-Opened", Flow = "build", DepthCap = 1 }).Matches(ended), "an outcome is a typed value and compares exactly");
     }
 
@@ -89,11 +92,34 @@ public sealed class TriggerTests
         TriggerDefinition triage = SampleTriggers.EvaluateBuild with { Filters = SampleTriggers.Filters(("flow", "triage"), ("outcome", "pr-opened")) };
         Trigger matcher = Trigger.ForDefinition(triage);
 
-        Assert.True(matcher.Matches(TriggerEvent.FlowRunEnded("Triage", "pr-opened", "task", "A title")));
-        Assert.False(matcher.Matches(TriggerEvent.FlowRunEnded("Triage", "PR-opened", "task", "A title")), "an outcome compares exactly");
-        Assert.False(matcher.Matches(TriggerEvent.FlowRunEnded("build", "pr-opened", "task", "A title")));
+        Assert.True(matcher.Matches(TriggerEvent.FlowRunEnded(Ended, "Triage", "pr-opened", "task", "A title")));
+        Assert.False(matcher.Matches(TriggerEvent.FlowRunEnded(Ended, "Triage", "PR-opened", "task", "A title")), "an outcome compares exactly");
+        Assert.False(matcher.Matches(TriggerEvent.FlowRunEnded(Ended, "build", "pr-opened", "task", "A title")));
         // the stored filter is left as written
         Assert.Equal("triage", triage.Filters["flow"]);
+    }
+
+    [Fact]
+    public void A_flow_run_end_carries_the_ended_flow_runs_full_id_lowercase_and_hyphenated()
+    {
+        var id = Guid.Parse("0190A1B2-C3D4-7E5F-8A9B-0C1D2E3F4A5B");
+
+        string field = TriggerEvent.FlowRunEnded(id, "build", "pr-opened", "task", "A title").Fields["flow-run"];
+
+        Assert.Equal("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", field);
+        Assert.Matches("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", field);
+        Assert.Equal(id, Guid.Parse(field));
+    }
+
+    [Fact]
+    public void A_trigger_definition_on_a_flow_run_end_naming_one_flow_run_matches_that_flow_runs_end_and_no_other()
+    {
+        var other = Guid.Parse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c");
+        Trigger matcher = Trigger.ForDefinition(
+            SampleTriggers.EvaluateBuild with { Filters = SampleTriggers.Filters(("flow", "build"), ("flow-run", TriggerEvent.FlowRunId(Ended))) });
+
+        Assert.True(matcher.Matches(TriggerEvent.FlowRunEnded(Ended, "build", "pr-opened", "task", "A title")));
+        Assert.False(matcher.Matches(TriggerEvent.FlowRunEnded(other, "build", "pr-opened", "task", "A title")));
     }
 
     [Fact]
@@ -108,7 +134,7 @@ public sealed class TriggerTests
 
         Assert.True(matcher.Matches(TriggerEvent.Attention("Triage", "draft", "task", "A title")));
         Assert.False(matcher.Matches(TriggerEvent.Attention("Triage", "Draft", "task", "A title")), "a step compares exactly");
-        Assert.False(matcher.Matches(TriggerEvent.FlowRunEnded("Triage", "draft", "task", "A title")), "a flow run's end is another kind");
+        Assert.False(matcher.Matches(TriggerEvent.FlowRunEnded(Ended, "Triage", "draft", "task", "A title")), "a flow run's end is another kind");
         Assert.Equal(["flow", "step", "title", "type"], TriggerEvent.Attention("Triage", "draft", "task", "A title").Fields.Keys.Order(StringComparer.Ordinal));
     }
 
@@ -118,10 +144,10 @@ public sealed class TriggerTests
         Trigger onEnd = Trigger.ForDefinition(SampleTriggers.EvaluateBuild with { Filters = SampleTriggers.Filters(("type", "Task")) });
         Trigger onAttention = Trigger.ForDefinition(
             SampleTriggers.EvaluateBuild with { EventKind = TriggerEvent.AttentionKind, Filters = SampleTriggers.Filters(("type", "Task")) });
-        TriggerEvent ended = TriggerEvent.FlowRunEnded("build", "pr-opened", "task", "A title");
+        TriggerEvent ended = TriggerEvent.FlowRunEnded(Ended, "build", "pr-opened", "task", "A title");
 
         Assert.True(onEnd.Matches(ended));
-        Assert.False(onEnd.Matches(TriggerEvent.FlowRunEnded("build", "pr-opened", "tasks", "A title")));
+        Assert.False(onEnd.Matches(TriggerEvent.FlowRunEnded(Ended, "build", "pr-opened", "tasks", "A title")));
         Assert.True(onAttention.Matches(TriggerEvent.Attention("build", "draft", "task", "A title")));
         Assert.Equal("task", ended.Fields["type"]);
     }

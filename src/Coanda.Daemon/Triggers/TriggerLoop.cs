@@ -952,8 +952,8 @@ public sealed class TriggerLoop(
     }
 
     /// <summary>
-    /// A flow run ended: read as a <c>flow-run-ended</c> event with its flow, its outcome, and its
-    /// parcel's type, it starts on that parcel every published flow of the project whose follow
+    /// A flow run ended: read as a <c>flow-run-ended</c> event with its id, its flow, its outcome, and its
+    /// parcel's type and title, it starts on that parcel every published flow of the project whose follow
     /// matches it and which accepts the type. The first starts now; the parcel then holds a live
     /// flow run, so each of the others waits for a release, in name order, except that a follower whose
     /// flow may close the parcel (it declares <c>closes</c>, or one of its transitions to end names
@@ -982,7 +982,7 @@ public sealed class TriggerLoop(
             return;
         }
 
-        TriggerEvent candidate = TriggerEvent.FlowRunEnded(parent.FlowName, ended.Outcome, parcel.TypeName, parcel.Title);
+        TriggerEvent candidate = TriggerEvent.FlowRunEnded(parent.Id, parent.FlowName, ended.Outcome, parcel.TypeName, parcel.Title);
 
         IReadOnlyList<Definition> published = await flows.ListAsync(LoopPrincipal, project, cancellationToken);
         IEnumerable<Flow> followers = published
