@@ -102,7 +102,9 @@ Phase 0: build from source with the .NET 11 SDK (`dotnet build`), then run
   paused on, the pause's reason and lever, and when the pause was recorded. It also prints every parcel
   held on this node because a parcel blocking it closed without releasing it, with `(held)` in place of
   a flow run id: the flow its stage binds, which blocker holds it and why, and the lever, which is to
-  start that flow by hand with `coa flow start` or to close the parcel. `--project <name>` narrows
+  start that flow by hand or to close the parcel. The lever gives the `coa flow start` command only when
+  the flow name and the project name are both plain names (letters, digits, hyphens, and underscores);
+  otherwise it says that no command is given because one of them is not plain. `--project <name>` narrows
   it to that one project, which must be registered on the node. With no `--project` it lists every
   project; it does not narrow to `COANDA_PROJECT` or to the current directory's name as other commands
   do. A paused flow run another node started is that node's to resume, so it is not listed here.
