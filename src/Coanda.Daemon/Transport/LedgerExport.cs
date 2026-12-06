@@ -415,8 +415,8 @@ public sealed class LedgerExport(
 
     /// <summary>
     /// What a parcel's events are tagged with, read at export: the repos the parcel's tag field holds, from
-    /// the field the type version it was created under marks. Parcels and their type versions are read once
-    /// per round.
+    /// the field the type version it keeps marks, and for a migration the repos of both versions it names.
+    /// Parcels and their type versions are read once per round.
     /// </summary>
     private sealed class ParcelTags(IQuerySession query, DefinitionResolver resolver, string tenant)
     {
@@ -426,6 +426,11 @@ public sealed class LedgerExport(
         public async Task<LineTag> OfAsync(IEvent entry, CancellationToken cancellationToken)
         {
             Parcel? parcel = await ParcelOfAsync(entry.StreamId, cancellationToken);
+            if (parcel is not null && entry.Data is ParcelMigrated migrated && entry.StreamId == parcel.Id)
+            {
+                return await MigrationAsync(parcel, migrated, cancellationToken);
+            }
+
             FieldDeclaration? field = parcel is null ? null : await TagFieldAsync(parcel.TypeHash, cancellationToken);
             if (parcel is null || field is null)
             {
@@ -443,6 +448,31 @@ public sealed class LedgerExport(
             return repos.Length == 0
                 ? LineTag.ProjectWide
                 : LineTag.Repos(repos);
+        }
+
+        /// <summary>
+        /// A migration's tag: every repo the parcel's events are tagged with under the version it left and every repo
+        /// they are tagged with under the version it keeps, read from what the parcel holds at export, so a repo that
+        /// carried the parcel before the migration carries the migration too. It is project-wide when either version
+        /// tags the parcel project-wide, which a version this node does not hold is taken to do.
+        /// </summary>
+        private async Task<LineTag> MigrationAsync(Parcel parcel, ParcelMigrated migrated, CancellationToken cancellationToken)
+        {
+            List<string> names = [];
+            foreach (string typeHash in new[] { migrated.FromTypeHash, migrated.ToTypeHash })
+            {
+                string[] under = await TagFieldAsync(typeHash, cancellationToken) is { } field
+                    ? [.. Names(parcel.ValueOf(field.Name))]
+                    : [];
+                if (under.Length == 0)
+                {
+                    return LineTag.ProjectWide;
+                }
+
+                names.AddRange(under);
+            }
+
+            return LineTag.Repos([.. names.Distinct(StringComparer.Ordinal)]);
         }
 
         private static IEnumerable<string> Names(FieldValue? value) =>
