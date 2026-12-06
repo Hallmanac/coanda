@@ -20,13 +20,19 @@ public sealed class SoftwareAgentsTests
     }
 
     [Fact]
-    public void No_shipped_agent_declares_itself_confined()
+    public void The_discovery_agent_alone_declares_itself_confined_and_holds_only_the_read_and_search_tools()
     {
-        foreach (AgentDefinition agent in SoftwareAgents.All)
+        foreach (AgentDefinition agent in SoftwareAgents.All.Where(a => a.Name != "discovery"))
         {
             Assert.False(agent.Confined, agent.Name);
             Assert.DoesNotContain("Confined", SoftwareDefinitions.Read("agents", agent.Name), StringComparison.Ordinal);
         }
+
+        // the discovery agent reads a checkout of the primary branch, so it holds no web tool and no path outside its work path
+        Assert.True(SoftwareAgents.Discovery.Confined);
+        Assert.Equal(["read", "search"], SoftwareAgents.Discovery.Tools);
+        // as main shipped it before, unconfined with the web tool, it hashed as every node's earlier module version holds it
+        Assert.Equal("1a81a8ffac8dc7bc", PreviousAgents.DiscoveryBeforeConfinement.Hash);
     }
 
     [Fact]
@@ -94,7 +100,7 @@ public sealed class SoftwareAgentsTests
     [InlineData("reviewer-adversarial", "4ff7ac20b180df0d", "a05d63d65709b916", "282d8d44b1c51255")]
     [InlineData("reviewer-conformance", "9f867144783e855c", "be473f662ee5093e", "8a5e994ba08f9e6f")]
     [InlineData("fix", "4ca4afe60ac4e100", "6052573ca3d9be35", "6052573ca3d9be35")]
-    [InlineData("discovery", "e99e12f13d399792", "a22ef13e3dcd2ab0", "1a81a8ffac8dc7bc")]
+    [InlineData("discovery", "e99e12f13d399792", "a22ef13e3dcd2ab0", "a56fe2bf0f1df54c")]
     public void Each_agent_hashes_as_before_without_its_schema_content_and_anew_with_it(string agent, string before, string after, string now)
     {
         AgentDefinition shipped = SoftwareAgents.All.Single(a => a.Name == agent);

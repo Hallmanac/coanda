@@ -14,8 +14,7 @@
   },
   "Tools": [
     "read",
-    "search",
-    "web"
+    "search"
   ],
   "Skills": [],
   "McpServers": [],
@@ -64,5 +63,6 @@
         }
       }
     }
-  }
+  },
+  "Confined": true
 }
