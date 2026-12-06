@@ -86,16 +86,16 @@ public sealed class SpawnInputsTests
 
                 - Parcel: {parcel.Id}
                 - Type: `task`
-                - Stage: build
+                - Stage: `build`
                 - Title: `Render the record`
 
-                ## objective
+                ## `objective`
 
                 ```
                 {TaskFields.ObjectiveValue.Text}
                 ```
 
-                ## criteria
+                ## `criteria`
 
                 ```
                 A type declares fields.
@@ -105,11 +105,11 @@ public sealed class SpawnInputsTests
                 A gate reads them.
                 ```
 
-                ## non-goals
+                ## `non-goals`
 
                 not set
 
-                ## pull-request
+                ## `pull-request`
 
                 ```
                 42
@@ -119,7 +119,7 @@ public sealed class SpawnInputsTests
                 https://github.com/example/coanda/pull/42
                 ```
 
-                ## repos
+                ## `repos`
 
                 ```
                 repo

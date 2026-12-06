@@ -154,8 +154,9 @@ public static class SessionFiles
 
     /// <summary>
     /// The parcel's id, type, stage, and title, and the value of every field its type declares, or "not set",
-    /// after <see cref="Fences.Framing"/>, which opens the file. The type name is folded onto one line and set in an
-    /// inline fence, whatever the type's origin, and so is the title on both lines that carry it; every field value
+    /// after <see cref="Fences.Framing"/>, which opens the file. The type name, the stage, and each field's name in its
+    /// heading come from registration and definitions and are each folded onto one line and set in an inline fence,
+    /// whatever their origin, and so is the title on both lines that carry it; every field value
     /// sits in fenced blocks that keep its line breaks, one block for a text, one per item of a list, and one each
     /// for a reference's id and URL. The words
     /// "not set" stay outside every fence, so an unset field and a text reading "not set" differ.
@@ -170,11 +171,11 @@ public static class SessionFiles
         text.Append("# ").Append(title).Append("\n\n");
         text.Append("- Parcel: ").Append(parcel.Id).Append('\n');
         text.Append("- Type: ").Append(Fences.Inline(parcel.TypeName)).Append('\n');
-        text.Append("- Stage: ").Append(parcel.Stage).Append('\n');
+        text.Append("- Stage: ").Append(Fences.Inline(parcel.Stage)).Append('\n');
         text.Append("- Title: ").Append(title).Append('\n');
         foreach (FieldDeclaration field in type.Fields)
         {
-            text.Append("\n## ").Append(field.Name).Append("\n\n").Append(Value(parcel.ValueOf(field.Name))).Append('\n');
+            text.Append("\n## ").Append(Fences.Inline(field.Name)).Append("\n\n").Append(Value(parcel.ValueOf(field.Name))).Append('\n');
         }
 
         return text.ToString();
