@@ -816,6 +816,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
             profile)
         {
             Skills = given,
+            LaunchedSkills = launchedSkills,
         };
 
         // Watched before the launch is recorded, so a person's pause or stop saved after that record
@@ -878,7 +879,9 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
     /// the session the visit names, it is reattached, and its answer is collected, validated against
     /// the answer schema of the agent whose content hash the launch recorded, retried once on the same
     /// session if it is invalid, and recorded with the agent hash and model spec the launch recorded,
-    /// however the agent was published since; when that hash resolves to no agent definition, the
+    /// however the agent was published since; the retry is made only while every skill the launch recorded
+    /// on the visit still has its recorded content hash in the folder the session's resume would copy,
+    /// and pauses for the step to be performed again otherwise. When that hash resolves to no agent definition, the
     /// session is stopped and the flow run pauses naming the hash. A session the restart found already
     /// on its retry is not retried again, and its answer is recorded with what the whole session spent. Its wall-clock limit runs from the launch, though a
     /// session that finished while no daemon ran is still collected once the limit is past, and a
@@ -1019,7 +1022,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
 
                 return await RunAgentStepAsync(
                     principal, project, flowRun.Id, step, launched, agentStepLimit - (clock.GetUtcNow() - spawnedAt),
-                    (spend, bounded) => AgentStep.ReattachAsync(executor, live, agent, spend, cancellationToken, finishedCollect.Token, bounded),
+                    (spend, bounded) => AgentStep.ReattachAsync(executor, live, agent, current.Skills, spend, cancellationToken, finishedCollect.Token, bounded),
                     ended.Token,
                     cancellationToken);
             }
@@ -1147,6 +1150,16 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
                     return new Recording(recorded, answer);
                 case AgentStepOutcome.Paused paused:
                     await PauseAgentStepAsync(principal, project, flowRunId, launched, paused.Reason, paused.Lever, paused.Usage, paused.Hashes, cancellationToken);
+                    return null;
+                case AgentStepOutcome.SkillsChanged changed:
+                    await PauseAgentStepAsync(
+                        principal, project, flowRunId, launched,
+                        $"Step '{step.Name}' did not resume the session agent '{launched.Agent}' was launched in (session {Ids.Short(changed.Session.Id)}) to retry its missing or invalid answer, "
+                            + $"because {string.Join("; and ", changed.Changes)}; the session was stopped, and performing the step again gives a new session each skill's current content.",
+                        FlowRunLevers.PerformAgain(step.Name),
+                        changed.Usage,
+                        changed.Hashes,
+                        cancellationToken);
                     return null;
                 default:
                     throw new InvalidOperationException($"An agent step ended in an outcome the runner does not know: {outcome.GetType().Name}.");

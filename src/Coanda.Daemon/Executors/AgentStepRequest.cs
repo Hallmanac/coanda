@@ -1,4 +1,5 @@
 using Coanda.Core.Agents;
+using Coanda.Core.FlowRuns;
 
 namespace Coanda.Daemon.Executors;
 
@@ -18,4 +19,11 @@ public sealed record AgentStepRequest(
 {
     /// <summary>The skills the session is given, each once, in the order the agent names them; none when it names none.</summary>
     public IReadOnlyList<SessionSkill> Skills { get; init; } = [];
+
+    /// <summary>
+    /// What the launch recorded of each skill in <see cref="Skills"/>, its content hash among it, which
+    /// the retry of a missing or invalid answer compares each skill's folder against before resuming
+    /// the session; null when the launch recorded none, and nothing is then compared.
+    /// </summary>
+    public IReadOnlyList<LaunchedSkill>? LaunchedSkills { get; init; }
 }

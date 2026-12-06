@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Coanda.Core;
 using Coanda.Core.Agents;
+using Coanda.Core.FlowRuns;
 using Coanda.Daemon;
 using Coanda.Daemon.Executors;
 using Coanda.Daemon.Executors.ClaudeCode;
@@ -206,7 +207,7 @@ public sealed class SkillSessionTests : IDisposable
         ClaudeCodeExecutor restarted = fake.Executor(temp.Home);
         ReattachedSession reattached = Assert.IsType<ReattachedSession>(await restarted.ReattachAsync(handle, access: null, None));
         fake.Release();
-        AgentStepOutcome outcome = await AgentStep.ReattachAsync(restarted, reattached, Agent, spend: null, CancellationToken.None, None, None);
+        AgentStepOutcome outcome = await AgentStep.ReattachAsync(restarted, reattached, Agent, launchedSkills: null, spend: null, CancellationToken.None, None, None);
 
         Assert.IsType<AgentStepOutcome.Answered>(outcome);
         Assert.Equal(2, fake.Starts.Count);
@@ -215,6 +216,59 @@ public sealed class SkillSessionTests : IDisposable
         Assert.Equal(Shipped, resume.Skills);
         Assert.Equal(ClaudeCodeInvocation.Persona(Agent.Persona) + ClaudeCodeInvocation.SkillLines(skills), resume.Persona);
         Assert.Equal(Path.GetFullPath(SkillsRoot), GuardOf(resume).SkillsRoot);
+    }
+
+    [Fact]
+    public async Task A_retry_onto_a_skill_folder_changed_since_the_launch_starts_no_resumed_process()
+    {
+        using var fake = new FakeClaude(FakeClaude.Answering("I could not decide.", 0.1m, 0.1m), FakeClaude.Answering(ValidBuild, 0.1m, 0.2m));
+        ClaudeCodeExecutor executor = fake.Executor(temp.Home);
+        var request = new AgentStepRequest(Agent, "context", WorkDirectory, Caps, Agent.AnswerSchema) { Skills = skills, LaunchedSkills = Launched() };
+
+        AgentStepOutcome outcome = await AgentStep.RunAsync(
+            executor,
+            request,
+            (_, _) =>
+            {
+                File.AppendAllText(Path.Combine(skills[0].Source, "SKILL.md"), " Changed after the launch.");
+                return ValueTask.CompletedTask;
+            },
+            CancellationToken.None,
+            None);
+
+        AgentStepOutcome.SkillsChanged changed = Assert.IsType<AgentStepOutcome.SkillsChanged>(outcome);
+        Assert.Equal(["the content of the skill 'greet' of module 'docs' no longer matches what the launch recorded"], changed.Changes);
+        Assert.Single(fake.Starts);
+        await executor.StopAsync(changed.Session, None);
+    }
+
+    [Fact]
+    public async Task The_retry_of_a_session_a_new_executor_found_from_its_record_compares_the_skill_folders_its_record_names()
+    {
+        using var fake = new FakeClaude(
+            FakeClaude.Answering("I could not decide.", cost: 0.5m, totalCost: 0.5m, waitFor: "release"),
+            FakeClaude.Answering(ValidBuild, cost: 0.25m, totalCost: 0.75m));
+        IReadOnlyList<LaunchedSkill> launched = Launched();
+        SessionHandle handle = await fake.Executor(temp.Home).SpawnAsync(Agent, "context", WorkDirectory, Caps, BuildAnswers, null, null, skills, None);
+        await Until(() => fake.Starts.Count == 1);
+        File.Delete(Path.Combine(skills[0].Source, "scripts", "run.sh"));
+        File.WriteAllText(Path.Combine(skills[1].Source, "added.md"), "Added while no daemon ran.");
+
+        ClaudeCodeExecutor restarted = fake.Executor(temp.Home);
+        ReattachedSession reattached = Assert.IsType<ReattachedSession>(await restarted.ReattachAsync(handle, access: null, None));
+        Assert.Equal(skills, reattached.Skills);
+        fake.Release();
+        AgentStepOutcome outcome = await AgentStep.ReattachAsync(restarted, reattached, Agent, launched, spend: null, CancellationToken.None, None, None);
+
+        AgentStepOutcome.SkillsChanged changed = Assert.IsType<AgentStepOutcome.SkillsChanged>(outcome);
+        Assert.Equal(
+            [
+                "the content of the skill 'greet' of module 'docs' no longer matches what the launch recorded",
+                "the content of the skill 'check' of module 'lint' no longer matches what the launch recorded",
+            ],
+            changed.Changes);
+        Assert.Single(fake.Starts);
+        await restarted.StopAsync(handle, None);
     }
 
     [Fact]
@@ -232,7 +286,7 @@ public sealed class SkillSessionTests : IDisposable
         ClaudeCodeExecutor restarted = fake.Executor(temp.Home);
         ReattachedSession reattached = Assert.IsType<ReattachedSession>(await restarted.ReattachAsync(handle, access: null, None));
         fake.Release();
-        await AgentStep.ReattachAsync(restarted, reattached, SoftwareAgents.Build, spend: null, CancellationToken.None, None, None);
+        await AgentStep.ReattachAsync(restarted, reattached, SoftwareAgents.Build, launchedSkills: null, spend: null, CancellationToken.None, None, None);
 
         Assert.Equal(2, fake.Starts.Count);
         Assert.Null(fake.Starts[1].Skills);
@@ -320,6 +374,10 @@ public sealed class SkillSessionTests : IDisposable
         Assert.Contains("is a symbolic link or other reparse point, which is never copied", exception.Message, StringComparison.Ordinal);
         Assert.Empty(fake.Starts);
     }
+
+    /// <summary>What a launch records of the session's skills as their folders now stand.</summary>
+    private IReadOnlyList<LaunchedSkill> Launched() =>
+        [.. skills.Select(s => new LaunchedSkill(s.Name, s.Module, "1.0.0", FolderHash.Of(s.Source)))];
 
     private static JsonNode GuardArgs(JsonObject settings) =>
         settings["hooks"]?["PreToolUse"]?[0]?["hooks"]?[0]?["args"] ?? throw new InvalidOperationException("The settings document registers no guard.");

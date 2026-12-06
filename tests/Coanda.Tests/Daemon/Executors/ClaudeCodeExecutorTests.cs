@@ -715,7 +715,7 @@ public sealed class ClaudeCodeExecutorTests : IDisposable
         ReattachedSession reattached = Assert.IsType<ReattachedSession>(await restarted.ReattachAsync(handle, access: null, None));
         using var limit = new CancellationTokenSource();
         await limit.CancelAsync();
-        AgentStepOutcome outcome = await AgentStep.ReattachAsync(restarted, reattached, SoftwareAgents.Build, spend: null, CancellationToken.None, None, limit.Token);
+        AgentStepOutcome outcome = await AgentStep.ReattachAsync(restarted, reattached, SoftwareAgents.Build, launchedSkills: null, spend: null, CancellationToken.None, None, limit.Token);
 
         AgentStepOutcome.Answered answered = Assert.IsType<AgentStepOutcome.Answered>(outcome);
         Assert.Equal(ValidBuild, answered.Answer);
@@ -739,7 +739,7 @@ public sealed class ClaudeCodeExecutorTests : IDisposable
         ReattachedSession reattached = Assert.IsType<ReattachedSession>(actual);
         Assert.Equal(ReattachedSession.OnSpawn(handle), reattached);
         fake.Release();
-        AgentStepOutcome outcome = await AgentStep.ReattachAsync(restarted, reattached, SoftwareAgents.Build, spend: null, CancellationToken.None, None, None);
+        AgentStepOutcome outcome = await AgentStep.ReattachAsync(restarted, reattached, SoftwareAgents.Build, launchedSkills: null, spend: null, CancellationToken.None, None, None);
 
         AgentStepOutcome.Answered answered = Assert.IsType<AgentStepOutcome.Answered>(outcome);
         Assert.Equal(ValidBuild, answered.Answer);
@@ -768,7 +768,7 @@ public sealed class ClaudeCodeExecutorTests : IDisposable
         Assert.NotNull(actual);
         ReattachedSession reattached = Assert.IsType<ReattachedSession>(actual);
         fake.Release();
-        AgentStepOutcome outcome = await AgentStep.ReattachAsync(restarted, reattached, SoftwareAgents.Build, spend: null, CancellationToken.None, None, None);
+        AgentStepOutcome outcome = await AgentStep.ReattachAsync(restarted, reattached, SoftwareAgents.Build, launchedSkills: null, spend: null, CancellationToken.None, None, None);
 
         Assert.IsType<AgentStepOutcome.Answered>(outcome);
         Assert.Equal(2, fake.Starts.Count);
@@ -796,7 +796,7 @@ public sealed class ClaudeCodeExecutorTests : IDisposable
         Assert.NotNull(actual);
         ReattachedSession reattached = Assert.IsType<ReattachedSession>(actual);
         fake.Release();
-        await AgentStep.ReattachAsync(restarted, reattached, SoftwareAgents.Build, spend: null, CancellationToken.None, None, None);
+        await AgentStep.ReattachAsync(restarted, reattached, SoftwareAgents.Build, launchedSkills: null, spend: null, CancellationToken.None, None, None);
 
         Assert.Equal(2, fake.Starts.Count);
         string path = fake.Starts[1].Environment.Single(v => string.Equals(v.Key, "PATH", OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)).Value;
@@ -824,7 +824,7 @@ public sealed class ClaudeCodeExecutorTests : IDisposable
         Assert.Equal(new ReattachedSession(handle, 2, invalid.Usage), reattached);
         fake.Release();
         var spend = new AgentStepSpend();
-        AgentStepOutcome outcome = await AgentStep.ReattachAsync(restarted, reattached, SoftwareAgents.Build, spend, CancellationToken.None, None, None);
+        AgentStepOutcome outcome = await AgentStep.ReattachAsync(restarted, reattached, SoftwareAgents.Build, launchedSkills: null, spend, CancellationToken.None, None, None);
 
         AgentStepOutcome.Paused paused = Assert.IsType<AgentStepOutcome.Paused>(outcome);
         Assert.Contains("after one retry", paused.Reason, StringComparison.Ordinal);
@@ -1315,7 +1315,7 @@ public sealed class ClaudeCodeExecutorTests : IDisposable
         ClaudeCodeExecutor restarted = fake.Executor(temp.Home);
         ReattachedSession reattached = Assert.IsType<ReattachedSession>(await restarted.ReattachAsync(handle, access: null, None));
         fake.Release();
-        InvalidOperationException failure = await Assert.ThrowsAsync<InvalidOperationException>(() => AgentStep.ReattachAsync(restarted, reattached, SoftwareAgents.Build, spend: null, CancellationToken.None, None, None).WaitAsync(TimeSpan.FromSeconds(30)));
+        InvalidOperationException failure = await Assert.ThrowsAsync<InvalidOperationException>(() => AgentStep.ReattachAsync(restarted, reattached, SoftwareAgents.Build, launchedSkills: null, spend: null, CancellationToken.None, None, None).WaitAsync(TimeSpan.FromSeconds(30)));
 
         Assert.StartsWith("The session's settings document, and with it its tool guard, was not applied by claude CLI 2.1.318:", failure.Message, StringComparison.Ordinal);
         await Until(() => FakeClaude.Finished(fake.Starts[0].Pid));

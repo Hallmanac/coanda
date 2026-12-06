@@ -2,6 +2,7 @@ using System.Text.Json;
 using Coanda.Core;
 using Coanda.Core.Agents;
 using Coanda.Core.FlowRuns;
+using Coanda.Daemon;
 using Coanda.Daemon.Executors;
 
 namespace Coanda.Tests.Daemon.Executors;
@@ -307,7 +308,7 @@ public sealed class AgentStepTests
             new ScriptEntry(Valid, "/t/2.jsonl", SecondUsage));
         SessionHandle held = await SpawnAsync(executor);
 
-        AgentStepOutcome outcome = await AgentStep.ReattachAsync(executor, ReattachedSession.OnSpawn(held), Request.Agent, spend: null, CancellationToken.None, CancellationToken.None, CancellationToken.None);
+        AgentStepOutcome outcome = await AgentStep.ReattachAsync(executor, ReattachedSession.OnSpawn(held), Request.Agent, launchedSkills: null, spend: null, CancellationToken.None, CancellationToken.None, CancellationToken.None);
 
         Assert.Equal(new AgentStepOutcome.Answered(held, Valid, "/t/2.jsonl", Summed), outcome);
         // the reattach spawns nothing
@@ -332,7 +333,7 @@ public sealed class AgentStepTests
         Assert.Equal(new ReattachedSession(held, 2, FirstUsage), retrying);
         var spend = new AgentStepSpend();
 
-        AgentStepOutcome outcome = await AgentStep.ReattachAsync(executor, retrying, Request.Agent, spend, CancellationToken.None, CancellationToken.None, CancellationToken.None);
+        AgentStepOutcome outcome = await AgentStep.ReattachAsync(executor, retrying, Request.Agent, launchedSkills: null, spend, CancellationToken.None, CancellationToken.None, CancellationToken.None);
 
         AgentStepOutcome.Paused paused = Assert.IsType<AgentStepOutcome.Paused>(outcome);
         Assert.StartsWith($"Agent '{Agent}' gave no valid '{NameOnlyAnswerSchemas.Review}' answer after one retry:", paused.Reason, StringComparison.Ordinal);
@@ -353,7 +354,7 @@ public sealed class AgentStepTests
         await limit.CancelAsync();
         var spend = new AgentStepSpend();
 
-        Func<Task> run = () => AgentStep.ReattachAsync(executor, new ReattachedSession(held, 2, FirstUsage), Request.Agent, spend, CancellationToken.None, CancellationToken.None, limit.Token);
+        Func<Task> run = () => AgentStep.ReattachAsync(executor, new ReattachedSession(held, 2, FirstUsage), Request.Agent, launchedSkills: null, spend, CancellationToken.None, CancellationToken.None, limit.Token);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(run);
         Assert.Equal([held], executor.Stops);
@@ -369,7 +370,7 @@ public sealed class AgentStepTests
         using var limit = new CancellationTokenSource();
         await limit.CancelAsync();
 
-        Func<Task> run = () => AgentStep.ReattachAsync(executor, ReattachedSession.OnSpawn(held), Request.Agent, spend: null, CancellationToken.None, CancellationToken.None, limit.Token);
+        Func<Task> run = () => AgentStep.ReattachAsync(executor, ReattachedSession.OnSpawn(held), Request.Agent, launchedSkills: null, spend: null, CancellationToken.None, CancellationToken.None, limit.Token);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(run);
         Assert.Equal([held], executor.Stops);
@@ -386,7 +387,7 @@ public sealed class AgentStepTests
         using var limit = new CancellationTokenSource();
         await limit.CancelAsync();
 
-        AgentStepOutcome outcome = await AgentStep.ReattachAsync(executor, finished, Request.Agent, spend: null, CancellationToken.None, CancellationToken.None, limit.Token);
+        AgentStepOutcome outcome = await AgentStep.ReattachAsync(executor, finished, Request.Agent, launchedSkills: null, spend: null, CancellationToken.None, CancellationToken.None, limit.Token);
 
         Assert.Equal(new AgentStepOutcome.Answered(held, Valid, "/t/1.jsonl", FirstUsage), outcome);
         // the caller stops the session once the outcome is recorded
@@ -404,7 +405,7 @@ public sealed class AgentStepTests
         var spend = new AgentStepSpend();
 
         Func<Task> run = () => AgentStep.ReattachAsync(
-            executor, new ReattachedSession(held, 1, ReattachedSession.Nothing, Finished: true), Request.Agent, spend, CancellationToken.None, CancellationToken.None, limit.Token);
+            executor, new ReattachedSession(held, 1, ReattachedSession.Nothing, Finished: true), Request.Agent, launchedSkills: null, spend, CancellationToken.None, CancellationToken.None, limit.Token);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(run);
         // a retry would run past the limit
@@ -423,7 +424,7 @@ public sealed class AgentStepTests
         await ended.CancelAsync();
 
         Func<Task> run = () => AgentStep.ReattachAsync(
-            executor, new ReattachedSession(held, 1, ReattachedSession.Nothing, Finished: true), Request.Agent, spend: null, CancellationToken.None, ended.Token, ended.Token);
+            executor, new ReattachedSession(held, 1, ReattachedSession.Nothing, Finished: true), Request.Agent, launchedSkills: null, spend: null, CancellationToken.None, ended.Token, ended.Token);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(run);
         Assert.Equal([held], executor.Stops);
@@ -437,7 +438,7 @@ public sealed class AgentStepTests
         using var stopping = new CancellationTokenSource();
         await stopping.CancelAsync();
 
-        Func<Task> run = () => AgentStep.ReattachAsync(executor, ReattachedSession.OnSpawn(held), Request.Agent, spend: null, stopping.Token, CancellationToken.None, CancellationToken.None);
+        Func<Task> run = () => AgentStep.ReattachAsync(executor, ReattachedSession.OnSpawn(held), Request.Agent, launchedSkills: null, spend: null, stopping.Token, CancellationToken.None, CancellationToken.None);
 
         InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(run);
         Assert.Contains("no entry 1", exception.Message, StringComparison.Ordinal);
@@ -452,7 +453,7 @@ public sealed class AgentStepTests
         ScriptedExecutor executor = Executor();
         SessionHandle held = await SpawnAsync(executor);
 
-        Func<Task> run = () => AgentStep.ReattachAsync(executor, ReattachedSession.OnSpawn(held), Request.Agent, spend: null, CancellationToken.None, CancellationToken.None, CancellationToken.None);
+        Func<Task> run = () => AgentStep.ReattachAsync(executor, ReattachedSession.OnSpawn(held), Request.Agent, launchedSkills: null, spend: null, CancellationToken.None, CancellationToken.None, CancellationToken.None);
 
         InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(run);
         Assert.Contains("no entry 1", exception.Message, StringComparison.Ordinal);
@@ -514,10 +515,136 @@ public sealed class AgentStepTests
         SessionHandle held = await executor.SpawnAsync(Triage, "context", "/work/tree", Request.Caps, Triage.ResolveAnswerSchema(), null, null, CancellationToken.None);
 
         AgentStepOutcome outcome = await AgentStep.ReattachAsync(
-            executor, ReattachedSession.OnSpawn(held), Triage, spend: null, CancellationToken.None, CancellationToken.None, CancellationToken.None);
+            executor, ReattachedSession.OnSpawn(held), Triage, launchedSkills: null, spend: null, CancellationToken.None, CancellationToken.None, CancellationToken.None);
 
         Assert.Equal(new AgentStepOutcome.Answered(held, """{"verdict":"not-for-me"}""", "/t/2.jsonl", Summed), outcome);
         Assert.Contains("NotInEnumeration at #/verdict", Assert.Single(executor.Resumes).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_retry_onto_a_skill_whose_content_changed_since_the_launch_resumes_nothing_and_names_each_changed_skill()
+    {
+        using SkillFolders folders = SkillFolders.Write();
+        IReadOnlyList<LaunchedSkill> launched = folders.Launched();
+        File.AppendAllText(Path.Combine(folders.Greet.Source, "SKILL.md"), " Changed.");
+        File.WriteAllText(Path.Combine(folders.Check.Source, "added.md"), "Added.");
+        ScriptedExecutor executor = Executor(new ScriptEntry(Invalid, "/t/1.jsonl", FirstUsage), new ScriptEntry(Valid, "/t/2.jsonl", SecondUsage));
+        var spend = new AgentStepSpend();
+
+        AgentStepOutcome outcome = await AgentStep.RunAsync(
+            executor, Request with { Skills = folders.Given, LaunchedSkills = launched }, onSpawned: null, spend, CancellationToken.None, CancellationToken.None);
+
+        SessionHandle session = Assert.Single(executor.Spawns).Handle;
+        AgentStepOutcome.SkillsChanged changed = Assert.IsType<AgentStepOutcome.SkillsChanged>(outcome);
+        Assert.Equal(session, changed.Session);
+        Assert.Equal(
+            [
+                "the content of the skill 'greet' of module 'docs' no longer matches what the launch recorded",
+                "the content of the skill 'check' of module 'lint' no longer matches what the launch recorded",
+            ],
+            changed.Changes);
+        Assert.Equal(FirstUsage, changed.Usage);
+        Assert.Equal(FirstUsage, spend.Reported);
+        Assert.Empty(executor.Resumes);
+        // the caller stops the session once the pause is recorded
+        Assert.Empty(executor.Stops);
+    }
+
+    [Fact]
+    public async Task A_retry_onto_unchanged_skills_resumes_the_session()
+    {
+        using SkillFolders folders = SkillFolders.Write();
+        ScriptedExecutor executor = Executor(new ScriptEntry(Invalid, "/t/1.jsonl", FirstUsage), new ScriptEntry(Valid, "/t/2.jsonl", SecondUsage));
+
+        AgentStepOutcome outcome = await AgentStep.RunAsync(
+            executor, Request with { Skills = folders.Given, LaunchedSkills = folders.Launched() }, CancellationToken.None);
+
+        Assert.IsType<AgentStepOutcome.Answered>(outcome);
+        Assert.Single(executor.Resumes);
+    }
+
+    [Fact]
+    public void Only_the_content_hash_is_compared_and_a_launch_that_recorded_no_skill_list_or_an_empty_one_compares_nothing()
+    {
+        using SkillFolders folders = SkillFolders.Write();
+
+        // a module reporting another version for the same content changes nothing
+        Assert.Empty(AgentStep.ChangedSkills([.. folders.Launched().Select(s => s with { Version = "9.9.9" })], folders.Given));
+        Assert.Empty(AgentStep.ChangedSkills(null, folders.Given));
+        Assert.Empty(AgentStep.ChangedSkills([], folders.Given));
+        Assert.Equal(
+            ["the skill 'greet' of module 'docs' is not among the skills the session is given, so its content cannot be compared with what the launch recorded"],
+            AgentStep.ChangedSkills([folders.Launched()[0]], [folders.Greet with { Module = "elsewhere" }]));
+
+        IReadOnlyList<LaunchedSkill> launched = folders.Launched();
+        Directory.Delete(folders.Check.Source, recursive: true);
+        string gone = Assert.Single(AgentStep.ChangedSkills(launched, folders.Given));
+        Assert.StartsWith(
+            "the folder of the skill 'check' of module 'lint' could not be read to compare its content with what the launch recorded: ",
+            gone,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_reattached_session_compares_the_folders_it_reports_and_one_already_on_its_retry_compares_nothing()
+    {
+        using SkillFolders folders = SkillFolders.Write();
+        IReadOnlyList<LaunchedSkill> launched = folders.Launched();
+        File.Delete(Path.Combine(folders.Greet.Source, "scripts", "run.sh"));
+        ScriptedExecutor executor = Executor(
+            new ScriptEntry(Invalid, "/t/1.jsonl", FirstUsage),
+            new ScriptEntry(Valid, "/t/2.jsonl", SecondUsage));
+        SessionHandle held = await SpawnAsync(executor);
+
+        AgentStepOutcome outcome = await AgentStep.ReattachAsync(
+            executor, ReattachedSession.OnSpawn(held) with { Skills = folders.Given }, Request.Agent, launched, spend: null, CancellationToken.None, CancellationToken.None, CancellationToken.None);
+
+        AgentStepOutcome.SkillsChanged changed = Assert.IsType<AgentStepOutcome.SkillsChanged>(outcome);
+        Assert.Equal(["the content of the skill 'greet' of module 'docs' no longer matches what the launch recorded"], changed.Changes);
+        Assert.Empty(executor.Resumes);
+
+        // a session the restart found on its retry was resumed before it, so there is nothing left to compare
+        ScriptedExecutor retried = Executor(new ScriptEntry(Valid, "/t/2.jsonl", SecondUsage));
+        SessionHandle onRetry = await SpawnAsync(retried);
+        AgentStepOutcome answered = await AgentStep.ReattachAsync(
+            retried, new ReattachedSession(onRetry, 2, FirstUsage) { Skills = folders.Given }, Request.Agent, launched, spend: null, CancellationToken.None, CancellationToken.None, CancellationToken.None);
+        Assert.IsType<AgentStepOutcome.Answered>(answered);
+    }
+
+    /// <summary>Two skill folders in two modules, removed when disposed.</summary>
+    private sealed class SkillFolders : IDisposable
+    {
+        private readonly DirectoryInfo root;
+
+        private SkillFolders(DirectoryInfo root)
+        {
+            this.root = root;
+            Greet = new SessionSkill("greet", "docs", Path.Combine(root.FullName, "docs", "greet"), "1.0.0");
+            Check = new SessionSkill("check", "lint", Path.Combine(root.FullName, "lint", "check"), "2.0.0");
+        }
+
+        public SessionSkill Greet { get; }
+
+        public SessionSkill Check { get; }
+
+        public IReadOnlyList<SessionSkill> Given => [Greet, Check];
+
+        public static SkillFolders Write()
+        {
+            var folders = new SkillFolders(Directory.CreateTempSubdirectory("coanda-skills-"));
+            Directory.CreateDirectory(Path.Combine(folders.Greet.Source, "scripts"));
+            File.WriteAllText(Path.Combine(folders.Greet.Source, "SKILL.md"), "Say hello.");
+            File.WriteAllText(Path.Combine(folders.Greet.Source, "scripts", "run.sh"), "echo hi");
+            Directory.CreateDirectory(folders.Check.Source);
+            File.WriteAllText(Path.Combine(folders.Check.Source, "SKILL.md"), "Check it.");
+            return folders;
+        }
+
+        /// <summary>What a launch records of the two skills as their folders now stand.</summary>
+        public IReadOnlyList<LaunchedSkill> Launched() =>
+            [.. Given.Select(s => new LaunchedSkill(s.Name, s.Module, s.Version ?? string.Empty, FolderHash.Of(s.Source)))];
+
+        public void Dispose() => root.Delete(recursive: true);
     }
 
     private static Task<SessionHandle> SpawnAsync(ScriptedExecutor executor) =>

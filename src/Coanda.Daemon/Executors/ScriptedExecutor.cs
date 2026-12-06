@@ -66,7 +66,7 @@ public sealed class ScriptedExecutor(IReadOnlyDictionary<string, IReadOnlyList<S
         var handle = new SessionHandle(Ids.New(), agent.Name);
         lock (gate)
         {
-            sessions.Add(handle.Id, new Session(handle));
+            sessions.Add(handle.Id, new Session(handle) { Skills = skills.Count == 0 ? [] : [.. skills] });
             spawns.Add(new ScriptedSpawn(handle, agent.Name, context, workingDirectory, caps, answerSchema.Name, credentialProfile, access)
             {
                 // Left as the shared empty list when none was given, so a spawn of no skill equals one built without them.
@@ -180,7 +180,7 @@ public sealed class ScriptedExecutor(IReadOnlyDictionary<string, IReadOnlyList<S
             }
 
             ReattachedSession? held = sessions.TryGetValue(handle.Id, out Session? session) && !session.Stopped
-                ? new ReattachedSession(session.Handle, session.Attempt, session.Earlier, session.Finished)
+                ? new ReattachedSession(session.Handle, session.Attempt, session.Earlier, session.Finished) { Skills = session.Skills }
                 : null;
             if (held is not null)
             {
@@ -264,5 +264,8 @@ public sealed class ScriptedExecutor(IReadOnlyDictionary<string, IReadOnlyList<S
         public bool Finished { get; set; }
 
         public bool Stopped { get; set; }
+
+        /// <summary>The skills the session was spawned with, which a reattach hands back.</summary>
+        public IReadOnlyList<SessionSkill> Skills { get; init; } = [];
     }
 }
