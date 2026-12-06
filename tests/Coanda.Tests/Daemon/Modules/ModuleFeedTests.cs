@@ -94,7 +94,7 @@ public sealed class ModuleFeedTests
         await node.FlowRuns.PauseAsync(Principal.LocalOwner, On, paused.Id, "Look first.", "resume", None);
         await node.FlowRuns.StopAsync(Principal.LocalOwner, On, paused.Id, "Not needed.", None);
         FlowRun ended = await node.StartFlowRunAsync(On, parcel.Id);
-        await node.FlowRuns.EndAsync(Principal.LocalOwner, On, ended.Id, "dispatched", None);
+        await node.FlowRuns.EndAsync(Principal.LocalOwner, On, ended.Id, "dispatched", null, None);
 
         await FlowRunDriver.UntilAsync(() => watcher.Events.OfType<FeedEvent.FlowRunEnded>().Any(), "the end is delivered");
 
@@ -148,7 +148,7 @@ public sealed class ModuleFeedTests
             await earlier.FlowRuns.PauseAsync(Principal.LocalOwner, On, stopped, "Look first.", "resume", None);
             await earlier.FlowRuns.StopAsync(Principal.LocalOwner, On, stopped, "Not needed.", None);
             ended = (await earlier.StartFlowRunAsync(On, parcel.Id)).Id;
-            await earlier.FlowRuns.EndAsync(Principal.LocalOwner, On, ended, "dispatched", None);
+            await earlier.FlowRuns.EndAsync(Principal.LocalOwner, On, ended, "dispatched", null, None);
             Parcel elsewhere = await earlier.ParcelAsync(Off, "Not the module's");
             await earlier.FlowRuns.StopAsync(Principal.LocalOwner, Off, (await earlier.StartFlowRunAsync(Off, elsewhere.Id)).Id, "Not needed.", None);
             second = (await earlier.ParcelAsync(On, "Also before the module")).Id;

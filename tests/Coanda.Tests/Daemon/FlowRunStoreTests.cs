@@ -146,7 +146,7 @@ public sealed class FlowRunStoreTests
 
         Parcel parcel = await parcels.AddAsync(Owner, Project, "task", "End it", null, none);
         FlowRun flowRun = await flowRuns.StartAsync(Owner, Project, parcel.Id, "build", none);
-        FlowRun ended = await flowRuns.EndAsync(Owner, Project, flowRun.Id, SoftwareFlows.Build.Outcome, none);
+        FlowRun ended = await flowRuns.EndAsync(Owner, Project, flowRun.Id, SoftwareFlows.Build.Outcome, null, none);
 
         Assert.Equal(FlowRunStatus.Ended, ended.Status);
         Parcel? after = await parcels.ShowAsync(Owner, Project, parcel.Id, none);

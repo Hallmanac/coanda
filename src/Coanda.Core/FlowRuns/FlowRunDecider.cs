@@ -528,8 +528,14 @@ public static class FlowRunDecider
         };
     }
 
+    /// <summary>
+    /// A running flow run's end with <paramref name="outcome"/>, and its parcel's release.
+    /// <paramref name="closes"/> is the closing resolution the transition it ends through names, or
+    /// null when that transition names none; the end is refused when it names one its flow neither
+    /// declares nor names on a transition to end, so no end closes a parcel as its flow cannot.
+    /// </summary>
     public static (FlowRunEnded Ended, ParcelFlowRunReleased Released) End(
-        Flow flow, FlowRun flowRun, string outcome, string endedBy, DateTimeOffset now)
+        Flow flow, FlowRun flowRun, string outcome, string? closes, string endedBy, DateTimeOffset now)
     {
         RequireFlow(flow, flowRun);
         RequireRunning(flowRun, "end it");
@@ -540,23 +546,32 @@ public static class FlowRunDecider
                 $"Flow '{flow.Name}' ends with its declared outcome '{flow.Outcome}' or an outcome a transition to end names, not '{outcome}'.");
         }
 
+        if (closes is not null)
+        {
+            RequireClosing(flow, closes);
+        }
+
         return (new FlowRunEnded(flowRun.Id, outcome, endedBy, now), new ParcelFlowRunReleased(flowRun.ParcelId, flowRun.Id, now));
     }
 
     /// <summary>
-    /// The close a flow run's end records beside its release when its flow declares a closing
-    /// resolution, or null when it declares none. It is decided against <paramref name="released"/>,
-    /// the parcel as the end's release leaves it, by every rule of <see cref="ParcelDecider.Close"/>,
-    /// the gates the type binds to a close among them; <paramref name="closedBy"/> is the flow run's own
-    /// principal, and the reason names the flow run and its flow. A refusal quotes the close's rule.
+    /// The close a flow run's end records beside its release: with <paramref name="closes"/>, the
+    /// resolution the transition it ended through names, when that transition names one, otherwise
+    /// with its flow's declared closing resolution, or null when neither names one. It is decided
+    /// against <paramref name="released"/>, the parcel as the end's release leaves it, by every rule of
+    /// <see cref="ParcelDecider.Close"/>, the gates the type binds to a close among them;
+    /// <paramref name="closedBy"/> is the flow run's own principal, and the reason names the flow run,
+    /// its flow, and where the resolution came from. A refusal quotes the close's rule.
     /// </summary>
     public static ParcelClosed? CloseOnEnd(
-        Flow flow, FlowRun flowRun, ParcelType type, GateSet gates, Parcel released, string closedBy, DateTimeOffset now)
+        Flow flow, FlowRun flowRun, string? closes, ParcelType type, GateSet gates, Parcel released, string closedBy, DateTimeOffset now)
     {
-        if (flow.Closes is not { } resolution)
+        if ((closes ?? flow.Closes) is not { } resolution)
         {
             return null;
         }
+
+        RequireClosing(flow, resolution);
 
         if (released.Id != flowRun.ParcelId)
         {
@@ -564,8 +579,9 @@ public static class FlowRunDecider
                 $"Flow run {Ids.Short(flowRun.Id)} runs on parcel {Ids.Short(flowRun.ParcelId)}; its end closes that parcel, not {Ids.Short(released.Id)}.");
         }
 
-        string reason =
-            $"Flow run {Ids.Short(flowRun.Id)} of flow '{flow.Name}' reached its end, and the flow closes its parcel as '{resolution}'.";
+        string reason = closes is null
+            ? $"Flow run {Ids.Short(flowRun.Id)} of flow '{flow.Name}' reached its end, and the flow closes its parcel as '{resolution}'."
+            : $"Flow run {Ids.Short(flowRun.Id)} of flow '{flow.Name}' reached its end through a transition that closes its parcel as '{resolution}'.";
         try
         {
             return ParcelDecider.Close(type, gates, released, resolution, reason, closedBy, now);
@@ -574,6 +590,15 @@ public static class FlowRunDecider
         {
             throw new DomainException(
                 $"Flow run {Ids.Short(flowRun.Id)} of flow '{flow.Name}' reached its end, but its parcel could not be closed as '{resolution}', so neither the end nor the close was recorded: {refused.Message}");
+        }
+    }
+
+    private static void RequireClosing(Flow flow, string resolution)
+    {
+        if (!flow.ClosingResolutions.Contains(resolution))
+        {
+            throw new DomainException(
+                $"Flow '{flow.Name}' closes its parcel at its end only with its declared closing resolution or one a transition to end names, not '{resolution}'.");
         }
     }
 

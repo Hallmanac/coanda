@@ -111,7 +111,7 @@ public sealed class DispatchOutcomeTests : IAsyncLifetime
     public async Task An_outcome_on_an_ended_flow_run_is_refused()
     {
         (Guid flowRunId, Guid dispatchId) = await DispatchedAsync();
-        await flowRuns.EndAsync(Principal.LocalOwner, Project, flowRunId, SoftwareFlows.Build.Outcome, None);
+        await flowRuns.EndAsync(Principal.LocalOwner, Project, flowRunId, SoftwareFlows.Build.Outcome, null, None);
 
         DomainException refused = await RefusedAsync(flowRunId, dispatchId, Done());
 

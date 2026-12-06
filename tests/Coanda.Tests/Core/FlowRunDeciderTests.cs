@@ -73,7 +73,7 @@ public sealed class FlowRunDeciderTests
                 flowRun.Apply(FlowRunDecider.Pause(Build, flowRun, "waiting", "answer the question", "owner", Now));
                 break;
             case FlowRunStatus.Ended:
-                flowRun.Apply(FlowRunDecider.End(Build, flowRun, Build.Outcome, "owner", Now).Ended);
+                flowRun.Apply(FlowRunDecider.End(Build, flowRun, Build.Outcome, null, "owner", Now).Ended);
                 break;
             case FlowRunStatus.Stopped:
                 flowRun.Apply(FlowRunDecider.Stop(flowRun, "no longer wanted", "owner", Now).Stopped);
@@ -202,7 +202,7 @@ public sealed class FlowRunDeciderTests
             "answer" => () => FlowRunDecider.Answer(Build, flowRun, "worktree", "build", Ids.New(), "agenthash", Model, Json("{}"), Spend, Now),
             "result" => () => FlowRunDecider.Complete(Build, flowRun, "worktree", SoftwareSteps.Worktree, Json("{}"), Now),
             "pause" => () => FlowRunDecider.Pause(Build, flowRun, "why", "lever", "owner", Now),
-            "end" => () => FlowRunDecider.End(Build, flowRun, Build.Outcome, "owner", Now),
+            "end" => () => FlowRunDecider.End(Build, flowRun, Build.Outcome, null, "owner", Now),
             _ => throw new ArgumentOutOfRangeException(nameof(intent)),
         };
 
@@ -360,10 +360,37 @@ public sealed class FlowRunDeciderTests
     [Fact]
     public void An_end_with_an_outcome_other_than_the_flows_is_refused()
     {
-        Action end = () => FlowRunDecider.End(Build, Started(), "merged", "owner", Now);
+        Action end = () => FlowRunDecider.End(Build, Started(), "merged", null, "owner", Now);
 
         DomainException exception = Assert.Throws<DomainException>(end);
         Assert.Equal("Flow 'build' ends with its declared outcome 'pr-opened' or an outcome a transition to end names, not 'merged'.", exception.Message);
+    }
+
+    [Fact]
+    public void An_end_naming_a_closing_resolution_its_flow_neither_declares_nor_names_on_a_transition_to_end_is_refused()
+    {
+        Flow discovery = SoftwareFlows.Discovery;
+        Action end = () => FlowRunDecider.End(discovery, Started(discovery, "idea"), "stopped", "split", "owner", Now);
+
+        DomainException exception = Assert.Throws<DomainException>(end);
+        Assert.Equal("Flow 'discovery' closes its parcel at its end only with its declared closing resolution or one a transition to end names, not 'split'.", exception.Message);
+    }
+
+    [Fact]
+    public void An_end_naming_a_closing_resolution_a_transition_to_end_names_is_accepted()
+    {
+        Flow discovery = SoftwareFlows.Discovery;
+        Flow closing = discovery with
+        {
+            Steps = [.. discovery.Steps.Select(step => step with
+            {
+                Transitions = [.. step.Transitions.Select(t => t is { Target: Flow.End, Outcome: "stopped" } ? t with { Closes = "concluded" } : t)],
+            })],
+        };
+
+        (FlowRunEnded ended, _) = FlowRunDecider.End(closing, Started(closing, "idea"), "stopped", "concluded", "owner", Now);
+
+        Assert.Equal("stopped", ended.Outcome);
     }
 
     [Theory]
@@ -375,7 +402,7 @@ public sealed class FlowRunDeciderTests
         Flow discovery = SoftwareFlows.Discovery;
         FlowRun flowRun = Started(discovery, "idea");
 
-        (FlowRunEnded ended, _) = FlowRunDecider.End(discovery, flowRun, outcome, "owner", Now);
+        (FlowRunEnded ended, _) = FlowRunDecider.End(discovery, flowRun, outcome, null, "owner", Now);
 
         Assert.Equal(outcome, ended.Outcome);
     }
@@ -384,7 +411,7 @@ public sealed class FlowRunDeciderTests
     public void An_end_with_an_outcome_the_flow_neither_declares_nor_names_on_a_transition_to_end_is_refused()
     {
         Flow discovery = SoftwareFlows.Discovery;
-        Action end = () => FlowRunDecider.End(discovery, Started(discovery, "idea"), "merged", "owner", Now);
+        Action end = () => FlowRunDecider.End(discovery, Started(discovery, "idea"), "merged", null, "owner", Now);
 
         DomainException exception = Assert.Throws<DomainException>(end);
         Assert.Equal("Flow 'discovery' ends with its declared outcome 'parcels-derived' or an outcome a transition to end names, not 'merged'.", exception.Message);

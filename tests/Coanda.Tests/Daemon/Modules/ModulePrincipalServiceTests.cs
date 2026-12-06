@@ -164,7 +164,7 @@ public sealed class ModulePrincipalServiceTests
         [
             ("flow-run.result", () => flowRuns.RecordResultAsync(Module, On, flowRunId, "work", RunningSystemStep.StepName, result, None)),
             ("flow-run.dispatch", () => flowRuns.DispatchedAsync(Module, On, flowRunId, "work", None)),
-            ("flow-run.end", () => flowRuns.EndAsync(Module, On, flowRunId, "dispatched", None)),
+            ("flow-run.end", () => flowRuns.EndAsync(Module, On, flowRunId, "dispatched", null, None)),
             ("definition.draft", () => definitions.DraftAsync(
                 Module, DefinitionKind.Flow, DefinitionScope.Project, On, flow.Name, Flow.CanonicalJson(flow), flow.Hash, null, None)),
             ("definition.publish", () => definitions.PublishAsync(Module, On, Ids.New(), None)),

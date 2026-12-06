@@ -134,8 +134,8 @@ public sealed class SessionPrincipalTests
             () => flowRuns.RecordAnswerAsync(principal, Project, sibling.Id, "build", "build", Ids.New(), SoftwareAgents.Build.Hash, SoftwareAgents.Build.Model, value, Scripts.Usage(1), null, null, None),
             () => flowRuns.RecordResultAsync(principal, Project, sibling.Id, "build", "open-pr", value, None),
             () => flowRuns.PauseAsync(principal, Project, sibling.Id, "Not mine.", FlowRunLevers.PerformAgain("build"), None),
-            () => flowRuns.EndAsync(principal, Project, sibling.Id, "built", None),
-            () => flowRuns.EndAsync(principal, Other, own.Id, "built", None),
+            () => flowRuns.EndAsync(principal, Project, sibling.Id, "built", null, None),
+            () => flowRuns.EndAsync(principal, Other, own.Id, "built", null, None),
             () => flowRuns.FollowAsync(principal, Project, own.Id, Single, None),
         ];
         foreach (Func<Task> write in writes)

@@ -114,7 +114,7 @@ public sealed class ImportedEventsTests
             foreach (Guid parcel in ended)
             {
                 FlowRun run = await flowRuns.StartAsync(Principal.LocalOwner, Project, parcel, SoftwareFlows.Build.Name, None);
-                await flowRuns.EndAsync(Principal.LocalOwner, Project, run.Id, SoftwareFlows.Build.Outcome, None);
+                await flowRuns.EndAsync(Principal.LocalOwner, Project, run.Id, SoftwareFlows.Build.Outcome, null, None);
                 streams.Add(run.Id);
             }
 
@@ -316,7 +316,7 @@ public sealed class ImportedEventsTests
 
             // This node's flow run on it ends, and before the loop reads the end the peer's flow run is attached.
             FlowRun run = await flowRuns.StartAsync(Principal.LocalOwner, Project, parcelId, SoftwareFlows.Build.Name, None);
-            await flowRuns.EndAsync(Principal.LocalOwner, Project, run.Id, SoftwareFlows.Build.Outcome, None);
+            await flowRuns.EndAsync(Principal.LocalOwner, Project, run.Id, SoftwareFlows.Build.Outcome, null, None);
             ended = run.Id;
             await AppendAsPeerAsync(store, peer, 1000, parcelId, new ParcelFlowRunAttached(parcelId, peersRun, DateTimeOffset.UtcNow));
         });
@@ -450,8 +450,8 @@ public sealed class ImportedEventsTests
             () => flowRuns.PauseAsync(Principal.LocalOwner, Project, run.Id, "Look first.", "resume", None),
             () => flowRuns.PauseAsync(runner, Project, run.Id, "Look first.", "resume", None),
             () => flowRuns.StopAsync(Principal.LocalOwner, Project, run.Id, "Not ours.", None),
-            () => flowRuns.EndAsync(Principal.LocalOwner, Project, run.Id, SoftwareFlows.Build.Outcome, None),
-            () => flowRuns.EndAsync(runner, Project, run.Id, SoftwareFlows.Build.Outcome, None),
+            () => flowRuns.EndAsync(Principal.LocalOwner, Project, run.Id, SoftwareFlows.Build.Outcome, null, None),
+            () => flowRuns.EndAsync(runner, Project, run.Id, SoftwareFlows.Build.Outcome, null, None),
             () => flowRuns.StartStepAsync(runner, Project, run.Id, run.CurrentStep, None),
             () => flowRuns.DispatchedAsync(runner, Project, run.Id, run.CurrentStep, None),
         ];
