@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Coanda.Core;
 using Coanda.Core.Agents;
+using Coanda.Daemon;
 using Coanda.Daemon.Executors;
 using Coanda.Daemon.Executors.ClaudeCode;
 using Coanda.Tests.Daemon.Modules;
@@ -286,6 +287,19 @@ public sealed class SkillSessionTests : IDisposable
         Assert.StartsWith($"The skill 'vanished' of module 'lint' could not be written into {Path.GetFullPath(SkillsRoot)}", exception.Message, StringComparison.Ordinal);
         Assert.Empty(fake.Starts);
         Assert.Empty(await executor.ListAsync(None));
+    }
+
+    [Fact]
+    public void The_hash_a_launch_records_of_a_skills_folder_covers_the_files_the_session_is_given_dot_named_ones_included()
+    {
+        File.WriteAllText(Path.Combine(skills[0].Source, ".style"), "terse");
+        Directory.CreateDirectory(Path.Combine(skills[0].Source, ".notes"));
+        File.WriteAllText(Path.Combine(skills[0].Source, ".notes", "why.md"), "Because.");
+
+        SessionFiles.WriteSkills(WorkDirectory, skills);
+
+        Assert.Equal("Because.", File.ReadAllText(Path.Combine(SkillsRoot, "greet", ".notes", "why.md")));
+        Assert.All(skills, skill => Assert.Equal(FolderHash.Of(skill.Source), FolderHash.Of(Path.Combine(SkillsRoot, skill.Name))));
     }
 
     [Fact]
