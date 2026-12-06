@@ -75,6 +75,12 @@ Phase 0: build from source with the .NET 11 SDK (`dotnet build`), then run
   the parcel itself or one the project does not hold, when the parcel is closed, and when the same
   relation is already recorded. `coa parcel show` prints the parcel's relations and its origin, the
   recorded text of what created it when a person's add did not.
+
+  `coa parcel list --json` writes the parcels to standard output as one JSON array and nothing else,
+  for a script to parse instead of the table. Each element is the loopback API's parcel view, the one
+  `GET /parcels` answers with, so it carries the full id and every field the parcel's type declares with
+  its value. The array holds the open parcels, or every parcel with `--all`, and is `[]` when there is
+  none; a refused listing exits non-zero, so a script checks the exit code before it parses.
 - `coa node show`, `coa node vouch <node-id> <public-key> --project <project>`,
   `coa join <remote> --root <fingerprint>`
 
