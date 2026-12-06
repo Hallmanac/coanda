@@ -361,7 +361,11 @@ closed with any other resolution, or under a type version this node does not hol
 parcel, since no relation is removed and a closed parcel never closes again; the entry stops waiting at
 once and the parcel is held. The attention query lists a held parcel, naming the blocker and why it does
 not release, until a person starts the flow by hand or closes the parcel, and a later move of the parcel
-ends the hold as well. The flow starts once every blocker has
+ends the hold as well. Its lever gives the `coa flow start` command only when the flow name and the
+project name are both plain names (letters, digits, hyphens, and underscores), since a person copies the
+command into a shell and neither name is quoted; otherwise the lever gives no command, names neither, and
+says that no command is given because one of them is not plain and that the parcel is released by starting
+its stage's flow by hand or by closing it. The flow starts once every blocker has
 released the parcel, as the principal a start at the entry would have acted as, unless the parcel is by then
 closed, holds a live flow run, or has moved since the entry. Only a node whose
 claims let it start the flow judges the blockers, the claims weighed again when the wait ends, and the

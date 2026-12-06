@@ -1,4 +1,5 @@
 using Coanda.Core;
+using CoreFlow = Coanda.Core.Flows.Flow;
 
 namespace Coanda.Daemon.Triggers;
 
@@ -36,8 +37,17 @@ public sealed class HeldParcel
 
     /// <summary>
     /// What a person acts on to release the parcel, as the attention query gives it. The command names
-    /// <paramref name="project"/>, the parcel's project, since the attention list spans every project.
+    /// <paramref name="project"/>, the parcel's project, since the attention list spans every project. The
+    /// command is given only when the flow name and the project name are both plain names, since neither is
+    /// quoted and a person copies it into a shell; otherwise the lever says why no command is given and names
+    /// neither, which the attention entry carries in fields of its own.
     /// </summary>
     public string Lever(string project) =>
-        $"Start flow '{Flow}' on the parcel by hand (coa flow start {Flow} --parcel {Ids.Short(Id)} --project {project}), or close the parcel.";
+        CoreFlow.IsPlainName(Flow) && CoreFlow.IsPlainName(project)
+            ? $"Start flow '{Flow}' on the parcel by hand (coa flow start {Flow} --parcel {Ids.Short(Id)} --project {project}), or close the parcel."
+            : NoCommand;
+
+    /// <summary>The lever when the flow name or the project name is not a plain name.</summary>
+    private const string NoCommand =
+        "No coa flow start command is given, because the flow name or the project name is not a plain name (letters, digits, hyphens, and underscores). Release the parcel by starting its stage's flow by hand, or close the parcel.";
 }
