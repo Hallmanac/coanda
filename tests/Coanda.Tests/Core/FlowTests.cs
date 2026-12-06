@@ -93,6 +93,11 @@ public sealed class FlowTests
         { "a blank transition outcome", WithActStep(s => s with { Transitions = [On("done", Flow.End) with { Outcome = " " }, On("failed", "judge")] }), "The transition of step 'act' in flow 'sample' on 'verdict' equal to \"done\" names a blank outcome" },
         { "an outcome on a transition to a step", WithActStep(s => s with { Transitions = [On("done", Flow.End), On("failed", "judge") with { Outcome = "failed" }] }), "The transition of step 'act' in flow 'sample' on 'verdict' equal to \"failed\" names the outcome 'failed' and targets 'judge'; only a transition to end names an outcome." },
         { "an outcome on a transition to pause", WithActStep(s => s with { Transitions = [On("done", Flow.End), On("failed", Flow.Pause) with { Outcome = "failed" }] }), "The transition of step 'act' in flow 'sample' on 'verdict' equal to \"failed\" names the outcome 'failed' and targets 'pause'; only a transition to end names an outcome." },
+        { "an empty transition closing resolution", WithActStep(s => s with { Transitions = [On("done", Flow.End) with { Closes = "" }, On("failed", "judge")] }), "The transition of step 'act' in flow 'sample' on 'verdict' equal to \"done\" closes its parcel with the resolution ''; a closing resolution is plain: letters, digits, hyphens, and underscores, and not empty." },
+        { "a blank transition closing resolution", WithActStep(s => s with { Transitions = [On("done", Flow.End) with { Closes = " " }, On("failed", "judge")] }), "The transition of step 'act' in flow 'sample' on 'verdict' equal to \"done\" closes its parcel with the resolution ' '; a closing resolution is plain" },
+        { "a transition closing resolution that is not plain", WithActStep(s => s with { Transitions = [On("done", Flow.End) with { Closes = "split up" }, On("failed", "judge")] }), "closes its parcel with the resolution 'split up'; a closing resolution is plain" },
+        { "a closing resolution on a transition to a step", WithActStep(s => s with { Transitions = [On("done", Flow.End), On("failed", "judge") with { Closes = "split" }] }), "The transition of step 'act' in flow 'sample' on 'verdict' equal to \"failed\" closes its parcel with the resolution 'split' and targets 'judge'; only a transition to end names a closing resolution." },
+        { "a closing resolution on a transition to pause", WithActStep(s => s with { Transitions = [On("done", Flow.End), On("failed", Flow.Pause) with { Closes = "split" }] }), "The transition of step 'act' in flow 'sample' on 'verdict' equal to \"failed\" closes its parcel with the resolution 'split' and targets 'pause'; only a transition to end names a closing resolution." },
         { "no flow outcome beside a transition outcome", WithActStep(s => s with { Transitions = [On("done", Flow.End) with { Outcome = "acted" }, On("failed", "judge")] }) with { Outcome = "" }, "needs an outcome" },
     };
 
@@ -273,6 +278,59 @@ public sealed class FlowTests
         Flow unnamed = WithActStep(s => s with { Transitions = [On("done", Flow.End), On("failed", Flow.End)] });
         Assert.NotEqual(unnamed.Hash, flow.Hash);
         Assert.NotEqual(flow.Hash, WithActStep(s => s with { Transitions = [On("done", Flow.End), On("failed", Flow.End) with { Outcome = "abandoned" }] }).Hash);
+    }
+
+    private static Flow ClosingTwoWays() =>
+        WithActStep(s => s with { Transitions = [On("done", Flow.End) with { Closes = "concluded" }, On("failed", Flow.End) with { Outcome = "gave-up", Closes = "split" }] });
+
+    [Fact]
+    public void A_transition_closing_resolution_passes_round_trips_and_changes_the_hash()
+    {
+        Flow flow = ClosingTwoWays();
+
+        flow.Validate(Known);
+        Flow read = Flow.FromJson(Flow.CanonicalJson(flow));
+        Assert.Equal(["concluded", "split"], read.Step("act")!.Transitions.Select(t => t.Closes));
+        Assert.Equal(flow.Hash, read.Hash);
+        Assert.Equal(Flow.CanonicalJson(flow), Flow.CanonicalJson(read));
+
+        // the transition's resolution is part of the content, and each one names its own hash
+        Flow unnamed = WithActStep(s => s with { Transitions = [On("done", Flow.End), On("failed", Flow.End) with { Outcome = "gave-up" }] });
+        Assert.NotEqual(unnamed.Hash, flow.Hash);
+        Assert.NotEqual(flow.Hash, WithActStep(s => s with { Transitions = [On("done", Flow.End) with { Closes = "concluded" }, On("failed", Flow.End) with { Outcome = "gave-up", Closes = "abandoned" }] }).Hash);
+        Assert.Equal(EndingTwoWays().Hash, unnamed.Hash);
+    }
+
+    [Fact]
+    public void A_flow_may_close_its_parcel_by_its_own_resolution_or_one_a_transition_to_end_names()
+    {
+        Assert.False(Valid().MayClose);
+        Assert.Empty(Valid().ClosingResolutions);
+
+        Flow flowLevel = Valid() with { Closes = "completed" };
+        Assert.True(flowLevel.MayClose);
+        Assert.Equal(["completed"], flowLevel.ClosingResolutions);
+
+        Assert.True(ClosingTwoWays().MayClose);
+        Assert.Equal(["concluded", "split"], ClosingTwoWays().ClosingResolutions.Order(StringComparer.Ordinal));
+        Assert.Equal(
+            ["completed", "concluded", "split"],
+            (ClosingTwoWays() with { Closes = "completed" }).ClosingResolutions.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void A_flow_whose_transitions_name_no_closing_resolution_writes_none_into_its_content()
+    {
+        foreach (Flow flow in new[] { Valid(), EndingTwoWays(), Valid() with { Closes = "completed" } })
+        {
+            string content = Flow.CanonicalJson(flow);
+            Flow read = Flow.FromJson(content);
+
+            Assert.All(read.Steps.SelectMany(s => s.Transitions), t => Assert.Null(t.Closes));
+            Assert.Equal(flow.Closes is null ? 0 : 1, System.Text.RegularExpressions.Regex.Matches(content, "\"Closes\"").Count);
+            Assert.Equal(content, Flow.CanonicalJson(read));
+            Assert.Equal(flow.Hash, read.Hash);
+        }
     }
 
     [Fact]
