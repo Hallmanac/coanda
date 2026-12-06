@@ -845,7 +845,13 @@ directory before every process of the session and named, with the path of its `S
 persona every process reads. The vendor's own skill loading is not used, so a session invokes no skill as a tool and its guard refuses its own writes into that folder; caps passed natively where the vendor has them, with the daemon's
 timer authoritative. Every agent step ends in one JSON document validated against the step's schema;
 invalid or missing is retried once by resuming the same session, then the flow run pauses with the
-transcript as the lever. The parcel keeps its stage; its live flow run is where the pause and the lever
+transcript as the lever. Before that resume, each skill the launch recorded is hashed again from the
+folder the resumed process would be given it from, which for a session reattached after a restart is
+the folder the executor recorded for the session rather than the one the restarted daemon reads. When
+any skill's content no longer matches the hash the launch recorded, or its folder cannot be read, the
+session is not resumed: it is stopped, and the flow run pauses with a reason naming every such skill
+and its module and with performing the step again as the lever, so the new spawn's session is given
+each skill's current content. Only the content hash is compared, never the module's version. The parcel keeps its stage; its live flow run is where the pause and the lever
 are found, and a resume performs the step again with a new spawn. hall9k's fifteen marker-line
 grammars do not exist. Agent sessions load no MCP server until the structured server shape is
 designed (section 9), so the adapter renders none, and the vendor's own MCP configuration is not
