@@ -1,3 +1,4 @@
+using Coanda.Core.FlowRuns;
 using Coanda.Daemon.Executors.ClaudeCode;
 
 namespace Coanda.Tests.Daemon.Executors;
@@ -13,6 +14,7 @@ public sealed class ClaudeStreamTests
 
         Assert.Equal(1, stream.MessageCount);
         Assert.Equal(15, stream.MessageTokens);
+        Assert.Equal(new TokenCounts(10, 5, 0, 0), stream.MessageCounts);
     }
 
     [Fact]
@@ -27,8 +29,55 @@ public sealed class ClaudeStreamTests
         Assert.Equal("done", result.Text);
         Assert.Equal(0, result.Turns);
         Assert.Equal(TimeSpan.Zero, result.Duration);
-        Assert.Equal(3, result.UsageTokens);
-        Assert.Equal((4L, 0.25m), result.SinceLastResult);
+        Assert.Equal(new TokenCounts(3, 0, 0, 0), result.UsageTokens);
+        Assert.Equal((new TokenCounts(0, 4, 0, 0), 0.25m), result.SinceLastResult);
+    }
+
+    [Fact]
+    public void A_result_with_per_model_figures_splits_its_usage_by_kind_summed_over_every_model()
+    {
+        ClaudeStream stream = new();
+
+        stream.Read("""{"type":"result","subtype":"success","is_error":false,"result":"done","num_turns":2,"duration_ms":1000,"usage":{"input_tokens":1,"output_tokens":1,"cache_read_input_tokens":1,"cache_creation_input_tokens":1},"model_usage_since_last_result":{"a":{"inputTokens":10,"outputTokens":20,"cacheReadInputTokens":30,"cacheCreationInputTokens":40,"costUSD":0.5},"b":{"inputTokens":1,"outputTokens":2,"cacheReadInputTokens":3.5,"cacheCreationInputTokens":4,"costUSD":0.25}}}""");
+
+        Measurement usage = Assert.IsType<ClaudeResult>(stream.Result).Usage(0m);
+
+        Assert.Equal(new Measurement(107, 0.75m, 2, TimeSpan.FromSeconds(1), 11, 22, 30, 44), usage);
+    }
+
+    [Fact]
+    public void A_result_without_per_model_figures_splits_its_own_usage_by_kind()
+    {
+        ClaudeStream stream = new();
+
+        stream.Read("""{"type":"result","subtype":"success","is_error":false,"result":"done","total_cost_usd":1.5,"num_turns":1,"duration_ms":10,"usage":{"input_tokens":5,"output_tokens":6,"cache_read_input_tokens":7,"cache_creation_input_tokens":8}}""");
+
+        Measurement usage = Assert.IsType<ClaudeResult>(stream.Result).Usage(1m);
+
+        Assert.Equal(new Measurement(26, 0.5m, 1, TimeSpan.FromMilliseconds(10), 5, 6, 7, 8), usage);
+    }
+
+    [Fact]
+    public void Assistant_messages_are_split_by_kind_each_at_its_last_printed_usage()
+    {
+        ClaudeStream stream = new();
+
+        stream.Read("""{"type":"assistant","message":{"id":"m1","usage":{"input_tokens":1,"output_tokens":1}}}""");
+        stream.Read("""{"type":"assistant","message":{"id":"m1","usage":{"input_tokens":2,"output_tokens":3,"cache_read_input_tokens":4,"cache_creation_input_tokens":5}}}""");
+        stream.Read("""{"type":"assistant","message":{"id":"m2","usage":{"input_tokens":10,"output_tokens":20,"cache_read_input_tokens":30,"cache_creation_input_tokens":40}}}""");
+
+        Assert.Equal(new TokenCounts(12, 23, 34, 45), stream.MessageCounts);
+        Assert.Equal(114, stream.MessageTokens);
+    }
+
+    [Fact]
+    public void A_result_whose_per_model_figures_overflow_when_summed_is_passed_over()
+    {
+        ClaudeStream stream = new();
+
+        stream.Read("""{"type":"result","subtype":"success","is_error":false,"result":"done","model_usage_since_last_result":{"a":{"inputTokens":9223372036854775807},"b":{"inputTokens":1}}}""");
+
+        Assert.Null(stream.Result);
     }
 
     [Fact]

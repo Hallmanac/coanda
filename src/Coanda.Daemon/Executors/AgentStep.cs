@@ -240,9 +240,28 @@ public static class AgentStep
         : $"Your answer did not match the '{schema.Name}' answer schema. The validator reported: {string.Join("; ", failures)}. "
             + $"End your reply with exactly one JSON document that matches the '{schema.Name}' answer schema.";
 
-    internal static Measurement Sum(Measurement first, Measurement second) => new(
-        first.Tokens + second.Tokens,
-        first.CostUsd + second.CostUsd,
-        first.Turns + second.Turns,
-        first.Duration + second.Duration);
+    /// <summary>
+    /// The two measurements added together, each token count included when both carry the four
+    /// counts; when either does not, the sum carries the total alone.
+    /// </summary>
+    internal static Measurement Sum(Measurement first, Measurement second)
+    {
+        var total = new Measurement(
+            first.Tokens + second.Tokens,
+            first.CostUsd + second.CostUsd,
+            first.Turns + second.Turns,
+            first.Duration + second.Duration);
+        return (first, second) switch
+        {
+            ({ InputTokens: { } input1, OutputTokens: { } output1, CacheReadTokens: { } read1, CacheWriteTokens: { } write1 },
+             { InputTokens: { } input2, OutputTokens: { } output2, CacheReadTokens: { } read2, CacheWriteTokens: { } write2 }) => total with
+            {
+                InputTokens = input1 + input2,
+                OutputTokens = output1 + output2,
+                CacheReadTokens = read1 + read2,
+                CacheWriteTokens = write1 + write2,
+            },
+            _ => total,
+        };
+    }
 }

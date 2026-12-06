@@ -322,7 +322,7 @@ public sealed class ClaudeCodeExecutorTests : IDisposable
         // a document in a code fence that ends the reply counts as trailing
         Assert.Equal(ValidBuild, answered.Answer);
         // the sum of both attempts, its cost the session's cost after the retry
-        Assert.Equal(new Measurement(1010, 1.00m, 4, TimeSpan.FromMilliseconds(5000)), answered.Usage);
+        Assert.Equal(new Measurement(1010, 1.00m, 4, TimeSpan.FromMilliseconds(5000), 101, 202, 404, 303), answered.Usage);
 
         Assert.Equal(2, fake.Starts.Count);
         (FakeClaude.Start spawn, FakeClaude.Start resume) = (fake.Starts[0], fake.Starts[1]);
@@ -426,7 +426,7 @@ public sealed class ClaudeCodeExecutorTests : IDisposable
         Assert.EndsWith("has already cost $2.50 of its cost ceiling of $2.50, so no claude process was started to resume it.", exception.Message, StringComparison.Ordinal);
 
         Assert.Single(fake.Starts);
-        Assert.Equal(new Measurement(100, 2.5m, 2, TimeSpan.FromMilliseconds(1500)), spend.Reported);
+        Assert.Equal(new Measurement(100, 2.5m, 2, TimeSpan.FromMilliseconds(1500), 10, 20, 40, 30), spend.Reported);
     }
 
     [Fact]
@@ -439,7 +439,7 @@ public sealed class ClaudeCodeExecutorTests : IDisposable
 
         AgentStepOutcome outcome = await AgentStep.RunAsync(executor, Request(), None);
 
-        Assert.Equal(new Measurement(100 + 26, 0.45m, 3, TimeSpan.FromMilliseconds(2200)), outcome.Usage);
+        Assert.Equal(new Measurement(100 + 26, 0.45m, 3, TimeSpan.FromMilliseconds(2200), 10 + 5, 20 + 6, 40 + 8, 30 + 7), outcome.Usage);
     }
 
     [Fact]
@@ -464,7 +464,7 @@ public sealed class ClaudeCodeExecutorTests : IDisposable
 
         Assert.Equal(ValidBuild, Assert.IsType<AgentStepOutcome.Answered>(outcome).Answer);
         // every model in model_usage_since_last_result is summed
-        Assert.Equal(new Measurement(110, 0.9m, 7, TimeSpan.FromSeconds(61)), outcome.Usage);
+        Assert.Equal(new Measurement(110, 0.9m, 7, TimeSpan.FromSeconds(61), 11, 22, 44, 33), outcome.Usage);
     }
 
     [Fact]
@@ -553,7 +553,7 @@ public sealed class ClaudeCodeExecutorTests : IDisposable
         // an error result is not retried
         Assert.Single(fake.Starts);
         // the spend cap stopped it, so its usage reads zero and model_usage_since_last_result holds the real figures
-        Assert.Equal(new Measurement(110, 2.6m, 4, TimeSpan.FromSeconds(9)), spend.Reported);
+        Assert.Equal(new Measurement(110, 2.6m, 4, TimeSpan.FromSeconds(9), 11, 22, 44, 33), spend.Reported);
         Assert.False(spend.CostUnreported);
     }
 
@@ -612,6 +612,7 @@ public sealed class ClaudeCodeExecutorTests : IDisposable
         Assert.False(report?.CostReported);
         // msg_1 printed twice is counted once, at its last figure
         Assert.Equal(5 + 40 + 100 + 1000 + 2 + 7 + 0 + 1200, report?.Usage.Tokens);
+        Assert.Equal((5L + 2, 40L + 7, 1000L + 1200, 100L + 0), (report?.Usage.InputTokens, report?.Usage.OutputTokens, report?.Usage.CacheReadTokens, report?.Usage.CacheWriteTokens));
         Assert.Equal(0m, report?.Usage.CostUsd);
         Assert.Equal(2, report?.Usage.Turns);
         Assert.True(report?.Usage.Duration > TimeSpan.Zero, $"Expected a positive duration, but found {report?.Usage.Duration}.");
@@ -635,6 +636,7 @@ public sealed class ClaudeCodeExecutorTests : IDisposable
         Assert.NotNull(report);
         Assert.False(report?.CostReported);
         Assert.Equal(0, report?.Usage.Tokens);
+        Assert.Equal((0L, 0L, 0L, 0L), (report?.Usage.InputTokens, report?.Usage.OutputTokens, report?.Usage.CacheReadTokens, report?.Usage.CacheWriteTokens));
         Assert.Equal(0m, report?.Usage.CostUsd);
         Assert.Equal(0, report?.Usage.Turns);
     }
@@ -672,7 +674,7 @@ public sealed class ClaudeCodeExecutorTests : IDisposable
         CollectedAnswer collected = await restarted.CollectAsync(handle, None).AsTask().WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Equal(ValidBuild, collected.Answer);
-        Assert.Equal(new Measurement(7 + 8 + 9 + 10, 0.4m, 3, TimeSpan.FromMilliseconds(2500)), collected.Usage);
+        Assert.Equal(new Measurement(7 + 8 + 9 + 10, 0.4m, 3, TimeSpan.FromMilliseconds(2500), 7, 8, 10, 9), collected.Usage);
         Assert.Equal(Path.Combine(TranscriptDirectory, $"{handle.Id}.jsonl.gz"), collected.TranscriptPath);
         // the reattach starts no process of its own
         Assert.Single(fake.Starts, s => s.After("--session-id") == handle.Id.ToString() || s.After("--resume") == handle.Id.ToString());
@@ -741,7 +743,7 @@ public sealed class ClaudeCodeExecutorTests : IDisposable
 
         AgentStepOutcome.Answered answered = Assert.IsType<AgentStepOutcome.Answered>(outcome);
         Assert.Equal(ValidBuild, answered.Answer);
-        Assert.Equal(new Measurement(1010, 1.00m, 4, TimeSpan.FromMilliseconds(5000)), answered.Usage);
+        Assert.Equal(new Measurement(1010, 1.00m, 4, TimeSpan.FromMilliseconds(5000), 101, 202, 404, 303), answered.Usage);
         Assert.Equal(2, fake.Starts.Count);
         Assert.Equal(handle.Id.ToString(), fake.Starts[1].After("--resume"));
         Assert.Equal(fake.Starts[0].Shared, fake.Starts[1].Shared);
@@ -826,7 +828,7 @@ public sealed class ClaudeCodeExecutorTests : IDisposable
 
         AgentStepOutcome.Paused paused = Assert.IsType<AgentStepOutcome.Paused>(outcome);
         Assert.Contains("after one retry", paused.Reason, StringComparison.Ordinal);
-        Assert.Equal(new Measurement(1010, 1.00m, 4, TimeSpan.FromMilliseconds(5000)), paused.Usage);
+        Assert.Equal(new Measurement(1010, 1.00m, 4, TimeSpan.FromMilliseconds(5000), 101, 202, 404, 303), paused.Usage);
         Assert.Equal(paused.Usage, spend.Reported);
         // the retry before the restart was the one retry
         Assert.Equal(2, fake.Starts.Count);
@@ -975,7 +977,7 @@ public sealed class ClaudeCodeExecutorTests : IDisposable
             // the stop reaches the kill, which leaves alone the process now holding the recorded id
             StopReport? stopped = await restarted.StopAsync(handle, None);
 
-            Assert.Equal(new StopReport(new Measurement(10, 0.25m, 1, TimeSpan.FromMilliseconds(1000))), stopped);
+            Assert.Equal(new StopReport(new Measurement(10, 0.25m, 1, TimeSpan.FromMilliseconds(1000), 1, 2, 4, 3)), stopped);
             await Task.Delay(TimeSpan.FromMilliseconds(200));
             Assert.True(FakeClaude.Running(other.Id), "a process the executor did not start is never ended");
             Assert.Equal(2, fake.Starts.Count);

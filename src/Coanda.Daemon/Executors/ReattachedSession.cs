@@ -13,8 +13,11 @@ namespace Coanda.Daemon.Executors;
 /// </summary>
 public sealed record ReattachedSession(SessionHandle Handle, int Attempt, Measurement Earlier, bool Finished = false) : Reattachment(Handle)
 {
-    /// <summary>The usage of no attempt at all.</summary>
-    public static readonly Measurement Nothing = new(0, 0m, 0, TimeSpan.Zero);
+    /// <summary>
+    /// The usage of no attempt at all, with four zero token counts, so that adding a split
+    /// measurement to it keeps the split.
+    /// </summary>
+    public static readonly Measurement Nothing = new(0, 0m, 0, TimeSpan.Zero, 0, 0, 0, 0);
 
     /// <summary>A session still on the attempt its spawn started, so nothing came before it.</summary>
     public static ReattachedSession OnSpawn(SessionHandle handle) => new(handle, 1, Nothing);
