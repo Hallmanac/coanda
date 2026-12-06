@@ -164,6 +164,23 @@ public sealed class SessionProjectScopeTests
     }
 
     [Fact]
+    public async Task Listing_live_flow_runs_answers_a_session_only_those_of_its_bound_project_and_a_principal_with_no_session_those_of_both()
+    {
+        await using ModuleNode node = await StartAsync();
+        FlowRunService flowRuns = node.Services.GetRequiredService<FlowRunService>();
+        (_, Guid boundFlowRunId, _) = await node.DispatchedAsync(Bound);
+        (_, Guid elsewhereFlowRunId, _) = await node.DispatchedAsync(Elsewhere);
+
+        Assert.Equal([(Bound, boundFlowRunId)], await flowRuns.ListLiveAsync(Session, None));
+
+        (string, Guid)[] both = [(Bound, boundFlowRunId), (Elsewhere, elsewhereFlowRunId)];
+        foreach (Principal principal in new[] { Owner, FlowRunAdvancer.ScanPrincipal })
+        {
+            Assert.Equal(both.Order(), (await flowRuns.ListLiveAsync(principal, None)).Order());
+        }
+    }
+
+    [Fact]
     public async Task Listing_projects_answers_a_session_only_its_bound_project_with_that_projects_profile_alone()
     {
         using var temp = new TemporaryHome();
