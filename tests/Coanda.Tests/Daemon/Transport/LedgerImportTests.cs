@@ -1,7 +1,9 @@
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Coanda.Core;
+using Coanda.Core.Agents;
 using Coanda.Core.Definitions;
 using Coanda.Core.Definitions.Events;
 using Coanda.Core.FlowRuns;
@@ -586,6 +588,46 @@ public sealed class LedgerImportTests
         Assert.Contains("\"systemStep\":\"worktree\"", Assert.IsType<DefinitionDrafted>(Assert.Single(events, e => e.StreamId == definition).Data).Content, StringComparison.Ordinal);
         AgentStepSpawned spawned = Assert.IsType<AgentStepSpawned>(Assert.Single(events, e => e.EventTypeName == "agent_step_spawned").Data);
         Assert.Equal((null, null, null), (spawned.AgentHash, spawned.Model, spawned.LaunchId));
+    }
+
+    [Fact]
+    public async Task A_peers_answer_pause_and_usage_record_written_before_token_counts_import_with_none_and_one_written_after_imports_with_them()
+    {
+        await using Peers peers = await Peers.StartAsync();
+        PeerChain peer = peers.Vouched();
+        Guid flowRun = Ids.New();
+        Guid session = Ids.New();
+        var split = new Measurement(100, 0.5m, 2, TimeSpan.FromSeconds(3), 10, 20, 30, 40);
+        peer.Add(new FlowRunStarted(flowRun, Ids.New(), "build", 1, "sha256:flow", "peer", "implement", StepKind.AgentStep, "implementer", At), flowRun);
+        peer.Add(WithoutCounts(peer.Stored(new FlowRunPaused(flowRun, "no answer", "transcript", "flow-run", At, split)), "usage"), flowRun);
+        peer.Add(WithoutCounts(peer.Stored(new AgentStepUsageRecorded(flowRun, "implement", "implementer", session, split, At)), "usage"), flowRun);
+        peer.Add(WithoutCounts(peer.Stored(new AgentStepAnswered(
+            flowRun, "implement", "implementer", "sha256:agent", new ModelSpec("claude-code", "claude-sonnet-5-5", "high"),
+            JsonSerializer.SerializeToElement(new { verdict = "done" }), split, At)), "measurement"), flowRun);
+        peer.Add(new AgentStepUsageRecorded(flowRun, "implement", "implementer", session, split, At), flowRun);
+        await peers.PushAsync(peers.Root, peer);
+
+        LedgerImportReport report = await peers.Node.Import.ImportAsync(Alpha, None);
+
+        Assert.Equal(new OriginImport(peer.Origin, 5, 5, null), Of(report, peer));
+        object[] imported = [.. (await peers.Node.EventsAsync(Alpha)).Where(e => e.StreamId == flowRun).Select(e => e.Data)];
+        Measurement unsplit = new(100, 0.5m, 2, TimeSpan.FromSeconds(3));
+        Assert.Equal(unsplit, Assert.Single(imported.OfType<FlowRunPaused>()).Usage);
+        Assert.Equal(unsplit, Assert.Single(imported.OfType<AgentStepAnswered>()).Measurement);
+        Assert.Equal([unsplit, split], imported.OfType<AgentStepUsageRecorded>().Select(e => e.Usage));
+    }
+
+    /// <summary>The event as a build before the token counts wrote it: its measurement without them.</summary>
+    private static StoredEvent WithoutCounts(StoredEvent current, string measurement)
+    {
+        JsonObject earlier = JsonNode.Parse(current.Data)?.AsObject() ?? throw new InvalidOperationException("The event is not a JSON object.");
+        JsonObject usage = earlier[measurement]?.AsObject() ?? throw new InvalidOperationException($"The event has no '{measurement}'.");
+        foreach (string count in new[] { "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens" })
+        {
+            Assert.True(usage.Remove(count), $"The event's '{measurement}' carried no '{count}'.");
+        }
+
+        return new StoredEvent(current.Type, earlier.ToJsonString());
     }
 
     [Fact]

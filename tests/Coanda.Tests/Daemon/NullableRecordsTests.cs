@@ -194,6 +194,174 @@ public sealed class NullableRecordsTests
         }
     }
 
+    [Fact]
+    public async Task An_answer_a_pause_and_a_usage_record_stored_without_token_counts_read_back_with_none_and_replay_as_before()
+    {
+        using var temp = new TemporaryHome();
+        NodeHome home = temp.Home;
+        RecordHomes.Restore(home, RecordHomes.RebuiltByEe75e50);
+        var at = new DateTimeOffset(2026, 12, 6, 6, 0, 0, TimeSpan.Zero);
+        Guid answeredId = Ids.New();
+        Guid pausedId = Ids.New();
+        Guid recordedId = Ids.New();
+        object[] answeredEvents = Launched(answeredId, at,
+            new AgentStepAnswered(
+                answeredId, "implement", "implementer", "sha256:agent", new ModelSpec("claude-code", "claude-sonnet-5-5", "high"),
+                JsonSerializer.SerializeToElement(new { verdict = "done" }), new Measurement(10, 0.1m, 1, TimeSpan.FromSeconds(1), 1, 2, 3, 4), at));
+        object[] pausedEvents = Launched(pausedId, at,
+            new FlowRunPaused(
+                pausedId, "no valid answer after one retry", "/transcripts/1.jsonl.gz", "flow-run", at,
+                new Measurement(20, 0.2m, 2, TimeSpan.FromSeconds(2), 5, 5, 5, 5)));
+        object[] recordedEvents = Launched(recordedId, at,
+            new AgentStepUsageRecorded(recordedId, "implement", "implementer", Ids.New(), new Measurement(30, 0.3m, 3, TimeSpan.FromSeconds(3), 0, 10, 20, 0), at));
+        await using (IDocumentStore store = StoreConfiguration.Open(home.DatabasePath))
+        {
+            await using IDocumentSession session = store.LightweightSession(Alpha);
+            session.Events.StartStream<FlowRun>(answeredId, answeredEvents);
+            session.Events.StartStream<FlowRun>(pausedId, pausedEvents);
+            session.Events.StartStream<FlowRun>(recordedId, recordedEvents);
+            await session.SaveChangesAsync(None);
+        }
+
+        string[] streams = [answeredId.ToString(), pausedId.ToString(), recordedId.ToString()];
+        SqliteConnection.ClearAllPools();
+        Assert.All(Measured(home, streams), data => Assert.Contains("\"cacheWriteTokens\"", data, StringComparison.Ordinal));
+
+        // As the builds before the split wrote them: without those members at all.
+        SqliteConnection.ClearAllPools();
+        using (SqliteConnection connection = RecordHomes.Open(home.DatabasePath))
+        using (SqliteCommand earlier = connection.CreateCommand())
+        {
+            earlier.CommandText = """
+                UPDATE fi_events SET data = CASE type
+                    WHEN 'agent_step_answered' THEN json_remove(data, '$.measurement.inputTokens', '$.measurement.outputTokens', '$.measurement.cacheReadTokens', '$.measurement.cacheWriteTokens')
+                    ELSE json_remove(data, '$.usage.inputTokens', '$.usage.outputTokens', '$.usage.cacheReadTokens', '$.usage.cacheWriteTokens')
+                END
+                WHERE type IN ('agent_step_answered', 'flow_run_paused', 'agent_step_usage_recorded') AND stream_id IN ($answered, $paused, $recorded)
+                """;
+            earlier.Parameters.AddWithValue("$answered", answeredId.ToString());
+            earlier.Parameters.AddWithValue("$paused", pausedId.ToString());
+            earlier.Parameters.AddWithValue("$recorded", recordedId.ToString());
+            Assert.Equal(3, earlier.ExecuteNonQuery());
+        }
+
+        // The flow run documents those builds projected held no counts either.
+        using (SqliteConnection connection = RecordHomes.Open(home.DatabasePath))
+        using (SqliteCommand projected = connection.CreateCommand())
+        {
+            projected.CommandText = """
+                UPDATE fi_doc_flowrun SET data = json_remove(data,
+                    '$.steps[0].measurement.inputTokens', '$.steps[0].measurement.outputTokens', '$.steps[0].measurement.cacheReadTokens', '$.steps[0].measurement.cacheWriteTokens',
+                    '$.pauseUsage.inputTokens', '$.pauseUsage.outputTokens', '$.pauseUsage.cacheReadTokens', '$.pauseUsage.cacheWriteTokens')
+                WHERE id IN ($answered, $paused)
+                """;
+            projected.Parameters.AddWithValue("$answered", answeredId.ToString());
+            projected.Parameters.AddWithValue("$paused", pausedId.ToString());
+            Assert.Equal(2, projected.ExecuteNonQuery());
+        }
+
+        string[] stored = Measured(home, streams);
+        Assert.Equal(3, stored.Length);
+        Assert.All(stored, data => Assert.All(
+            new[] { "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens" },
+            member => Assert.DoesNotContain(member, data, StringComparison.OrdinalIgnoreCase)));
+
+        await using (IDocumentStore reopened = StoreConfiguration.Open(home.DatabasePath))
+        await using (IQuerySession query = reopened.QuerySession(Alpha))
+        {
+            object[] answeredRead = [.. (await query.Events.FetchStreamAsync(answeredId, token: None)).Select(e => e.Data)];
+            object[] pausedRead = [.. (await query.Events.FetchStreamAsync(pausedId, token: None)).Select(e => e.Data)];
+            object[] recordedRead = [.. (await query.Events.FetchStreamAsync(recordedId, token: None)).Select(e => e.Data)];
+            AgentStepAnswered answered = Assert.Single(answeredRead.OfType<AgentStepAnswered>());
+            FlowRunPaused paused = Assert.Single(pausedRead.OfType<FlowRunPaused>());
+            AgentStepUsageRecorded recorded = Assert.Single(recordedRead.OfType<AgentStepUsageRecorded>());
+            var answeredBefore = (AgentStepAnswered)answeredEvents[^1];
+            var pausedBefore = (FlowRunPaused)pausedEvents[^1];
+            var recordedBefore = (AgentStepUsageRecorded)recordedEvents[^1];
+            Assert.Equal(answeredBefore with { Measurement = Unsplit(answeredBefore.Measurement), Answer = answered.Answer }, answered);
+            Assert.Equal("""{"verdict":"done"}""", answered.Answer.GetRawText());
+            Assert.Equal(pausedBefore with { Usage = Unsplit(pausedBefore.Usage ?? throw new InvalidOperationException("No usage.")) }, paused);
+            Assert.Equal(recordedBefore with { Usage = Unsplit(recordedBefore.Usage) }, recorded);
+            Assert.Null(answered.Measurement.InputTokens);
+
+            Assert.Equal(Unsplit(Replay(answeredEvents)), Unsplit(Replay(answeredRead)));
+            Assert.Equal(Unsplit(Replay(pausedEvents)), Unsplit(Replay(pausedRead)));
+            Assert.Equal(Unsplit(Replay(recordedEvents)), Unsplit(Replay(recordedRead)));
+            Assert.Equal(0.3m, Replay(recordedRead).Cost);
+        }
+
+        // A home holding them starts without asking for a rebuild, and its loopback view shows each count as null.
+        await using RunningDaemon daemon = await Daemons.StartAsync(home, None);
+        using JsonDocument answeredView = await ViewAsync(daemon, answeredId);
+        using JsonDocument pausedView = await ViewAsync(daemon, pausedId);
+        JsonElement stepMeasurement = answeredView.RootElement.GetProperty("steps")[0].GetProperty("measurement");
+        JsonElement pauseUsage = pausedView.RootElement.GetProperty("pauseUsage");
+        Assert.Equal(10, stepMeasurement.GetProperty("tokens").GetInt64());
+        Assert.Equal(20, pauseUsage.GetProperty("tokens").GetInt64());
+        Assert.All(
+            new[] { "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens" },
+            count => Assert.Equal(
+                (JsonValueKind.Null, JsonValueKind.Null),
+                (stepMeasurement.GetProperty(count).ValueKind, pauseUsage.GetProperty(count).ValueKind)));
+        await daemon.StopAsync(None);
+    }
+
+    /// <summary>The stored data of every answer, pause, and usage record in the given streams.</summary>
+    private static string[] Measured(NodeHome home, string[] streams) =>
+    [
+        .. RecordHomes.Events(home.DatabasePath)
+            .Where(e => streams.Contains(e.Stream) && e.Type is "agent_step_answered" or "flow_run_paused" or "agent_step_usage_recorded")
+            .Select(e => e.Data),
+    ];
+
+    private static async Task<JsonDocument> ViewAsync(RunningDaemon daemon, Guid flowRunId)
+    {
+        using var http = new HttpClient { BaseAddress = new Uri(daemon.Info.BaseAddress) };
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/flow-runs/{flowRunId}?project={Alpha}");
+        request.Headers.Add(DaemonHost.TokenHeader, daemon.Info.Token);
+        using HttpResponseMessage response = await http.SendAsync(request, None);
+        string body = await response.Content.ReadAsStringAsync(None);
+        Assert.True(response.IsSuccessStatusCode, body);
+        return JsonDocument.Parse(body);
+    }
+
+    private static Measurement Unsplit(Measurement measurement) =>
+        new(measurement.Tokens, measurement.CostUsd, measurement.Turns, measurement.Duration);
+
+    /// <summary>The flow run as JSON with every measurement's four token counts taken out.</summary>
+    private static string Unsplit(FlowRun flowRun)
+    {
+        JsonNode document = JsonSerializer.SerializeToNode(flowRun) ?? throw new InvalidOperationException("The flow run did not serialize.");
+        RemoveCounts(document);
+        return document.ToJsonString();
+    }
+
+    private static void RemoveCounts(JsonNode? node)
+    {
+        switch (node)
+        {
+            case JsonObject members:
+                foreach (string name in new[] { nameof(Measurement.InputTokens), nameof(Measurement.OutputTokens), nameof(Measurement.CacheReadTokens), nameof(Measurement.CacheWriteTokens) })
+                {
+                    members.Remove(name);
+                }
+
+                foreach (KeyValuePair<string, JsonNode?> member in members)
+                {
+                    RemoveCounts(member.Value);
+                }
+
+                break;
+            case JsonArray items:
+                foreach (JsonNode? item in items)
+                {
+                    RemoveCounts(item);
+                }
+
+                break;
+        }
+    }
+
     /// <summary>A flow run started at an agent step whose launch opened a session, then <paramref name="last"/>.</summary>
     private static object[] Launched(Guid flowRunId, DateTimeOffset at, object last) =>
     [
@@ -221,6 +389,9 @@ public sealed class NullableRecordsTests
                     break;
                 case FlowRunPaused paused:
                     flowRun.Apply(paused);
+                    break;
+                case AgentStepUsageRecorded usage:
+                    flowRun.Apply(usage);
                     break;
                 default:
                     throw new InvalidOperationException($"The replay does not apply {recorded.GetType().Name}.");
