@@ -62,6 +62,30 @@ public sealed class ModulePrincipalApiTests
         Assert.Equal([On, Off], (await owner.GetAsync<List<ProjectView>>("/projects", None)).Select(p => p.Name));
     }
 
+    [Fact]
+    public async Task A_module_showing_a_flow_gets_its_row_and_no_content_while_a_person_gets_the_content_and_a_module_gets_every_other_kinds()
+    {
+        await using ModuleNode node = await ModuleNode.StartAsync();
+        using var owner = new DaemonClient(node.Home);
+        using var module = new DaemonClient(node.Home, await node.TokenAsync(ModuleNode.Module));
+        List<DefinitionView> governing = await owner.GetAsync<List<DefinitionView>>($"/definitions?project={On}", None);
+        DefinitionView flow = governing.First(d => d is { Kind: "flow", Scope: "project" });
+
+        DefinitionDetailView asModule = await module.GetAsync<DefinitionDetailView>($"/definitions/{flow.Id}?project={On}", None);
+        DefinitionDetailView asOwner = await owner.GetAsync<DefinitionDetailView>($"/definitions/{flow.Id}?project={On}", None);
+
+        Assert.Equal(flow, asModule.Definition);
+        Assert.Null(asModule.Content);
+        Assert.Equal(flow, asOwner.Definition);
+        Assert.NotNull(asOwner.Content);
+        Assert.Contains("\"Steps\"", asOwner.Content, StringComparison.Ordinal);
+        foreach (string kind in new[] { "parcel-type", "agent" })
+        {
+            DefinitionView other = governing.First(d => d.Kind == kind);
+            Assert.NotNull((await module.GetAsync<DefinitionDetailView>($"/definitions/{other.Id}?project={On}", None)).Content);
+        }
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("software/build")]

@@ -61,7 +61,7 @@ public static class CommandRegistry
         new("event.record", EntryKind.Command, "Record an external event in a project: a kind, its required external id, an optional parcel id, and named string fields.", PeopleAndModules),
         new("subscription.list", EntryKind.Query, "List the subscriptions of a project.", EveryoneAndModules),
         new("definition.list", EntryKind.Query, "List every definition of every kind that can govern a project, drafts and retired versions included.", EveryoneAndModules),
-        new("definition.show", EntryKind.Query, "Show one definition that can govern a project, with its content.", EveryoneAndModules),
+        new("definition.show", EntryKind.Query, "Show one definition that can govern a project, with its content, except that a module reading a flow gets its row and no content.", EveryoneAndModules),
         new("definition.draft", EntryKind.Command, "Record a draft of a parcel type, flow, agent, or trigger; a draft governs nothing.", Everyone),
         new("definition.publish", EntryKind.Command, "Publish a draft so that it governs work.", OwnerOnly),
         new("definition.retire", EntryKind.Command, "Retire a published definition so that it no longer governs work.", OwnerOnly),
