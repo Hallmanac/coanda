@@ -8,6 +8,7 @@ using Coanda.Core.Types;
 using Coanda.Daemon;
 using Coanda.Daemon.Api;
 using Coanda.Daemon.Api.Endpoints;
+using Coanda.Daemon.Attention;
 using Coanda.Daemon.FlowRuns;
 using Coanda.Daemon.Parcels;
 using Coanda.Daemon.Store;
@@ -439,7 +440,7 @@ public sealed class BlockedEntryTests
     }
 
     [Fact]
-    public async Task A_last_blocker_closed_during_the_wait_starts_the_flow_with_a_releasing_resolution_and_holds_it_with_another_and_the_log_names_it()
+    public async Task A_last_blocker_closed_during_the_wait_starts_the_flow_with_a_releasing_resolution_and_holds_the_parcel_for_attention_with_another()
     {
         using var temp = new TemporaryHome();
         var logs = new RecordingLogger();
@@ -470,16 +471,27 @@ public sealed class BlockedEntryTests
         await HandledAsync(client);
 
         Assert.Empty(await FlowRunDriver.OfParcelAsync(client, Project, held));
-        Assert.NotNull(await WaitingAsync(store, held));
-        Assert.Contains(logs.Entries, entry => entry.Level == LogLevel.Information
+        // the abandoned blocker will never release it, so the entry stops waiting and the parcel is held for a person
+        Assert.Null(await WaitingAsync(store, held));
+        Assert.Null(await HeldAsync(store, released));
+        string why = $"{Ids.Short(abandons)} is closed as 'abandoned', which its type 'task' does not list as releasing";
+        Assert.Contains(why, Assert.IsType<HeldParcel>(await HeldAsync(store, held)).Reason, StringComparison.Ordinal);
+        Assert.Contains(logs.Entries, entry => entry.Level == LogLevel.Warning
             && entry.Message.Contains(Ids.Short(held), StringComparison.Ordinal)
-            && entry.Message.Contains($"{Ids.Short(abandons)} is closed as 'abandoned', which its type 'task' does not list as releasing", StringComparison.Ordinal)
+            && entry.Message.Contains(why, StringComparison.Ordinal)
             && !entry.Message.Contains(Ids.Short(first), StringComparison.Ordinal));
+
+        AttentionEntry listed = Assert.Single(await AttentionAsync(daemon), e => e.ParcelId == held);
+        Assert.Null(listed.FlowRunId);
+        Assert.Equal("build", listed.FlowName);
+        Assert.Equal("Held by an abandoned blocker", listed.ParcelTitle);
+        Assert.Contains(why, listed.Reason, StringComparison.Ordinal);
+        Assert.Equal($"Start flow 'build' on the parcel by hand (coa flow start build --parcel {Ids.Short(held)}), or close the parcel.", listed.Lever);
         await daemon.StopAsync(None);
     }
 
     [Fact]
-    public async Task An_entry_whose_blocker_closed_before_it_starts_the_flow_on_a_releasing_resolution_and_waits_on_another()
+    public async Task An_entry_whose_blocker_closed_before_it_starts_the_flow_on_a_releasing_resolution_and_is_held_without_waiting_on_another()
     {
         using var temp = new TemporaryHome();
         await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, None);
@@ -504,7 +516,9 @@ public sealed class BlockedEntryTests
 
         Assert.Null(await WaitingAsync(store, released));
         Assert.Empty(await FlowRunDriver.OfParcelAsync(client, Project, held));
-        Assert.NotNull(await WaitingAsync(store, held));
+        Assert.Null(await WaitingAsync(store, held));
+        Assert.Contains($"{Ids.Short(superseded)} is closed as 'superseded'", Assert.IsType<HeldParcel>(await HeldAsync(store, held)).Reason, StringComparison.Ordinal);
+        Assert.Contains(await AttentionAsync(daemon), e => e.ParcelId == held && e.FlowRunId is null);
         await daemon.StopAsync(None);
     }
 
@@ -564,9 +578,73 @@ public sealed class BlockedEntryTests
             "the hold is logged");
 
         Assert.Empty(await FlowRunDriver.OfParcelAsync(client, Project, blocked));
-        Assert.NotNull(await WaitingAsync(store, blocked));
+        Assert.Null(await WaitingAsync(store, blocked));
+        Assert.Contains("which this node does not hold", Assert.IsType<HeldParcel>(await HeldAsync(store, blocked)).Reason, StringComparison.Ordinal);
+        Assert.Contains(await AttentionAsync(daemon), e => e.ParcelId == blocked && e.FlowRunId is null);
         await daemon.StopAsync(None);
     }
+
+    [Fact]
+    public async Task A_held_parcel_leaves_attention_once_a_person_starts_its_flow_by_hand_and_its_hold_ends_when_that_flow_run_is_released()
+    {
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, None);
+        await RegisteredProjects.AddAsync(daemon, Project, None);
+        using var client = new DaemonClient(temp.Home);
+        IDocumentStore store = daemon.Services.GetRequiredService<IDocumentStore>();
+        ParcelService parcels = daemon.Services.GetRequiredService<ParcelService>();
+        FlowRunService flowRuns = daemon.Services.GetRequiredService<FlowRunService>();
+        Guid held = await HeldTaskAsync(parcels, store, "Started by hand");
+
+        FlowRun started = await flowRuns.StartAsync(Owner, Project, held, "build", None);
+        Assert.DoesNotContain(await AttentionAsync(daemon), e => e.ParcelId == held);
+
+        await flowRuns.StopAsync(Owner, Project, started.Id, "Taking it from here", None);
+        await FlowRunDriver.UntilAsync(async () => await HeldAsync(store, held) is null, "the hold ends");
+        Assert.DoesNotContain(await AttentionAsync(daemon), e => e.ParcelId == held);
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_held_parcel_that_is_closed_or_moves_leaves_attention_and_its_hold_ends()
+    {
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, None);
+        await RegisteredProjects.AddAsync(daemon, Project, None);
+        IDocumentStore store = daemon.Services.GetRequiredService<IDocumentStore>();
+        ParcelService parcels = daemon.Services.GetRequiredService<ParcelService>();
+        Guid closes = await HeldTaskAsync(parcels, store, "Closed while held");
+        Guid moves = await HeldTaskAsync(parcels, store, "Paused while held");
+        Assert.Equal(2, (await AttentionAsync(daemon)).Count(e => e.ParcelId == closes || e.ParcelId == moves));
+
+        await parcels.CloseAsync(Owner, Project, closes, "abandoned", "Not needed", None);
+        await parcels.MoveAsync(Owner, Project, moves, "paused", None);
+        Assert.DoesNotContain(await AttentionAsync(daemon), e => e.ParcelId == closes || e.ParcelId == moves);
+        await FlowRunDriver.UntilAsync(async () => await HeldAsync(store, closes) is null, "the closed parcel's hold ends");
+        await FlowRunDriver.UntilAsync(async () => await HeldAsync(store, moves) is null, "the moved parcel's hold ends");
+        await daemon.StopAsync(None);
+    }
+
+    /// <summary>A task moved into build while blocked by a task already closed as abandoned, once the loop has held it.</summary>
+    private static async Task<Guid> HeldTaskAsync(ParcelService parcels, IDocumentStore store, string title)
+    {
+        Guid blocker = await TaskAsync(parcels, $"Abandoned blocker of '{title}'");
+        await parcels.CloseAsync(Owner, Project, blocker, "abandoned", "Dropped", None);
+        Guid held = await TaskAsync(parcels, title);
+        await BlockAsync(parcels, held, blocker);
+        await MoveAsync(parcels, store, held, "build");
+        await FlowRunDriver.UntilAsync(async () => await HeldAsync(store, held) is not null, "the parcel is held");
+        return held;
+    }
+
+    private static async Task<HeldParcel?> HeldAsync(IDocumentStore store, Guid parcel)
+    {
+        await using IQuerySession session = store.QuerySession(Project);
+        return await session.LoadAsync<HeldParcel>(parcel, None);
+    }
+
+    private static async Task<IReadOnlyList<AttentionEntry>> AttentionAsync(RunningDaemon daemon) =>
+        await daemon.Services.GetRequiredService<AttentionService>().ListAsync(Owner, Project, None);
 
     /// <summary>Starts and stops a daemon on the home, so its trigger position is fixed, then registers the project and writes what <paramref name="seed"/> does.</summary>
     private static async Task SeedAsync(TemporaryHome temp, Func<IDocumentStore, ParcelService, FlowRunService, Task> seed)

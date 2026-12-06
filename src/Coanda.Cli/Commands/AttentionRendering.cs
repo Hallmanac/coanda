@@ -22,7 +22,7 @@ internal static class AttentionRendering
     /// <summary>Whether <paramref name="column"/> holds free text, and so may wrap.</summary>
     public static bool Wraps(string column) => Free.Contains(column, StringComparer.Ordinal);
 
-    /// <summary>The loopback path the command reads: every project's paused flow runs, or only <paramref name="project"/>'s when it is given.</summary>
+    /// <summary>The loopback path the command reads: every project's attention, or only <paramref name="project"/>'s when it is given.</summary>
     public static string PathFor(string? project) =>
         project is null
             ? "/attention"
@@ -31,7 +31,9 @@ internal static class AttentionRendering
     public static string[] Row(AttentionView entry) => Escaped(
     [
         entry.Project,
-        Ids.Short(entry.FlowRunId),
+        entry.FlowRunId is Guid flowRun
+            ? Ids.Short(flowRun)
+            : "(held)",
         Ids.Short(entry.ParcelId),
         entry.ParcelTitle,
         entry.FlowName,
@@ -41,11 +43,11 @@ internal static class AttentionRendering
         entry.PausedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
     ]);
 
-    /// <summary>The sentence printed when nothing is paused, in <paramref name="project"/> when one was named.</summary>
+    /// <summary>The sentence printed when no flow run is paused and no parcel is held, in <paramref name="project"/> when one was named.</summary>
     public static string Nothing(string? project) =>
         project is null
-            ? "No flow run this node started is paused."
-            : $"No flow run this node started is paused in project '{Printable.Text(project.Trim())}'.";
+            ? "Nothing on this node needs a person."
+            : $"Nothing in project '{Printable.Text(project.Trim())}' needs a person on this node.";
 
     private static string[] Escaped(string[] cells) => [.. cells.Select(Printable.Text)];
 }

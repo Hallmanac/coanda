@@ -387,7 +387,7 @@ public sealed class DeliverToWindowTests : IAsyncLifetime
         return flowRun.Id;
     }
 
-    private async Task<PausedFlowRun[]> AttentionAsync(string project) =>
+    private async Task<AttentionEntry[]> AttentionAsync(string project) =>
         [.. await new AttentionService(store).ListAsync(DeliverToWindowSystemStep.Reader, project, None)];
 
     private async Task<AttachedWindow> WindowAsync(string project)

@@ -73,7 +73,8 @@ Phase 0: build from source with the .NET 11 SDK (`dotnet build`), then run
   `coa parcel relate` records that another parcel of the project blocks a parcel, so a flow bound to a
   stage the parcel enters later waits until the blocker closes with a resolution its type lists as
   releasing, or with any resolution when its type lists none; a task releases only when it is closed as
-  completed. It is refused when the other parcel is
+  completed. A blocker closed any other way holds the parcel, which `coa attention list` then shows.
+  It is refused when the other parcel is
   the parcel itself or one the project does not hold, when the parcel is closed, and when the same
   relation is already recorded. `coa parcel show` prints the parcel's relations and its origin, the
   recorded text of what created it when a person's add did not.
@@ -98,7 +99,10 @@ Phase 0: build from source with the .NET 11 SDK (`dotnet build`), then run
 
   `coa attention list` prints every paused flow run this node started, in every project the node holds,
   oldest pause first: its project, its id, its parcel and the parcel's title, its flow, the step it
-  paused on, the pause's reason and lever, and when the pause was recorded. `--project <name>` narrows
+  paused on, the pause's reason and lever, and when the pause was recorded. It also prints every parcel
+  held on this node because a parcel blocking it closed without releasing it, with `(held)` in place of
+  a flow run id: the flow its stage binds, which blocker holds it and why, and the lever, which is to
+  start that flow by hand with `coa flow start` or to close the parcel. `--project <name>` narrows
   it to that one project, which must be registered on the node. With no `--project` it lists every
   project; it does not narrow to `COANDA_PROJECT` or to the current directory's name as other commands
   do. A paused flow run another node started is that node's to resume, so it is not listed here.

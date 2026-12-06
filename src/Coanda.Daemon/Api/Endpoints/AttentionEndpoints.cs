@@ -16,7 +16,7 @@ public static class AttentionEndpoints
                 string? named = context.Request.Query.ContainsKey(nameof(project))
                     ? project ?? string.Empty
                     : null;
-                IReadOnlyList<PausedFlowRun> paused = await attention.ListAsync(RequestPrincipal.PrincipalOf(context), named, cancellationToken);
+                IReadOnlyList<AttentionEntry> paused = await attention.ListAsync(RequestPrincipal.PrincipalOf(context), named, cancellationToken);
                 List<AttentionView> views = [.. paused.Select(AttentionView.From)];
                 return Results.Ok(views);
             })

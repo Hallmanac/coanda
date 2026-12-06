@@ -4,9 +4,11 @@ namespace Coanda.Daemon.Triggers;
 /// The entries of a parcel into a stage its type binds a flow to whose start waits until every parcel blocking the
 /// parcel at the entry has released it by closing. One document per parcel in the parcel's project, so a wait survives
 /// a restart; the trigger loop handles an entry again each time one of its blockers closes, and the entry leaves the
-/// document once its flow has started or the loop has decided nothing starts for it. An entry a blocker's close did not
-/// release, since its resolution is not one its type lists as releasing, stays until something else ends the wait. Each entry is named by its version in the
-/// parcel's stream rather than by a global sequence, so a record export carries the document as it is stored. It is
+/// document once its flow has started or the loop has decided nothing starts for it. A blocker that closes in a way that
+/// never releases the parcel, with a resolution its type does not list as releasing or under a type version this node
+/// does not hold, ends the wait at once: no relation is removed and a closed parcel never closes again, so nothing else
+/// would. The entry leaves the document and the parcel is recorded as held (<see cref="HeldParcel"/>) for a person to
+/// act on. Each entry is named by its version in the parcel's stream rather than by a global sequence, so a record export carries the document as it is stored. It is
 /// never written to the ledger: a wait is a judgement made from this node's view, which no other node reads.
 /// </summary>
 public sealed class WaitingEntries

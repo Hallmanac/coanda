@@ -60,9 +60,9 @@ public sealed class DeliverToWindowSystemStep(WindowService windows, AttentionSe
             return await KeepAsync(request, SystemStepAnswer.ResultWith(NoWindowVerdict, Name), null, cancellationToken);
         }
 
-        IReadOnlyList<PausedFlowRun> paused = await attention.ListAsync(Reader, request.Project, cancellationToken);
+        IReadOnlyList<AttentionEntry> paused = await attention.ListAsync(Reader, request.Project, cancellationToken);
         HashSet<string> delivered = [.. window.Delivered];
-        List<PausedFlowRun> undelivered = [.. paused.Where(entry => !delivered.Contains(WindowEntries.KeyOf(entry)))];
+        List<AttentionEntry> undelivered = [.. paused.Where(entry => !delivered.Contains(WindowEntries.KeyOf(entry)))];
         if (undelivered.Count == 0)
         {
             return await KeepAsync(request, SystemStepAnswer.ResultWith(NothingUndeliveredVerdict, Name), null, cancellationToken);
@@ -80,7 +80,7 @@ public sealed class DeliverToWindowSystemStep(WindowService windows, AttentionSe
                 cancellationToken);
         }
 
-        List<PausedFlowRun> sent = [.. undelivered.Take(fit)];
+        List<AttentionEntry> sent = [.. undelivered.Take(fit)];
         try
         {
             await executor.SendAsync(handle, WindowEntries.MessageOf(request.Project, sent), cancellationToken);
@@ -113,7 +113,7 @@ public sealed class DeliverToWindowSystemStep(WindowService windows, AttentionSe
             .Replace(inbox.Address, "(the window's inbox)", StringComparison.Ordinal);
 
     /// <summary>How many of <paramref name="undelivered"/>, oldest first, make a message the executor accepts for <paramref name="handle"/>.</summary>
-    private int Fitting(SessionHandle handle, string project, IReadOnlyList<PausedFlowRun> undelivered)
+    private int Fitting(SessionHandle handle, string project, IReadOnlyList<AttentionEntry> undelivered)
     {
         // A longer list makes a longer message, so the most that fit is found by halving.
         int low = 0;
