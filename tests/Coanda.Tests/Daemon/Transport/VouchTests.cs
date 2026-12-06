@@ -68,6 +68,21 @@ public sealed class VouchTests
     }
 
     [Fact]
+    public async Task A_vouch_in_a_project_with_no_repos_is_recorded_and_answers_that_nothing_was_pushed_because_there_is_no_repo()
+    {
+        await using LedgerNode node = await LedgerNode.StartAsync();
+        await node.AddProjectAsync(Alpha, []);
+        NodeIdentity other = await LedgerNode.OtherIdentityAsync();
+
+        NodeVouchResult vouched = await node.Voucher.VouchAsync(Owner, Alpha, other.NodeId, other.Key.PublicKey, None);
+
+        Assert.Equal((true, false, true), (vouched.Recorded, vouched.Pushed, vouched.NoRepo));
+        Assert.Equal("Project alpha has no repo to push the vouch to.", vouched.Reason);
+        NodeVouched vouch = Assert.Single((await node.EventsAsync(Alpha)).Select(e => e.Data).OfType<NodeVouched>());
+        Assert.Equal((other.NodeId, other.Key.PublicKey), (vouch.NodeId, vouch.Key));
+    }
+
+    [Fact]
     public async Task The_owners_first_vouch_answers_that_its_key_is_trusted_whether_or_not_it_is_pushed()
     {
         await using LedgerNode pushing = await LedgerNode.StartAsync(Alpha);

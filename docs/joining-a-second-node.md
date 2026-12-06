@@ -121,7 +121,9 @@ Vouch only for nodes you run yourself. Every node in the project accepts what a 
 The last line is the vouching rule, and every answer from `coa node vouch` ends with it: vouch only
 for a node you run yourself, because every node in the project accepts what a vouched node records.
 When the line after the vouch's own instead says it is recorded but not yet pushed, it names
-the push's reason; fix it and run the same command again, which records nothing new and pushes again. On a node
+the push's reason; fix it and run the same command again, which records nothing new and pushes again. In a
+project registered with no repo, that line says instead that the project has no repo to push the vouch
+to, and running the command again would push nothing. On a node
 whose own key is not yet trusted by the records it holds, such as a node that joined before the
 owner's vouch for it arrived, the answer carries one more line, just before the rule, saying so: a
 node counts the vouch recorded there only once that node trusts the vouching node's key. The owner's
