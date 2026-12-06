@@ -205,7 +205,7 @@ public sealed class EventParcelTriggerTests
             // The peer's flow run for that event, started as the trigger's principal and ended since.
             var principal = new Principal($"trigger:project:alpha/review:event:{eventId}", Role.Member);
             FlowRun peers = await seeded.FlowRuns.StartAsync(principal, Project, parcelId, Hold.Name, None);
-            await seeded.FlowRuns.EndAsync(Principal.LocalOwner, Project, peers.Id, Hold.Outcome, None);
+            await seeded.FlowRuns.EndAsync(Principal.LocalOwner, Project, peers.Id, Hold.Outcome, null, None);
             await ImportAsync(seeded.Store, peers.Id);
             answered = peers.Id;
             await MarkAsync(seeded.Store, "Marker");

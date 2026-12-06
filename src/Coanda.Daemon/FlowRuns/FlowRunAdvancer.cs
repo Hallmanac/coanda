@@ -1698,7 +1698,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
                 await flowRuns.StartStepAsync(principal, project, flowRun.Id, goTo.Step, cancellationToken);
                 return true;
             case FlowRunMove.End end:
-                await flowRuns.EndAsync(principal, project, flowRun.Id, end.Outcome, cancellationToken);
+                await flowRuns.EndAsync(principal, project, flowRun.Id, end.Outcome, end.Closes, cancellationToken);
                 return false;
             case FlowRunMove.Pause pause:
                 await PauseAsync(principal, project, flowRun.Id, pause.Reason, FlowRunLevers.PerformAgain(step.Name), cancellationToken);

@@ -84,7 +84,7 @@ public sealed class AttentionListTests
         FlowRun ended = await flowRuns.StartAsync(Owner, Alpha, endedParcel.Id, "build", None);
         await flowRuns.PauseAsync(Owner, Alpha, ended.Id, "Paused before its end", "Resume it", None);
         await flowRuns.ResumeAsync(Owner, Alpha, ended.Id, null, null, None);
-        await flowRuns.EndAsync(Owner, Alpha, ended.Id, SoftwareFlows.Build.Outcome, None);
+        await flowRuns.EndAsync(Owner, Alpha, ended.Id, SoftwareFlows.Build.Outcome, null, None);
 
         Parcel stoppedParcel = await parcels.AddAsync(Owner, Alpha, "task", "Stopped", null, None);
         FlowRun stopped = await flowRuns.StartAsync(Owner, Alpha, stoppedParcel.Id, "build", None);

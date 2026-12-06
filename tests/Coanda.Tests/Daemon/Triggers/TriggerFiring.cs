@@ -278,7 +278,7 @@ public static class TriggerFiring
         public async Task<Guid> EndedAsync(Guid parcelId, Flow flow)
         {
             Guid flowRun = (await FlowRuns.StartAsync(Principal.LocalOwner, Project, parcelId, flow.Name, None)).Id;
-            await FlowRuns.EndAsync(Principal.LocalOwner, Project, flowRun, flow.Outcome, None);
+            await FlowRuns.EndAsync(Principal.LocalOwner, Project, flowRun, flow.Outcome, null, None);
             return flowRun;
         }
 

@@ -56,7 +56,7 @@ public sealed class ImportedFeedTests
             async Task<FlowRun> StartAsync(string title) =>
                 await flowRuns.StartAsync(Principal.LocalOwner, Project, (await parcels.AddAsync(Principal.LocalOwner, Project, "task", title, null, None)).Id, flow, None);
 
-            ended = (await flowRuns.EndAsync(Principal.LocalOwner, Project, (await StartAsync("Ended by a peer")).Id, "dispatched", None)).Id;
+            ended = (await flowRuns.EndAsync(Principal.LocalOwner, Project, (await StartAsync("Ended by a peer")).Id, "dispatched", null, None)).Id;
             stopped = (await flowRuns.StopAsync(Principal.LocalOwner, Project, (await StartAsync("Stopped by a peer")).Id, "Not needed.", None)).Id;
             paused = (await flowRuns.PauseAsync(Principal.LocalOwner, Project, (await StartAsync("Paused by a peer")).Id, "Look first.", "resume", None)).Id;
             await MarkImportedAsync(store, Ids.New(), ended, stopped, paused);
@@ -102,7 +102,7 @@ public sealed class ImportedFeedTests
             async Task<FlowRun> StartAsync(string title) =>
                 await flowRuns.StartAsync(Principal.LocalOwner, Project, (await parcels.AddAsync(Principal.LocalOwner, Project, "task", title, null, None)).Id, flow, None);
 
-            ended = (await flowRuns.EndAsync(Principal.LocalOwner, Project, (await StartAsync("Ended by a peer")).Id, "dispatched", None)).Id;
+            ended = (await flowRuns.EndAsync(Principal.LocalOwner, Project, (await StartAsync("Ended by a peer")).Id, "dispatched", null, None)).Id;
             stopped = (await flowRuns.StopAsync(Principal.LocalOwner, Project, (await StartAsync("Stopped by a peer")).Id, "Not needed.", None)).Id;
             paused = (await flowRuns.PauseAsync(Principal.LocalOwner, Project, (await StartAsync("Paused by a peer")).Id, "Look first.", "resume", None)).Id;
             await MarkImportedAsync(store, Ids.New(), ended, stopped, paused);

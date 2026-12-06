@@ -407,7 +407,14 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
         return resumed;
     }
 
-    public Task<FlowRun> EndAsync(Principal principal, string project, Guid flowRunId, string outcome, CancellationToken cancellationToken)
+    /// <summary>
+    /// Ends a running flow run with <paramref name="outcome"/>, releases its parcel, and closes the
+    /// parcel when the flow run may: with <paramref name="closes"/>, the resolution the transition it
+    /// ended through names, or with its flow's declared closing resolution when that is null. The
+    /// end, the release, and the close are saved together or not at all.
+    /// </summary>
+    public Task<FlowRun> EndAsync(
+        Principal principal, string project, Guid flowRunId, string outcome, string? closes, CancellationToken cancellationToken)
     {
         CommandRegistry.Require("flow-run.end", principal);
         string tenant = Tenants.RequireProject(project);
@@ -423,20 +430,21 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
                 await RequireStartedHereAsync(session, flowRun, token);
                 Flow flow = await RequireStartedUnderFlowAsync(tenant, flowRun, token);
                 DateTimeOffset now = clock.GetUtcNow();
-                (FlowRunEnded ended, ParcelFlowRunReleased released) = FlowRunDecider.End(flow, flowRun, outcome, principal.Id, now);
+                (FlowRunEnded ended, ParcelFlowRunReleased released) = FlowRunDecider.End(flow, flowRun, outcome, closes, principal.Id, now);
                 flowRunStream.AppendOne(ended);
                 IEventStream<Parcel> parcelStream = await AppendReleaseAsync(session, flowRun, released, token);
                 Parcel parcel = parcelStream.Aggregate ?? throw ParcelNotFound(flowRun.ParcelId, tenant);
 
-                // A flow that closes its parcel closes it in the same save as the end and the
-                // release, decided against the parcel as the release leaves it; a refusal saves none of them.
-                if (flow.Closes is not null)
+                // An end that closes its parcel, by its transition's resolution or its flow's, closes
+                // it in the same save as the end and the release, decided against the parcel as the
+                // release leaves it; a refusal saves none of them.
+                if ((closes ?? flow.Closes) is not null)
                 {
                     ParcelType type = await definitions.ResolveParcelTypeByHashAsync(tenant, parcel.TypeHash, token)
                         ?? throw new DomainException(
                             $"The '{parcel.TypeName}' type version {parcel.TypeHash} that parcel {Ids.Short(parcel.Id)} was created under is no longer held, so flow run {Ids.Short(flowRun.Id)} cannot close it at its end.");
                     ParcelClosed? closed = FlowRunDecider.CloseOnEnd(
-                        flow, flowRun, type, gates, parcel, FlowRunAdvancer.PrincipalFor(flowRun.Id).Id, now);
+                        flow, flowRun, closes, type, gates, parcel, FlowRunAdvancer.PrincipalFor(flowRun.Id).Id, now);
                     if (closed is not null)
                     {
                         parcelStream.AppendOne(closed);

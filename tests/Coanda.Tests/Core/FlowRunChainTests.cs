@@ -46,7 +46,7 @@ public sealed class FlowRunChainTests
         (FlowRunStarted started, ParcelFlowRunAttached attached) = FlowRunDecider.Start(Build, 1, parcel, "owner", Now);
         parcel.Apply(attached);
         FlowRun flowRun = FlowRun.Create(started);
-        (FlowRunEnded ended, ParcelFlowRunReleased released) = FlowRunDecider.End(Build, flowRun, Build.Outcome, "owner", Now);
+        (FlowRunEnded ended, ParcelFlowRunReleased released) = FlowRunDecider.End(Build, flowRun, Build.Outcome, null, "owner", Now);
         flowRun.Apply(ended);
         parcel.Apply(released);
         return (flowRun, parcel);
@@ -79,7 +79,7 @@ public sealed class FlowRunChainTests
         Assert.Equal(child.Id, attached.FlowRunId);
 
         Flow again = Follower with { Follow = new FlowFollow { Outcome = "followed", DepthCap = 3 } };
-        (FlowRunEnded ended, ParcelFlowRunReleased released) = FlowRunDecider.End(Follower, child, Follower.Outcome, "follow:x", Now);
+        (FlowRunEnded ended, ParcelFlowRunReleased released) = FlowRunDecider.End(Follower, child, Follower.Outcome, null, "follow:x", Now);
         child.Apply(ended);
         parcel.Apply(attached);
         parcel.Apply(released);

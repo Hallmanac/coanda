@@ -584,7 +584,7 @@ public sealed class RebaseStepTests : IAsyncLifetime
         FlowRun build = await flowRuns.StartAsync(Principal.LocalOwner, Project, parcel, Builder.Name, None);
         JsonElement result = JsonSerializer.SerializeToElement(new { verdict = "opened", systemStep = SoftwareSteps.OpenPr, number = 17, head });
         await flowRuns.RecordResultAsync(Principal.LocalOwner, Project, build.Id, "open-pr", SoftwareSteps.OpenPr, result, None);
-        await flowRuns.EndAsync(Principal.LocalOwner, Project, build.Id, Builder.Outcome, None);
+        await flowRuns.EndAsync(Principal.LocalOwner, Project, build.Id, Builder.Outcome, null, None);
     }
 
     /// <summary>A flow run of the shipped rebase flow started on the parcel by a person, moved into its rebase step, with the clone set up as <see cref="ArrangeAsync"/> sets it.</summary>

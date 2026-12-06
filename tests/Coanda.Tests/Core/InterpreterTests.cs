@@ -200,6 +200,25 @@ public sealed class InterpreterTests
     }
 
     [Fact]
+    public void A_transition_to_end_that_names_a_closing_resolution_carries_it_on_the_end_and_one_naming_none_carries_none()
+    {
+        Flow flow = Sample with
+        {
+            Closes = "completed",
+            Steps = [.. Sample.Steps.Select(s => s.Name == "judge"
+                ? s with { Transitions = [On("done", Flow.End), On("gave-up", Flow.End) with { Outcome = "given-up", Closes = "split" }] }
+                : s)],
+        };
+        FlowRunPosition judging = At("judge");
+
+        using JsonDocument gaveUp = Answer("""{"verdict":"gave-up"}""");
+        using JsonDocument done = Answer("""{"verdict":"done"}""");
+        Assert.Equal(new FlowRunMove.End("given-up", "split"), Interpreter.Decide(flow, judging, gaveUp));
+        // a transition naming none leaves the close to the flow, which the end applies
+        Assert.Equal(new FlowRunMove.End("thing-done", null), Interpreter.Decide(flow, judging, done));
+    }
+
+    [Fact]
     public void Going_to_an_agent_step_at_the_spawn_cap_pauses_naming_the_cap_but_going_to_a_system_step_does_not()
     {
         FlowRunPosition below = At("judge", spawns: Sample.SpawnCap - 1);

@@ -717,7 +717,7 @@ public sealed class LedgerImportTests
         await parcels.SetFieldAsync(Principal.LocalOwner, Alpha, parcel.Id, TaskFields.Criteria, TaskFields.CriteriaValue, None);
         await parcels.MoveAsync(Principal.LocalOwner, Alpha, parcel.Id, "build", None);
         FlowRun started = await flowRuns.StartAsync(Principal.LocalOwner, Alpha, parcel.Id, SoftwareFlows.Build.Name, None);
-        await flowRuns.EndAsync(Principal.LocalOwner, Alpha, started.Id, SoftwareFlows.Build.Outcome, None);
+        await flowRuns.EndAsync(Principal.LocalOwner, Alpha, started.Id, SoftwareFlows.Build.Outcome, null, None);
         LedgerPublication published = await first.Export.PublishAsync(Alpha, None);
         Assert.True(published.Published, string.Join("; ", published.Failures));
 
