@@ -140,6 +140,50 @@ public sealed class RepoFieldTests : IAsyncLifetime
         Assert.All(runner.Commands, c => Assert.True(c.IsGit("worktree", "list"), c.Display));
     }
 
+    [Theory]
+    [InlineData(null, "has no repo to act on: project 'empty' has no repos, and parcel {0}'s type version declares no 'repos' field.")]
+    [InlineData(new string[0], "has no repo to act on: project 'empty' has no repos, and the task's 'repos' field names none.")]
+    [InlineData(new[] { "one" }, "has no repo to act on: the task's 'repos' field names 'one', and project 'empty' has no repos.")]
+    [InlineData(new[] { "one", "two" }, "acts on one repo, and the task's 'repos' field names 2: 'one', 'two'; project 'empty' has no repos.")]
+    public async Task In_a_project_with_no_repos_every_step_that_acts_on_a_repo_pauses_saying_so_with_a_lever_to_stop_the_flow_run(string[]? repos, string what)
+    {
+        const string empty = "empty";
+        await RegisterEmptyAsync(empty);
+        if (repos is null)
+        {
+            await Publishing.TypeAsync(node.Daemon, empty, SoftwareTypes.UnownedTask);
+        }
+
+        Parcel task = await node.TaskAsync("Nowhere to work", empty);
+        Assert.Equal(repos is null, task.TypeHash == SoftwareTypes.UnownedTask.Hash);
+        if (repos is { Length: > 0 })
+        {
+            await node.Parcels.SetFieldAsync(Principal.LocalOwner, empty, task.Id, SoftwareSettings.ReposField, FieldValue.OfItems(repos), None);
+        }
+
+        IEnumerable<(string Step, string SystemStep)> steps =
+        [
+            ("worktree", SoftwareSteps.Worktree), ("review-diff", SoftwareSteps.ReviewDiff), ("open-pr", SoftwareSteps.OpenPr),
+            ("gated-merge", SoftwareSteps.GatedMerge), ("rebase", SoftwareSteps.Rebase),
+        ];
+
+        // The checkout step answers done for a parcel whose type version declares no repos field, so it pauses only where the field is declared.
+        foreach ((string step, string systemStep) in repos is null ? steps : [.. steps, ("checkout", SoftwareSteps.Checkout)])
+        {
+            (Guid flowRunId, Guid dispatchId) = await node.HeldAsync(task.Id, step, empty);
+            SystemStepAnswer.Paused paused = Paused(await node.DispatchAsync(systemStep, task.Id, flowRunId, dispatchId, empty));
+            await node.StopAsync(flowRunId, empty);
+
+            Assert.Equal($"Step '{step}' {string.Format(System.Globalization.CultureInfo.InvariantCulture, what, Ids.Short(task.Id))}", paused.Reason);
+            Assert.Equal(
+                $"Stop the flow run; project 'empty' has no repo to act on, so performing step '{step}' again would pause the same way.",
+                paused.Lever);
+        }
+
+        // no step wrote the field; the only set is the test's own
+        Assert.Equal(repos is { Length: > 0 } ? 1 : 0, (await FieldSetsAsync(empty, task.Id)).Count);
+    }
+
     [Fact]
     public async Task A_repo_with_no_primary_branch_on_a_remote_reporting_no_default_pauses_naming_the_setting_and_the_command_that_sets_it()
     {
@@ -216,6 +260,24 @@ public sealed class RepoFieldTests : IAsyncLifetime
         await node.SetAsync(Multi, SoftwareSettings.PrimaryBranch, new Dictionary<string, string> { ["one"] = "main", ["two"] = "trunk" });
         await node.SetAsync(Multi, SoftwareSettings.RequiredChecks, new[] { RegisteredProjects.RequiredCheck });
         await Publishing.FlowAsync(node.Daemon, Multi, SoftwareNode.Steps);
+    }
+
+    /// <summary>
+    /// Registers <paramref name="project"/> with a record holding no repos, written straight to the store as a
+    /// registration made without a repo, with the software module switched on and the steps flow published.
+    /// </summary>
+    private async Task RegisterEmptyAsync(string project)
+    {
+        var registered = new ProjectRegistered(Ids.New(), project, [], Principal.LocalOwner.Id, DateTimeOffset.UtcNow);
+        Coanda.Core.Projects.Project created = Coanda.Core.Projects.Project.Create(registered);
+        ProjectModulesSet on = ProjectDecider.SetModules(project, created, [SoftwareSteps.Module], Principal.LocalOwner.Id, registered.RegisteredAt);
+        await using (IDocumentSession session = node.Store.LightweightSession(project))
+        {
+            session.Events.StartStream<Coanda.Core.Projects.Project>(registered.ProjectId, registered, on);
+            await session.SaveChangesAsync(None);
+        }
+
+        await Publishing.FlowAsync(node.Daemon, project, SoftwareNode.Steps);
     }
 
     /// <summary>

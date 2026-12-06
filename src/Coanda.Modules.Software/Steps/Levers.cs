@@ -29,6 +29,13 @@ public static class Levers
         $"Stop the flow run; performing step '{step}' again would find no '{SoftwareSettings.ReposField}' field to name the repo by and pause the same way, while a task created under a type version that declares the field can name it.";
 
     /// <summary>
+    /// Names the way out of a flow run in a project with no repos: no command adds a repo to a registered
+    /// project, so nothing can give the step a repo to act on, and the flow run is stopped.
+    /// </summary>
+    public static string NoRepos(string step, string project) =>
+        $"Stop the flow run; project '{project}' has no repo to act on, so performing step '{step}' again would pause the same way.";
+
+    /// <summary>
     /// Names the software module's credential profile setting, whose selected profile yields no GitHub
     /// token, and the command that selects one, after which a resume performs the step again. The profile
     /// selected is the only place a token is read from, so no other account stands in for it.
