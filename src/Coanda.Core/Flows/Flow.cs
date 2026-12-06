@@ -110,6 +110,12 @@ public sealed record Flow
             throw new DomainException("A flow needs a name.");
         }
 
+        if (!IsPlainName(Name))
+        {
+            throw new DomainException(
+                $"Flow '{Name}' has a name that is not plain; a flow's name is plain: letters, digits, hyphens, and underscores, and not empty.");
+        }
+
         if (Accepts.Count == 0 || Accepts.Any(string.IsNullOrWhiteSpace))
         {
             throw new DomainException($"Flow '{Name}' needs at least one accepted parcel type.");

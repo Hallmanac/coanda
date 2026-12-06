@@ -1425,7 +1425,14 @@ under the first module version it imported it at (section 9).
 
 **Multiple modules.** A project's switched-on set may hold several. Step names and event kinds are
 module-prefixed (`software/gates`, `cms/publish`); definition names are not, and install refuses a
-module whose definition name collides with another installed module's in module scope. Each module
+module whose definition name collides with another installed module's in module scope. A flow's own name
+and a type's flow binding are plain names (letters, digits, hyphens, and underscores), so `software/build`
+is refused as either. The plain rule binds a flow's own name, a type's flow binding, a follow, and a
+source; it does not bind a trigger's target. A draft or a module import breaking it is refused, quoting
+the name, while a module import of a definition the node already holds at the same content hash records
+nothing and refuses nothing, and a stored flow is not checked again, so it still reads and starts. A
+type's bindings are checked again whenever a parcel is created, so a parcel cannot be created under a
+stored type whose binding is not plain. Each module
 has its own settings, workspace, token, and profiles. Several versions of a module may be installed
 on one node, so two projects may run different versions.
 
