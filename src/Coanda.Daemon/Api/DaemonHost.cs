@@ -411,11 +411,8 @@ public sealed class DaemonHost
             return;
         }
 
-        string hosts = hosted.Length == 0
-            ? "it hosts no module"
-            : $"it hosts {string.Join(", ", hosted.Order(StringComparer.Ordinal).Select(m => $"'{m}'"))}";
         throw new DomainException(
-            $"The node configuration {home.ConfigurationPath} names the module '{missing}' in \"defaultModules\", which this daemon does not host; {hosts}.");
+            $"The node configuration {home.ConfigurationPath} names the module '{missing}' in \"defaultModules\", which this daemon does not host; it {HostedModules.Listing(hosted)}.");
     }
 
     private static int BoundPort(WebApplication app)
