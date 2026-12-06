@@ -46,18 +46,21 @@ public sealed class ParcelService(IDocumentStore store, TimeProvider clock, Gate
     public Task<Parcel> AddAsync(
         Principal principal, string project, string typeName, string title, string? stage, string? origin, DerivedFrom? derivedFrom,
         CancellationToken cancellationToken) =>
-        AddAsync(principal, project, typeName, title, stage, origin, derivedFrom, fields: [], cancellationToken);
+        AddAsync(principal, project, typeName, title, stage, origin, derivedFrom, fields: [], blockedBy: [], cancellationToken);
 
     /// <summary>
     /// Creates a parcel as <see cref="AddAsync(Principal, string, string, string, string?, string?, DerivedFrom?, CancellationToken)"/>
-    /// does, holding each of <paramref name="fields"/>' values: one field-set per value, in order, appended after the
-    /// creation and any derived-from relation in the same save, so no reader finds the parcel without them. Each value
-    /// is held to the rules a set-field holds it to, as <paramref name="principal"/> under no dispatch
-    /// (<see cref="ParcelDecider.RequireMaySetField"/>, <see cref="ParcelDecider.SetField"/>); a value refused creates no parcel.
+    /// does, recording a blocked-by relation to each parcel <paramref name="blockedBy"/> names, in order, after any
+    /// derived-from relation, and holding each of <paramref name="fields"/>' values: one field-set per value, in order,
+    /// after the relations. All of them are appended in the save that creates the parcel, so no reader finds the parcel
+    /// without them. Each blocked-by is held to the rules any relation is held to (<see cref="ParcelDecider.Relate"/>),
+    /// and each value to the rules a set-field holds it to, as <paramref name="principal"/> under no dispatch
+    /// (<see cref="ParcelDecider.RequireMaySetField"/>, <see cref="ParcelDecider.SetField"/>); a relation or a value
+    /// refused creates no parcel.
     /// </summary>
     public async Task<Parcel> AddAsync(
         Principal principal, string project, string typeName, string title, string? stage, string? origin, DerivedFrom? derivedFrom,
-        IReadOnlyList<(string Field, FieldValue Value)> fields, CancellationToken cancellationToken)
+        IReadOnlyList<(string Field, FieldValue Value)> fields, IReadOnlyList<Guid> blockedBy, CancellationToken cancellationToken)
     {
         CommandRegistry.Require("parcel.add", principal);
         string tenant = Tenants.RequireProject(project);
@@ -74,6 +77,14 @@ public sealed class ParcelService(IDocumentStore store, TimeProvider clock, Gate
             Parcel? related = await session.LoadAsync<Parcel>(derivedFrom.ParcelId, cancellationToken);
             FlowRun? flowRun = await FlowRunOfAsync(session, derivedFrom.FlowRunId, cancellationToken);
             ParcelRelationRecorded relation = ParcelDecider.DeriveFrom(created, derivedFrom, related, flowRun, now);
+            parcel.Apply(relation);
+            events.Add(relation);
+        }
+
+        foreach (Guid blocker in blockedBy)
+        {
+            Parcel? related = await session.LoadAsync<Parcel>(blocker, cancellationToken);
+            ParcelRelationRecorded relation = ParcelDecider.Relate(parcel, RelationKinds.BlockedBy, blocker, related, null, null, principal.Id, now);
             parcel.Apply(relation);
             events.Add(relation);
         }

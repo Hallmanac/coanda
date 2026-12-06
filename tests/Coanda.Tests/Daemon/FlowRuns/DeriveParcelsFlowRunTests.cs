@@ -13,6 +13,7 @@ using Coanda.Daemon.Executors;
 using Coanda.Daemon.FlowRuns;
 using Coanda.Daemon.Parcels;
 using Coanda.Daemon.SystemSteps;
+using Coanda.Daemon.Triggers;
 using Fisher;
 using JasperFx.Events;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,8 +22,8 @@ namespace Coanda.Tests.Daemon.FlowRuns;
 
 /// <summary>
 /// The core's derive-parcels step in a flow run on the scripted executor: an agent step answers the parcels to
-/// derive, the step creates them with a derived-from relation to the flow run's parcel, and performing the step
-/// again, for the same visit or as a new visit on a resume, creates none of them twice.
+/// derive, the step creates them with a derived-from relation to the flow run's parcel and a blocked-by relation to
+/// the parcel of each earlier entry its entry names, and performing the step again, for the same visit or as a new visit on a resume, creates none of them twice.
 /// </summary>
 public sealed class DeriveParcelsFlowRunTests
 {
@@ -297,6 +298,183 @@ public sealed class DeriveParcelsFlowRunTests
         Assert.Single(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None));
 
         await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_derived_parcel_is_created_blocked_by_the_parcels_of_the_earlier_entries_it_names_in_the_save_that_creates_it()
+    {
+        const string answer = """
+            {"verdict":"done","parcels":[
+              {"type":"piece","title":"Foundation"},
+              {"type":"piece","title":"Walls","blockedBy":[1]},
+              {"type":"piece","title":"Unordered","blockedBy":[]},
+              {"type":"piece","title":"Roof","blockedBy":[2,1],"fields":{"objective":{"text":"Cover it."}}}
+            ]}
+            """;
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await StartAsync(temp, answer);
+        using var client = new DaemonClient(temp.Home);
+        (ParcelView source, Guid flowRunId) = await StartedAsync(daemon, client, Split(Flow.End));
+
+        FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
+
+        IReadOnlyList<Guid> ids = ParcelIdsOf(ended.Steps[^1].Result);
+        ParcelService parcels = daemon.Services.GetRequiredService<ParcelService>();
+        IReadOnlyList<Parcel> derived = await ShowAllAsync(parcels, ids);
+        Assert.Equal([[], [ids[0]], [], [ids[1], ids[0]]], derived.Select(BlockersOf));
+        Assert.All(derived, parcel => Assert.Equal(source.Id, Assert.Single(parcel.Relations, r => r.Kind == RelationKinds.DerivedFrom).RelatedParcelId));
+        Assert.All(
+            derived.SelectMany(p => p.Relations).Where(r => r.Kind == RelationKinds.BlockedBy),
+            relation => Assert.Null(relation.FlowRunId));
+
+        // The creation, the derived-from relation, each blocked-by, and then each field value start each stream, in one save.
+        IReadOnlyList<long> versions = await StreamVersionsAsync(daemon, ids);
+        Assert.Equal([2L, 3L, 2L, 5L], versions);
+        await using (IQuerySession session = daemon.Services.GetRequiredService<IDocumentStore>().QuerySession(Project))
+        {
+            IReadOnlyList<IEvent> events = await session.Events.FetchStreamAsync(ids[3], token: None);
+            Assert.Equal(
+                [typeof(ParcelCreated), typeof(ParcelRelationRecorded), typeof(ParcelRelationRecorded), typeof(ParcelRelationRecorded), typeof(ParcelFieldSet)],
+                events.Select(e => e.EventType));
+            Assert.Single(events.Select(e => e.Timestamp).Distinct());
+            Assert.Equal(DeriveParcelsSystemStep.PrincipalFor(flowRunId).Id, ((ParcelRelationRecorded)events[2].Data).RecordedBy);
+        }
+
+        // The same dispatch sent again, as a daemon restart sends it, reuses the parcels and records no relation again.
+        FlowRun flowRun = await FlowRunsOf(daemon).ShowAsync(Principal.LocalOwner, Project, flowRunId, None) ?? throw new InvalidOperationException("No flow run.");
+        SystemStepAnswer redone = await DeriveAgainAsync(daemon, temp, Split(Flow.End), source.Id, flowRunId, flowRun.Steps[^1].DispatchId ?? throw new InvalidOperationException("No dispatch id."));
+        Assert.Equal(ids, ParcelIdsOf(Assert.IsType<SystemStepAnswer.Done>(redone).Result));
+        Assert.Equal(versions, await StreamVersionsAsync(daemon, ids));
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_performance_that_creates_an_entry_an_earlier_one_did_not_reach_blocks_it_by_the_parcels_found_by_origin_and_relates_nothing_to_those()
+    {
+        const string answer = """
+            {"verdict":"done","parcels":[
+              {"type":"piece","title":"Reached"},
+              {"type":"piece","title":"Not reached","blockedBy":[1]}
+            ]}
+            """;
+        // The plan step pauses the flow run before the derive step, so the test performs the derive step itself.
+        Flow flow = Split(Flow.End);
+        flow = flow with
+        {
+            Steps =
+            [
+                flow.Steps[0] with { Transitions = [new FlowTransition { Field = "verdict", Value = FlowValue.Of("done"), VisitCap = 1, Target = Flow.Pause }] },
+                flow.Steps[1],
+            ],
+        };
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await StartAsync(temp, answer);
+        using var client = new DaemonClient(temp.Home);
+        (ParcelView source, Guid flowRunId) = await StartedAsync(daemon, client, flow);
+        await FlowRunDriver.UntilAsync(client, Project, flowRunId, "paused");
+
+        // An earlier performance that created the first entry's parcel and stopped before the second.
+        ParcelService parcels = daemon.Services.GetRequiredService<ParcelService>();
+        Parcel reached = await parcels.AddAsync(
+            Principal.LocalOwner, Project, Piece.Name, "Reached", null, DeriveParcelsSystemStep.OriginOf(flowRunId, "plan", 1, 1), None);
+        IReadOnlyList<long> before = await StreamVersionsAsync(daemon, [reached.Id]);
+
+        SystemStepAnswer answered = await DeriveAgainAsync(daemon, temp, flow, source.Id, flowRunId, Ids.New());
+
+        IReadOnlyList<Guid> ids = ParcelIdsOf(Assert.IsType<SystemStepAnswer.Done>(answered).Result);
+        Assert.Equal(reached.Id, ids[0]);
+        Assert.Equal(before, await StreamVersionsAsync(daemon, [reached.Id]));
+        IReadOnlyList<Parcel> derived = await ShowAllAsync(parcels, ids);
+        Assert.Empty(derived[0].Relations);
+        Assert.Equal([reached.Id], BlockersOf(derived[1]));
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_task_derived_blocked_by_an_earlier_open_task_starts_its_build_flow_only_once_that_task_closes()
+    {
+        ParcelType carrier = Source with { Name = "carrier", Derives = ["task"] };
+        Flow flow = Split(Flow.End) with { Accepts = [carrier.Name] };
+        const string brief = """ "fields":{"objective":{"text":"Do the work."},"criteria":{"items":["It works."]}}""";
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await StartAsync(
+            temp, Listing($$"""{"type":"task","title":"First",{{brief}}}""", $$"""{"type":"task","title":"Second","blockedBy":[1],{{brief}}}"""));
+        using var client = new DaemonClient(temp.Home);
+        await Publishing.TypeAsync(daemon, Project, carrier);
+        (_, Guid flowRunId) = await StartedAsync(daemon, client, flow, carrier);
+        FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
+        IReadOnlyList<Guid> ids = ParcelIdsOf(ended.Steps[^1].Result);
+        ParcelService parcels = daemon.Services.GetRequiredService<ParcelService>();
+        IDocumentStore store = daemon.Services.GetRequiredService<IDocumentStore>();
+
+        await parcels.MoveAsync(Principal.LocalOwner, Project, ids[1], "build", None);
+        await FlowRunDriver.UntilAsync(async () => await WaitingAsync(store, ids[1]) is not null, "the derived task's entry into build waits");
+        Assert.Empty(await FlowRunDriver.OfParcelAsync(client, Project, ids[1]));
+
+        await parcels.CloseAsync(Principal.LocalOwner, Project, ids[0], "completed", "Done first", None);
+        Assert.Equal("build", (await FlowRunDriver.BoundAsync(client, Project, ids[1])).FlowName);
+        Assert.Empty(await FlowRunDriver.OfParcelAsync(client, Project, ids[0]));
+
+        await daemon.StopAsync(None);
+    }
+
+    /// <summary>An answer listing a valid entry, then a piece whose <c>blockedBy</c> member is <paramref name="blockedBy"/>.</summary>
+    private static string WithBlockedBy(string blockedBy) =>
+        Listing("""{"type":"piece","title":"Fine"}""", $$"""{"type":"piece","title":"Second","blockedBy":{{blockedBy}}}""");
+
+    public static TheoryData<string, string> RefusedBlockers()
+    {
+        const string entry2 = "entry 2 of the answer of step 'plan' ";
+        const string notArray = "has a 'blockedBy' member that is not an array of the positions of earlier entries, counting from 1.";
+        const string notEarlier = "in its 'blockedBy', which is not the position of an earlier entry; an entry is blocked only by entries listed before it, here 1 to 1.";
+        return new TheoryData<string, string>
+        {
+            { WithBlockedBy("null"), $"{entry2}{notArray}" },
+            { WithBlockedBy("1"), $"{entry2}{notArray}" },
+            { WithBlockedBy("\"1\""), $"{entry2}{notArray}" },
+            { WithBlockedBy("{\"1\":1}"), $"{entry2}{notArray}" },
+            { WithBlockedBy("[\"1\"]"), $"{entry2}{notArray}" },
+            { WithBlockedBy("[null]"), $"{entry2}{notArray}" },
+            { WithBlockedBy("[1.5]"), $"{entry2}{notArray}" },
+            { WithBlockedBy("[1, 99999999999]"), $"{entry2}{notArray}" },
+            { WithBlockedBy("[2]"), $"{entry2}names 2 {notEarlier}" },
+            { WithBlockedBy("[3]"), $"{entry2}names 3 {notEarlier}" },
+            { WithBlockedBy("[0]"), $"{entry2}names 0 {notEarlier}" },
+            { WithBlockedBy("[-1]"), $"{entry2}names -1 {notEarlier}" },
+            { WithBlockedBy("[1,1]"), $"{entry2}names 1 more than once in its 'blockedBy'." },
+            {
+                Listing("""{"type":"piece","title":"First","blockedBy":[1]}""", """{"type":"piece","title":"Second"}"""),
+                "entry 1 of the answer of step 'plan' names 1 in its 'blockedBy', which is not the position of an earlier entry; the first entry is blocked by no entry of the list."
+            },
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(RefusedBlockers))]
+    public async Task An_entry_whose_blockers_the_step_refuses_pauses_naming_the_entry_and_the_reason_and_creates_no_parcel(string answer, string refusal)
+    {
+        await AssertPausesAsync(answer, Source, Split(Flow.End), refusal);
+    }
+
+    private static IReadOnlyList<Guid> BlockersOf(Parcel parcel) =>
+        [.. parcel.Relations.Where(r => r.Kind == RelationKinds.BlockedBy).Select(r => r.RelatedParcelId)];
+
+    /// <summary>Performs the flow's derive step on the flow run, as a restart or a resume performs it again.</summary>
+    private static async Task<SystemStepAnswer> DeriveAgainAsync(
+        RunningDaemon daemon, TemporaryHome temp, Flow flow, Guid parcelId, Guid flowRunId, Guid dispatchId)
+    {
+        var dispatch = new SystemStepDispatch(
+            FlowRunAdvancer.PrincipalFor(flowRunId), Project, flowRunId, parcelId, flow, flow.Step("derive") ?? throw new InvalidOperationException("No derive step."),
+            Resumed: false, Visit: 1, dispatchId, WorkPath: temp.Home.Path);
+        return await daemon.Services.GetRequiredService<FlowSystemSteps>().DispatchAsync(dispatch, None);
+    }
+
+    private static async Task<WaitingEntries?> WaitingAsync(IDocumentStore store, Guid parcel)
+    {
+        await using IQuerySession session = store.QuerySession(Project);
+        return await session.LoadAsync<WaitingEntries>(parcel, None);
     }
 
     /// <summary>An answer listing a valid entry, then a piece whose <c>fields</c> member is <paramref name="fields"/>.</summary>
