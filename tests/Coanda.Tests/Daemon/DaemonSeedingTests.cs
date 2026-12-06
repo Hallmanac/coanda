@@ -9,6 +9,7 @@ using Coanda.Daemon.Api;
 using Coanda.Daemon.Api.Endpoints;
 using Coanda.Daemon.Definitions;
 using Coanda.Daemon.Store;
+using Coanda.Modules.Software;
 using Coanda.Tests.Core;
 using Fisher;
 using JasperFx.Events.Documents;
@@ -254,5 +255,46 @@ public sealed class DaemonSeedingTests
         Assert.Equal(SoftwareFlows.Merge.Hash, merge.ContentHash);
         Assert.NotEqual(previous.Hash, merge.ContentHash);
         Assert.Equal(["gated-merge", "wait-for-checks", "worktree", "rebase"], Flow.FromJson(merge.Content).Steps.Select(s => s.Name));
+    }
+
+    [Fact]
+    public async Task A_start_against_a_store_holding_the_discovery_flow_before_its_checkout_as_version_two_publishes_the_new_one_as_version_three_and_the_other_flows_keep_their_hashes()
+    {
+        using var temp = new TemporaryHome();
+        Flow[] others = [SoftwareFlows.Build, SoftwareFlows.Merge, SoftwareFlows.Rebase, SoftwareFlows.ReviewOnAssignment];
+        await using (IDocumentStore seeded = await SeededStore.OpenAsync(
+            temp.Home.DatabasePath,
+            [.. SoftwareDefinitions.ParcelTypes, ModuleDefinition.FromFlow(PreviousFlows.DiscoveryBeforeDerive), .. others.Select(ModuleDefinition.FromFlow)]))
+        {
+            // the discovery flow as the Mac node holds it: today's before the checkout, as version 2
+            var definitions = new DefinitionService(seeded, TimeProvider.System, systemSteps: PreviousFlows.SystemSteps);
+            await definitions.ImportAsync(SoftwareDefinitions.Artifact([ModuleDefinition.FromFlow(PreviousFlows.DiscoveryBeforeCheckout)]), CancellationToken.None);
+        }
+
+        await RunAndStopAsync(temp.Home, _ => Task.CompletedTask);
+
+        await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
+        await using IQuerySession session = store.QuerySession(Tenants.Node);
+        List<Definition> flows = [.. (await session.Query<Definition>().ToListAsync(CancellationToken.None)).Where(d => d.Kind == DefinitionKind.Flow)];
+        Assert.Equal(
+            [
+                (1, PreviousFlows.DiscoveryBeforeDerive.Hash, DefinitionStatus.Published),
+                (2, "95e0c2cb2e8aeb43", DefinitionStatus.Published),
+                (3, "f0e7d2556f20559e", DefinitionStatus.Published),
+            ],
+            flows.Where(d => d.Name == "discovery").OrderBy(d => d.VersionNumber).Select(d => (d.VersionNumber, d.ContentHash, d.Status)));
+        Assert.Equal(
+            [SoftwareSteps.Checkout, "discovery", CoreSystemSteps.WaitForHuman, CoreSystemSteps.DeriveParcels],
+            Flow.FromJson(flows.Single(d => d.Name == "discovery" && d.VersionNumber == 3).Content).Steps.Select(s => s.SystemStep ?? s.Agent));
+        Assert.Equivalent(
+            new[]
+            {
+                ("build", 1, "96172170513f94b9"),
+                ("merge", 1, "3ea9bf7b75a6e9f4"),
+                ("rebase", 1, "fcea4a4c035a0144"),
+                ("review-on-assignment", 1, "fabaabb2eb82ff10"),
+            },
+            flows.Where(d => d.Name != "discovery").Select(d => (d.Name, d.VersionNumber, d.ContentHash)),
+            strict: true);
     }
 }

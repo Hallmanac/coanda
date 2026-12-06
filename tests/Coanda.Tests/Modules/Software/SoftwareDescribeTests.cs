@@ -12,8 +12,8 @@ namespace Coanda.Tests.Modules.Software;
 /// <summary>
 /// The software module's describe answer: a document the describe schema accepts, listing the seven
 /// steps, each with an argument schema and a result schema, and the module's settings schema, whose
-/// step names, but for the checkout's, are the ones the shipped build, merge, and rebase flows name and
-/// whose argument schemas accept the arguments those flows give.
+/// step names are the ones the shipped build, merge, rebase, and discovery flows name and whose argument
+/// schemas accept the arguments those flows give.
 /// </summary>
 public sealed class SoftwareDescribeTests
 {
@@ -68,15 +68,15 @@ public sealed class SoftwareDescribeTests
     }
 
     [Fact]
-    public async Task The_shipped_build_merge_and_rebase_flows_name_the_software_steps_as_describe_does_and_give_each_arguments_its_schema_accepts()
+    public async Task The_shipped_build_merge_rebase_and_discovery_flows_name_the_software_steps_as_describe_does_and_give_each_arguments_its_schema_accepts()
     {
         Dictionary<string, StepDescription> described = SoftwareDescribe.Answer.Steps.ToDictionary(s => s.Name, StringComparer.Ordinal);
-        FlowStep[] software = [.. new[] { SoftwareFlows.Build, SoftwareFlows.Merge, SoftwareFlows.Rebase }
+        FlowStep[] software = [.. new[] { SoftwareFlows.Build, SoftwareFlows.Merge, SoftwareFlows.Rebase, SoftwareFlows.Discovery }
             .SelectMany(f => f.Steps)
             .Where(s => s.SystemStep is { } name && !CoreSystemSteps.All.Contains(name))];
 
         Assert.NotEmpty(software);
-        Assert.Equivalent(SoftwareSteps.All.Where(s => s != SoftwareSteps.Checkout), software.Select(s => s.SystemStep).Distinct());
+        Assert.Equivalent(SoftwareSteps.All, software.Select(s => s.SystemStep).Distinct());
         foreach (FlowStep step in software)
         {
             StepDescription description = described[step.SystemStep ?? string.Empty];

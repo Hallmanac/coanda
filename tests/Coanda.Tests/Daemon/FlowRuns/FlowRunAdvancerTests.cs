@@ -275,7 +275,8 @@ public sealed class FlowRunAdvancerTests
         Assert.StartsWith("Step 'discover' got no answer from agent 'discovery':", paused.PauseReason, StringComparison.Ordinal);
         Assert.Contains("agent 'discovery'", paused.PauseReason, StringComparison.Ordinal);
         Assert.Equal(FlowRunLevers.PerformAgain("discover"), paused.Lever);
-        Assert.Null(Assert.Single(paused.Steps).Answer);
+        Assert.Equal(["checkout", "discover"], paused.Steps.Select(s => s.Step));
+        Assert.Null(paused.Steps[^1].Answer);
         Assert.Equal("pr-opened", (await FlowRunDriver.UntilAsync(client, Project, build.Id, "ended")).Outcome);
 
         await daemon.StopAsync(None);

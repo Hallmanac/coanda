@@ -166,12 +166,16 @@ public sealed class SoftwareFlowsTests
     }
 
     [Fact]
-    public void The_discovery_flow_has_one_agent_step_that_derives_through_a_gate_or_carries_forward()
+    public void The_discovery_flow_checks_the_primary_branch_out_and_has_one_agent_step_that_derives_through_a_gate_or_carries_forward()
     {
         Flow discovery = SoftwareFlows.Discovery;
 
+        FlowStep checkout = discovery.First!;
+        Assert.Equal(SoftwareSteps.Checkout, checkout.SystemStep);
+        Assert.Empty(checkout.Arguments);
         Assert.Equal(1, discovery.Steps.Count(s => s.IsAgentStep));
-        FlowStep agentStep = discovery.First!;
+        FlowStep agentStep = Assert.Single(discovery.Steps, s => s.IsAgentStep);
+        Assert.Equal([("verdict", "done", agentStep.Name)], checkout.Transitions.Select(t => (t.Field, t.Value.GetString(), t.Target)));
         Assert.Equal("discovery", agentStep.Agent);
         Assert.Equal("discovery", agentStep.AnswerSchema);
 
@@ -194,7 +198,7 @@ public sealed class SoftwareFlowsTests
         Assert.Equal(Flow.End, Next(discovery, agentStep.Name, "carry-forward"));
         Assert.Equal("carried-forward", agentStep.Transitions.Single(t => t.Value.GetString() == "carry-forward").Outcome);
         Assert.Equal("parcels-derived", discovery.Outcome);
-        Assert.Equal(3, discovery.Steps.Count);
+        Assert.Equal(4, discovery.Steps.Count);
     }
 
     [Fact]
@@ -322,7 +326,9 @@ public sealed class SoftwareFlowsTests
         Assert.Equal("96172170513f94b9", SoftwareFlows.Build.Hash);
         // the build flow as main shipped it before its review diff step
         Assert.Equal("728a81e81272ed5e", PreviousFlows.BuildBeforeReviewDiff.Hash);
-        Assert.Equal("95e0c2cb2e8aeb43", SoftwareFlows.Discovery.Hash);
+        Assert.Equal("f0e7d2556f20559e", SoftwareFlows.Discovery.Hash);
+        // the discovery flow as main shipped it before its checkout step
+        Assert.Equal("95e0c2cb2e8aeb43", PreviousFlows.DiscoveryBeforeCheckout.Hash);
         // the discovery flow as main shipped it before its transitions to end named their outcomes
         Assert.Equal("07ed9c92745c142c", PreviousFlows.DiscoveryBeforeOutcomes.Hash);
         // the discovery flow as main shipped it before its gate
