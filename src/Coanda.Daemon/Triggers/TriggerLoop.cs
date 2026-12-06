@@ -748,9 +748,9 @@ public sealed class TriggerLoop(
         string project, Guid parcelId, long version, string stage, string flow, IReadOnlyList<string> refusing, CancellationToken cancellationToken)
     {
         string? why = await WhyNothingStartsAsync(project, parcelId, version, cancellationToken);
-        await StopWaitingAsync(project, parcelId, version, cancellationToken);
         if (why is not null)
         {
+            await StopWaitingAsync(project, parcelId, version, cancellationToken);
             logger.LogInformation(
                 "Parcel(s) blocking parcel {Parcel} in project {Project} at its entry into '{Stage}' will not release it ({Blockers}), but nothing is held for that entry, since {Why}; the entry no longer waits.",
                 Ids.Short(parcelId), project, stage, string.Join("; ", refusing), why);
@@ -772,6 +772,9 @@ public sealed class TriggerLoop(
             await session.SaveChangesAsync(cancellationToken);
         }
 
+        // The hold is saved before the entry stops waiting, so a stop or failure between the two leaves the entry
+        // waiting, and handling the blocker's close again holds it again over the same document.
+        await StopWaitingAsync(project, parcelId, version, cancellationToken);
         logger.LogWarning(
             "Parcel {Parcel} in project {Project} is held at its entry into '{Stage}': parcel(s) blocking it will not release it ({Blockers}), so flow '{Flow}' does not start on its own; the attention query lists it until a person starts the flow by hand or closes the parcel.",
             Ids.Short(parcelId), project, stage, string.Join("; ", refusing), flow);
