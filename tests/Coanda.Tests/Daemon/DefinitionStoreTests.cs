@@ -430,6 +430,7 @@ public sealed class DefinitionStoreTests
         {
             Stages = ["refine", "build", SoftwareTypes.Paused, SoftwareTypes.Closed],
             Resolutions = ["shipped"],
+            ReleasingResolutions = [],
             Moves = new Dictionary<string, IReadOnlyList<string>> { ["refine"] = ["build"] },
             GateBindings = [new GateBinding("refine", "build", RequiredFieldsGate.GateName)],
         };

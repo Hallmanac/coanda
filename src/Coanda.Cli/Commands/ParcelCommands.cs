@@ -243,7 +243,7 @@ public sealed class ParcelCloseCommand : AsyncCommand<ParcelCloseSettings>
 public sealed class ParcelRelateSettings : ParcelIdSettings
 {
     [CommandOption("--blocked-by <OTHER>")]
-    [Description("The parcel that blocks this one, by its id or its short form: while it is open, a flow bound to a stage this parcel enters waits.")]
+    [Description("The parcel that blocks this one, by its id or its short form: until it closes with a resolution its type lists as releasing, or with any resolution when its type lists none, a flow bound to a stage this parcel enters waits.")]
     public required string BlockedBy { get; init; }
 }
 

@@ -24,9 +24,11 @@ public sealed class ParcelTypeFieldTests
     public void The_shipped_task_names_the_software_module_as_the_owner_of_its_repos_field_alone_and_hashes_to_its_literal()
     {
         Assert.Equal([("repos", "software")], SoftwareTypes.Task.Fields.Where(f => f.Owner is not null).Select(f => (f.Name, f.Owner)));
-        // without the repos field, the task's hash is the one it had before a field could name an owner
-        Assert.Equal("f5bc1ad145ab7a9f", SoftwareTypes.UnownedTask.Hash);
-        Assert.Equal("3e16509d2543dbb9", SoftwareTypes.Task.Hash);
+        // without the repos field or its releasing list, the task's hash is the one it had before a field could name an owner
+        Assert.Equal("f5bc1ad145ab7a9f", PreviousTypes.UnownedTaskBeforeRelease.Hash);
+        // the task as main shipped it before its releasing list, and as it ships now
+        Assert.Equal("3e16509d2543dbb9", PreviousTypes.TaskBeforeRelease.Hash);
+        Assert.Equal("2a4ba0903f0321be", SoftwareTypes.Task.Hash);
         Assert.DoesNotContain("\"Owner\"", ParcelType.CanonicalJson(SoftwareTypes.UnownedTask), StringComparison.Ordinal);
     }
 
@@ -34,9 +36,9 @@ public sealed class ParcelTypeFieldTests
     public void The_shipped_task_marks_its_repos_field_as_its_tag_field_and_without_the_mark_hashes_as_it_did_before_the_mark()
     {
         Assert.Equal("repos", SoftwareTypes.Task.TagField?.Name);
-        ParcelType unmarked = SoftwareTypes.Task with { Fields = [.. SoftwareTypes.Task.Fields.Select(f => f with { Tag = false })] };
+        ParcelType unmarked = PreviousTypes.TaskBeforeRelease with { Fields = [.. SoftwareTypes.Task.Fields.Select(f => f with { Tag = false })] };
 
-        // the task's hash before the mark existed, which the live node's first module-scope task holds
+        // the task's hash before the mark existed, its releasing list removed too, which the live node's first module-scope task holds
         Assert.Equal("ea1d4a852606b5ea", unmarked.Hash);
         Assert.Null(unmarked.TagField);
         Assert.DoesNotContain("\"Tag\"", ParcelType.CanonicalJson(unmarked), StringComparison.Ordinal);

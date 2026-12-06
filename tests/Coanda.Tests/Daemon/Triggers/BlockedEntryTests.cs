@@ -4,6 +4,7 @@ using Coanda.Core.FlowRuns;
 using Coanda.Core.Parcels;
 using Coanda.Core.Parcels.Events;
 using Coanda.Core.Registry;
+using Coanda.Core.Types;
 using Coanda.Daemon;
 using Coanda.Daemon.Api;
 using Coanda.Daemon.Api.Endpoints;
@@ -12,10 +13,12 @@ using Coanda.Daemon.Parcels;
 using Coanda.Daemon.Store;
 using Coanda.Daemon.Transport;
 using Coanda.Daemon.Triggers;
+using Coanda.Tests.Core;
 using Coanda.Tests.Daemon.FlowRuns;
 using Fisher;
 using JasperFx.Events;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Coanda.Tests.Daemon.Triggers;
 
@@ -55,7 +58,7 @@ public sealed class BlockedEntryTests
         Assert.Equal(length, (await EventsOfAsync(store, blocked)).Count);
         Assert.NotNull(await WaitingAsync(store, blocked));
 
-        await parcels.CloseAsync(Owner, Project, second, "abandoned", "Dropped", None);
+        await parcels.CloseAsync(Owner, Project, second, "completed", "Done second", None);
         FlowRunView bound = await FlowRunDriver.BoundAsync(client, Project, blocked);
         Assert.Equal("build", bound.FlowName);
         Assert.Equal($"binding:task/build/build:entry:{entry}", bound.StartedBy);
@@ -432,6 +435,136 @@ public sealed class BlockedEntryTests
 
         await AppendAsPeerAsync(store, peer, closesLater, Closed(closesLater));
         Assert.Equal("build", (await FlowRunDriver.BoundAsync(client, Project, second)).FlowName);
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_last_blocker_closed_during_the_wait_starts_the_flow_with_a_releasing_resolution_and_holds_it_with_another_and_the_log_names_it()
+    {
+        using var temp = new TemporaryHome();
+        var logs = new RecordingLogger();
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { LoggerProvider = logs }, None);
+        await RegisteredProjects.AddAsync(daemon, Project, None);
+        using var client = new DaemonClient(temp.Home);
+        IDocumentStore store = daemon.Services.GetRequiredService<IDocumentStore>();
+        ParcelService parcels = daemon.Services.GetRequiredService<ParcelService>();
+
+        Guid completes = await TaskAsync(parcels, "Closes as completed");
+        Guid first = await TaskAsync(parcels, "Closes as completed before the last");
+        Guid abandons = await TaskAsync(parcels, "Closes as abandoned, last");
+        Guid released = await TaskAsync(parcels, "Released by a completed blocker");
+        Guid held = await TaskAsync(parcels, "Held by an abandoned blocker");
+        await BlockAsync(parcels, released, completes);
+        await BlockAsync(parcels, held, first, abandons);
+        foreach (Guid parcel in new[] { released, held })
+        {
+            await MoveAsync(parcels, store, parcel, "build");
+            await UntilWaitingAsync(store, parcel);
+        }
+
+        await parcels.CloseAsync(Owner, Project, first, "completed", "Done", None);
+        await parcels.CloseAsync(Owner, Project, abandons, "abandoned", "Dropped", None);
+        await parcels.CloseAsync(Owner, Project, completes, "completed", "Done", None);
+        Assert.Equal("build", (await FlowRunDriver.BoundAsync(client, Project, released)).FlowName);
+        await UntilNotWaitingAsync(store, released);
+        await HandledAsync(client);
+
+        Assert.Empty(await FlowRunDriver.OfParcelAsync(client, Project, held));
+        Assert.NotNull(await WaitingAsync(store, held));
+        Assert.Contains(logs.Entries, entry => entry.Level == LogLevel.Information
+            && entry.Message.Contains(Ids.Short(held), StringComparison.Ordinal)
+            && entry.Message.Contains($"{Ids.Short(abandons)} is closed as 'abandoned', which its type 'task' does not list as releasing", StringComparison.Ordinal)
+            && !entry.Message.Contains(Ids.Short(first), StringComparison.Ordinal));
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task An_entry_whose_blocker_closed_before_it_starts_the_flow_on_a_releasing_resolution_and_waits_on_another()
+    {
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, None);
+        await RegisteredProjects.AddAsync(daemon, Project, None);
+        using var client = new DaemonClient(temp.Home);
+        IDocumentStore store = daemon.Services.GetRequiredService<IDocumentStore>();
+        ParcelService parcels = daemon.Services.GetRequiredService<ParcelService>();
+
+        Guid completed = await TaskAsync(parcels, "Completed before the entry");
+        Guid superseded = await TaskAsync(parcels, "Superseded before the entry");
+        await parcels.CloseAsync(Owner, Project, completed, "completed", "Done", None);
+        await parcels.CloseAsync(Owner, Project, superseded, "superseded", "Replaced", None);
+        Guid released = await TaskAsync(parcels, "Blocked by a completed parcel");
+        Guid held = await TaskAsync(parcels, "Blocked by a superseded parcel");
+        await BlockAsync(parcels, released, completed);
+        await BlockAsync(parcels, held, superseded);
+
+        await MoveAsync(parcels, store, released, "build");
+        await MoveAsync(parcels, store, held, "build");
+        Assert.Equal("build", (await FlowRunDriver.BoundAsync(client, Project, released)).FlowName);
+        await HandledAsync(client);
+
+        Assert.Null(await WaitingAsync(store, released));
+        Assert.Empty(await FlowRunDriver.OfParcelAsync(client, Project, held));
+        Assert.NotNull(await WaitingAsync(store, held));
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_blocker_created_under_a_type_version_with_no_releasing_list_releases_on_a_resolution_a_newer_version_leaves_out()
+    {
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, None);
+        await RegisteredProjects.AddAsync(daemon, Project, None);
+        using var client = new DaemonClient(temp.Home);
+        IDocumentStore store = daemon.Services.GetRequiredService<IDocumentStore>();
+        ParcelService parcels = daemon.Services.GetRequiredService<ParcelService>();
+
+        await Publishing.TypeAsync(daemon, Project, PreviousTypes.UnownedTaskBeforeRelease);
+        Guid blocker = await TaskAsync(parcels, "Created before the releasing list");
+        ParcelType newer = await Publishing.TypeAsync(daemon, Project, SoftwareTypes.UnownedTask);
+        Guid blocked = await TaskAsync(parcels, "Created under the releasing list");
+        Assert.Equal(PreviousTypes.UnownedTaskBeforeRelease.Hash, (await parcels.ShowAsync(Owner, Project, blocker, None))?.TypeHash);
+        Assert.Equal(newer.Hash, (await parcels.ShowAsync(Owner, Project, blocked, None))?.TypeHash);
+        Assert.False(newer.Releases("abandoned"));
+
+        await BlockAsync(parcels, blocked, blocker);
+        await MoveAsync(parcels, store, blocked, "build");
+        await UntilWaitingAsync(store, blocked);
+        await parcels.CloseAsync(Owner, Project, blocker, "abandoned", "Dropped", None);
+
+        Assert.Equal("build", (await FlowRunDriver.BoundAsync(client, Project, blocked)).FlowName);
+        await UntilNotWaitingAsync(store, blocked);
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_blocker_imported_under_a_type_version_this_node_does_not_hold_does_not_release_when_it_closes()
+    {
+        using var temp = new TemporaryHome();
+        var logs = new RecordingLogger();
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { LoggerProvider = logs }, None);
+        await RegisteredProjects.AddAsync(daemon, Project, None);
+        using var client = new DaemonClient(temp.Home);
+        IDocumentStore store = daemon.Services.GetRequiredService<IDocumentStore>();
+        ParcelService parcels = daemon.Services.GetRequiredService<ParcelService>();
+        Guid peer = Ids.New();
+        const string unheld = "0123456789abcdef";
+
+        Guid blocker = Ids.New();
+        Guid blocked = await TaskAsync(parcels, "Blocked by a parcel of a type version not held here");
+        await AppendAsPeerAsync(store, peer, blocker, Created(blocker, unheld));
+        await BlockAsync(parcels, blocked, blocker);
+        await MoveAsync(parcels, store, blocked, "build");
+        await UntilWaitingAsync(store, blocked);
+
+        await AppendAsPeerAsync(store, peer, blocker, Closed(blocker));
+        await HandledAsync(client);
+        // the close was judged: the entry was handled again after it and still holds
+        await FlowRunDriver.UntilAsync(
+            () => logs.Entries.Any(entry => entry.Message.Contains($"{Ids.Short(blocker)} is closed as 'completed' under type version {unheld}, which this node does not hold", StringComparison.Ordinal)),
+            "the hold is logged");
+
+        Assert.Empty(await FlowRunDriver.OfParcelAsync(client, Project, blocked));
+        Assert.NotNull(await WaitingAsync(store, blocked));
         await daemon.StopAsync(None);
     }
 

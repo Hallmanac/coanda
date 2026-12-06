@@ -230,9 +230,9 @@ public sealed class StoreRebuiltTests
         Parcel parcel = Assert.Single(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Alpha, None));
         ParcelType? createdUnder = await new DefinitionResolver(daemon.Services.GetRequiredService<IDocumentStore>()).ResolveParcelTypeByHashAsync(Alpha, parcel.TypeHash, None);
 
-        // Created under the task type main had, before the repos field, which it still reads.
-        Assert.Equal(SoftwareTypes.UnownedTask.Hash, parcel.TypeHash);
-        Assert.Equal(SoftwareTypes.UnownedTask.Hash, createdUnder?.Hash);
+        // Created under the task type main had, before the repos field and the releasing list, which it still reads.
+        Assert.Equal(PreviousTypes.UnownedTaskBeforeRelease.Hash, parcel.TypeHash);
+        Assert.Equal(PreviousTypes.UnownedTaskBeforeRelease.Hash, createdUnder?.Hash);
         await daemon.StopAsync(None);
     }
 
