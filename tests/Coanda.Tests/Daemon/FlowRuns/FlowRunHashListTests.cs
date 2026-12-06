@@ -77,7 +77,7 @@ public sealed class FlowRunHashListTests
         FlowRun flowRun = await flowRuns.StartAsync(Owner, project, parcelId, "build", None);
         await flowRuns.RecordResultAsync(Owner, project, flowRun.Id, "worktree", SoftwareSteps.Worktree, Json("""{"verdict":"done","path":"/tmp/wt","reused":false}"""), None);
         await flowRuns.StartStepAsync(Owner, project, flowRun.Id, "build", None);
-        await flowRuns.SpawnedAsync(Owner, project, flowRun.Id, "build", agentHash, Model, None);
+        await flowRuns.SpawnedAsync(Owner, project, flowRun.Id, "build", agentHash, Model, [], None);
         return await flowRuns.PauseAsync(Owner, project, flowRun.Id, "Held for the list.", "Resume it.", None);
     }
 

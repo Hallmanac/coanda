@@ -187,10 +187,12 @@ public static class FlowRunDecider
 
     /// <summary>
     /// Records that the current agent step launched its agent, the definition whose content hash
-    /// is <paramref name="agentHash"/> on the model spec <paramref name="model"/>, on the spawn its
-    /// visit last counted. A restart that launches the same visit again records it again, counting nothing.
+    /// is <paramref name="agentHash"/> on the model spec <paramref name="model"/>, giving its session
+    /// <paramref name="skills"/>, on the spawn its visit last counted. A restart that launches the same
+    /// visit again records it again, counting nothing.
     /// </summary>
-    public static AgentStepSpawned Spawn(Flow flow, FlowRun flowRun, string step, string agentHash, ModelSpec model, DateTimeOffset now)
+    public static AgentStepSpawned Spawn(
+        Flow flow, FlowRun flowRun, string step, string agentHash, ModelSpec model, IReadOnlyList<LaunchedSkill> skills, DateTimeOffset now)
     {
         RequireFlow(flow, flowRun);
         RequireRunning(flowRun, "launch its agent step");
@@ -211,7 +213,22 @@ public static class FlowRunDecider
             throw new DomainException("A launch records the model spec its agent runs on: a vendor, a model, and an effort.");
         }
 
-        return new AgentStepSpawned(flowRun.Id, current.Step, current.Performer, agentHash.Trim(), model, now, Ids.New());
+        ArgumentNullException.ThrowIfNull(skills);
+        foreach (LaunchedSkill? skill in skills)
+        {
+            if (skill is null
+                || string.IsNullOrWhiteSpace(skill.Name)
+                || string.IsNullOrWhiteSpace(skill.Module)
+                || string.IsNullOrWhiteSpace(skill.Version)
+                || skill.Hash is null
+                || !FileHash.IsHash(skill.Hash))
+            {
+                throw new DomainException(
+                    $"A launch records each skill it gives its session with the skill's name, the module that ships it, that module's version, and the {FileHash.Prefix} content hash of the skill's folder; '{skill?.Name}' was given without them.");
+            }
+        }
+
+        return new AgentStepSpawned(flowRun.Id, current.Step, current.Performer, agentHash.Trim(), model, now, Ids.New(), [.. skills]);
     }
 
     /// <summary>

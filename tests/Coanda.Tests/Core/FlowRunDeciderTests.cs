@@ -39,7 +39,7 @@ public sealed class FlowRunDeciderTests
     {
         if (flowRun is { Status: FlowRunStatus.Running, Current: { Kind: StepKind.AgentStep, IsRecorded: false, SessionId: null } current })
         {
-            flowRun.Apply(FlowRunDecider.Spawn(Build, flowRun, current.Step, "agenthash", Model, Now));
+            flowRun.Apply(FlowRunDecider.Spawn(Build, flowRun, current.Step, "agenthash", Model, [], Now));
             flowRun.Apply(FlowRunDecider.OpenSession(Build, flowRun, current.Step, Ids.New(), Now));
         }
 
@@ -456,7 +456,7 @@ public sealed class FlowRunDeciderTests
         flowRun.Apply(FlowRunDecider.StartStep(flow, flowRun, "build", Now));
         if (launched)
         {
-            flowRun.Apply(FlowRunDecider.Spawn(flow, flowRun, "build", "agenthash", Model, Now));
+            flowRun.Apply(FlowRunDecider.Spawn(flow, flowRun, "build", "agenthash", Model, [], Now));
         }
 
         flowRun.Apply(FlowRunDecider.Pause(flow, flowRun, "no valid answer", "perform it again", "flow-run", Now, Spend));
@@ -481,7 +481,7 @@ public sealed class FlowRunDeciderTests
         DomainException exception = Assert.Throws<DomainException>(() => FlowRunDecider.Respawn(Build, flowRun, "build", Now.AddMinutes(3)));
         Assert.Contains("already counted a spawn for its latest resume", exception.Message, StringComparison.Ordinal);
 
-        flowRun.Apply(FlowRunDecider.Spawn(Build, flowRun, "build", "agenthash", Model, Now.AddMinutes(3)));
+        flowRun.Apply(FlowRunDecider.Spawn(Build, flowRun, "build", "agenthash", Model, [], Now.AddMinutes(3)));
         flowRun.Apply(FlowRunDecider.Pause(Build, flowRun, "no valid answer", "perform it again", "flow-run", Now.AddMinutes(4), Spend));
         flowRun.Apply(FlowRunDecider.Resume(Build, flowRun, "once more", null, "owner", Now.AddMinutes(5)));
         flowRun.Apply(FlowRunDecider.Respawn(Build, flowRun, "build", Now.AddMinutes(6)));
@@ -500,7 +500,7 @@ public sealed class FlowRunDeciderTests
         DomainException exception = Assert.Throws<DomainException>(() => FlowRunDecider.Respawn(capped, flowRun, "build", Now.AddMinutes(2)));
         Assert.Contains("has not launched its agent on the spawn it last counted", exception.Message, StringComparison.Ordinal);
 
-        flowRun.Apply(FlowRunDecider.Spawn(capped, flowRun, "build", "agenthash", Model, Now.AddMinutes(2)));
+        flowRun.Apply(FlowRunDecider.Spawn(capped, flowRun, "build", "agenthash", Model, [], Now.AddMinutes(2)));
         // a launch counts nothing itself
         Assert.Equal(1, flowRun.Spawns);
         Assert.False(flowRun.Current?.SpawnsAgainOnResume, "no resume has followed the launch");
@@ -530,7 +530,7 @@ public sealed class FlowRunDeciderTests
         DomainException exception = Assert.Throws<DomainException>(() => FlowRunDecider.OpenSession(Build, flowRun, "build", Ids.New(), Now));
         Assert.Contains("has not recorded the launch of its agent", exception.Message, StringComparison.Ordinal);
 
-        flowRun.Apply(FlowRunDecider.Spawn(Build, flowRun, "build", " agenthash ", Model, Now));
+        flowRun.Apply(FlowRunDecider.Spawn(Build, flowRun, "build", " agenthash ", Model, [], Now));
         Assert.Equal("agenthash", flowRun.Current?.AgentHash);
         Assert.Equal(Model, flowRun.Current?.Model);
         Assert.Null(flowRun.Current?.SessionId);
@@ -544,10 +544,71 @@ public sealed class FlowRunDeciderTests
         DomainException exception2 = Assert.Throws<DomainException>(() => FlowRunDecider.OpenSession(Build, flowRun, "build", Ids.New(), Now.AddSeconds(2)));
         Assert.Contains("already holds session", exception2.Message, StringComparison.Ordinal);
 
-        flowRun.Apply(FlowRunDecider.Spawn(Build, flowRun, "build", "agenthash", Model, Now.AddSeconds(3)));
+        flowRun.Apply(FlowRunDecider.Spawn(Build, flowRun, "build", "agenthash", Model, [], Now.AddSeconds(3)));
         // a launch has no session until the executor returns one
         Assert.Null(flowRun.Current?.SessionId);
         Assert.Equal(1, flowRun.Spawns);
+    }
+
+    [Fact]
+    public void A_launch_records_the_skills_it_gives_in_order_and_a_later_launch_replaces_them_on_the_visit()
+    {
+        var greet = new LaunchedSkill("greet", "docs", "1.0.0", FileHash.Of("greet"u8));
+        var check = new LaunchedSkill("check", "lint", "2.0.0", FileHash.Of("check"u8));
+        FlowRun flowRun = AtAgentStep();
+
+        AgentStepSpawned spawned = FlowRunDecider.Spawn(Build, flowRun, "build", "agenthash", Model, [check, greet], Now);
+        flowRun.Apply(spawned);
+
+        Assert.Equal([check, greet], spawned.Skills);
+        Assert.Equal([check, greet], flowRun.Current?.Skills);
+
+        // a person's resume launches the step again, and what that launch read replaces what the visit held
+        flowRun.Apply(FlowRunDecider.Pause(Build, flowRun, "a person paused it", "resume it", "owner", Now.AddMinutes(1)));
+        flowRun.Apply(FlowRunDecider.Resume(Build, flowRun, "go on", null, "owner", Now.AddMinutes(2)));
+        flowRun.Apply(FlowRunDecider.Respawn(Build, flowRun, "build", Now.AddMinutes(3)));
+        var changed = check with { Hash = FileHash.Of("check, changed"u8) };
+        flowRun.Apply(FlowRunDecider.Spawn(Build, flowRun, "build", "agenthash", Model, [changed], Now.AddMinutes(4)));
+
+        // on the same visit
+        Assert.Equal([changed], flowRun.Current?.Skills);
+        Assert.Single(flowRun.Steps, s => s.Step == "build");
+    }
+
+    [Fact]
+    public void A_launch_giving_no_skills_records_an_empty_list_and_one_recorded_before_skills_were_carried_replays_with_none()
+    {
+        FlowRun flowRun = AtAgentStep();
+        AgentStepSpawned spawned = FlowRunDecider.Spawn(Build, flowRun, "build", "agenthash", Model, [], Now);
+        flowRun.Apply(spawned);
+        Assert.Equal([], spawned.Skills);
+        Assert.Equal([], flowRun.Current?.Skills);
+
+        FlowRun earlier = AtAgentStep();
+        AgentStepSpawned old = JsonSerializer.Deserialize<AgentStepSpawned>(
+            $$"""{"FlowRunId":"{{earlier.Id}}","Step":"build","Agent":"build","AgentHash":"agenthash","SpawnedAt":"2026-11-03T12:00:00+00:00"}""")
+            ?? throw new InvalidOperationException("The launch did not read back.");
+        earlier.Apply(old);
+        Assert.Null(old.Skills);
+        Assert.Null(earlier.Current?.Skills);
+    }
+
+    /// <summary>A skill a launch cannot record as given.</summary>
+    public static TheoryData<LaunchedSkill> IncompleteSkills() => new()
+    {
+        new LaunchedSkill(" ", "docs", "1.0.0", FileHash.Of("greet"u8)),
+        new LaunchedSkill("greet", "", "1.0.0", FileHash.Of("greet"u8)),
+        new LaunchedSkill("greet", "docs", " ", FileHash.Of("greet"u8)),
+        new LaunchedSkill("greet", "docs", "1.0.0", "sha256:short"),
+        new LaunchedSkill("greet", "docs", "1.0.0", FileHash.Of("greet"u8).ToUpperInvariant()),
+    };
+
+    [Theory]
+    [MemberData(nameof(IncompleteSkills))]
+    public void A_launch_recording_a_skill_without_its_name_module_version_or_content_hash_is_refused(LaunchedSkill incomplete)
+    {
+        DomainException exception = Assert.Throws<DomainException>(() => FlowRunDecider.Spawn(Build, AtAgentStep(), "build", "agenthash", Model, [incomplete], Now));
+        Assert.Contains("records each skill it gives its session", exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -566,9 +627,9 @@ public sealed class FlowRunDeciderTests
     [Fact]
     public void A_launch_with_no_agent_hash_or_model_spec_is_refused()
     {
-        DomainException exception = Assert.Throws<DomainException>(() => FlowRunDecider.Spawn(Build, AtAgentStep(), "build", " ", Model, Now));
+        DomainException exception = Assert.Throws<DomainException>(() => FlowRunDecider.Spawn(Build, AtAgentStep(), "build", " ", Model, [], Now));
         Assert.Contains("content hash of the agent it launches", exception.Message, StringComparison.Ordinal);
-        DomainException exception2 = Assert.Throws<DomainException>(() => FlowRunDecider.Spawn(Build, AtAgentStep(), "build", "agenthash", Model with { Effort = "" }, Now));
+        DomainException exception2 = Assert.Throws<DomainException>(() => FlowRunDecider.Spawn(Build, AtAgentStep(), "build", "agenthash", Model with { Effort = "" }, [], Now));
         Assert.Contains("model spec its agent runs on", exception2.Message, StringComparison.Ordinal);
     }
 
@@ -713,7 +774,7 @@ public sealed class FlowRunDeciderTests
         Assert.Matches(@"(?s)^Step 'build' expects session .*; an answer from session .* is not recorded on this visit\.$", exception.Message);
 
         FlowRun unopened = AtAgentStep();
-        unopened.Apply(FlowRunDecider.Spawn(Build, unopened, "build", "agenthash", Model, Now));
+        unopened.Apply(FlowRunDecider.Spawn(Build, unopened, "build", "agenthash", Model, [], Now));
         DomainException exception2 = Assert.Throws<DomainException>(() => FlowRunDecider.Answer(Build, unopened, "build", "build", Ids.New(), "agenthash", Model, Json("""{"verdict":"done"}"""), Spend, Now));
         Assert.Matches(@"(?s)^Step 'build' holds no session for its latest launch; an answer from session .* is not recorded on this visit\.$", exception2.Message);
     }

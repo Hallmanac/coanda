@@ -38,7 +38,7 @@ public sealed class FlowRunStoreTests
         await flowRuns.RecordResultAsync(Owner, Project, flowRun.Id, "worktree", SoftwareSteps.Worktree, Json("""{"verdict":"done","path":"/tmp/wt","reused":false}"""), none);
         await flowRuns.StartStepAsync(Owner, Project, flowRun.Id, "build", none);
         Guid session = Ids.New();
-        await flowRuns.SpawnedAsync(Owner, Project, flowRun.Id, "build", "agenthash1", Model, none);
+        await flowRuns.SpawnedAsync(Owner, Project, flowRun.Id, "build", "agenthash1", Model, [], none);
         await flowRuns.SessionOpenedAsync(Owner, Project, flowRun.Id, "build", session, none);
         return await flowRuns.RecordAnswerAsync(
             Owner, Project, flowRun.Id, "build", "build", session, "agenthash1", Model,

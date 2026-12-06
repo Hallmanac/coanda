@@ -126,7 +126,7 @@ public sealed class FlowRunChainTests
         FlowRun flowRun = FlowRun.Create(FlowRunDecider.Start(Build, 1, ParcelOf(), "owner", Now).Started);
         flowRun.Apply(FlowRunDecider.StartStep(Build, flowRun, "build", Now));
         Guid session = Ids.New();
-        flowRun.Apply(FlowRunDecider.Spawn(Build, flowRun, "build", "agenthash", Model, Now));
+        flowRun.Apply(FlowRunDecider.Spawn(Build, flowRun, "build", "agenthash", Model, [], Now));
         flowRun.Apply(FlowRunDecider.OpenSession(Build, flowRun, "build", session, Now));
         flowRun.Apply(FlowRunDecider.Answer(
             Build, flowRun, "build", "build", session, "agenthash", Model, Json("""{"verdict":"done"}"""), new Measurement(10, 1.5m, 1, TimeSpan.FromSeconds(1)), Now));
@@ -164,7 +164,7 @@ public sealed class FlowRunChainTests
         FlowRun flowRun = FlowRun.Create(FlowRunDecider.Start(Build, 1, ParcelOf(), "owner", Now).Started);
         flowRun.Apply(FlowRunDecider.StartStep(Build, flowRun, "build", Now));
         Guid session = Ids.New();
-        flowRun.Apply(FlowRunDecider.Spawn(Build, flowRun, "build", "agenthash", Model, Now));
+        flowRun.Apply(FlowRunDecider.Spawn(Build, flowRun, "build", "agenthash", Model, [], Now));
         flowRun.Apply(FlowRunDecider.OpenSession(Build, flowRun, "build", session, Now));
         flowRun.Apply(FlowRunDecider.Answer(
             Build, flowRun, "build", "build", session, "agenthash", Model, Json("""{"verdict":"done"}"""), new Measurement(10, 1.5m, 1, TimeSpan.FromSeconds(1)), Now));
