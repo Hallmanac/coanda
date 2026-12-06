@@ -137,6 +137,7 @@ public sealed class StoreRebuiltTests
         using var temp = new TemporaryHome();
         await using RunningDaemon daemon = await StartAsync(temp);
         IDocumentStore store = daemon.Services.GetRequiredService<IDocumentStore>();
+        await RegisteredProjects.AddAsync(daemon, "beta", None);
 
         Assert.Equal(Expected(AlphaBuild, GatedBuild), await ResolvedAsync(store, Alpha));
         Assert.Equal(Expected(SoftwareFlows.Build), await ResolvedAsync(store, "beta"));

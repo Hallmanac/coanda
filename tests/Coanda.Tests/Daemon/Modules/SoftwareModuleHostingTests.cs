@@ -157,12 +157,15 @@ public sealed class SoftwareModuleHostingTests
         await using SoftwareNode node = await SoftwareNode.StartAsync();
         Flow flow = OneStep("unprovided", systemStep, "done");
         await PublishLenientlyAsync(node, flow, systemStep);
-        if (systemStep == SoftwareSteps.Gates)
-        {
-            await node.Projects.SetModulesAsync(Principal.LocalOwner, Project, [], None);
-        }
 
-        FlowRunView paused = await RunAsync(node, flow.Name, "paused");
+        // The software module is switched off once the task parcel is added, as its type resolves only while it is on.
+        FlowRunView paused = await RunAsync(
+            node,
+            flow.Name,
+            "paused",
+            systemStep == SoftwareSteps.Gates
+                ? () => node.Projects.SetModulesAsync(Principal.LocalOwner, Project, [], None)
+                : null);
 
         Assert.Equal($"Step 'act' names the system step '{systemStep}', which no module switched on for project '{Project}' provides{named}", paused.PauseReason);
         Assert.Equal(FlowRunLevers.PerformAgain("act"), paused.Lever);
@@ -257,10 +260,19 @@ public sealed class SoftwareModuleHostingTests
         definitions.DraftAsync(Principal.LocalOwner, DefinitionKind.Flow, DefinitionScope.Owner, null, flow.Name, Flow.CanonicalJson(flow), flow.Hash, null, None);
 
     /// <summary>Starts <paramref name="flow"/> on a new task through the daemon's API and waits for its flow run to be <paramref name="status"/>.</summary>
-    private static async Task<FlowRunView> RunAsync(SoftwareNode node, string flow, string status)
+    /// <summary>
+    /// Adds a task parcel, does <paramref name="beforeStart"/> when it is given, starts <paramref name="flow"/> on the
+    /// parcel, and waits for the flow run to reach <paramref name="status"/>.
+    /// </summary>
+    private static async Task<FlowRunView> RunAsync(SoftwareNode node, string flow, string status, Func<Task>? beforeStart = null)
     {
         using var client = new DaemonClient(node.Home);
         ParcelView parcel = await client.PostAsync<ParcelView>("/parcels", new ParcelAddRequest(Project, "task", "Act on it", null), None);
+        if (beforeStart is not null)
+        {
+            await beforeStart();
+        }
+
         FlowRunView started = await FlowRunDriver.StartAsync(client, Project, parcel.Id, flow);
         return await FlowRunDriver.UntilAsync(client, Project, started.Id, status);
     }

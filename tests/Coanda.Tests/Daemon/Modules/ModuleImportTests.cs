@@ -168,6 +168,7 @@ public sealed class ModuleImportTests
         Assert.Equal((SoftwareFlows.ReviewOnAssignment with { Budget = 4m }).Hash, next.ContentHash);
         Assert.Equal(("software", SoftwareDefinitions.Manifest.Version), (next.Module, next.ModuleVersion));
         await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
+        await RegisteredProjects.AddAsync(store, "alpha", None);
         Assert.Equal(next.ContentHash, (await new DefinitionResolver(store).ResolveAsync("alpha", DefinitionKind.Flow, "review-on-assignment", None))?.ContentHash);
     }
 
@@ -192,6 +193,7 @@ public sealed class ModuleImportTests
         Assert.Equal(HashesOnMain().Count + 1, held.Count);
         Assert.DoesNotContain(held, d => d.Name == "review-on-assignment" && d.VersionNumber == 3);
         await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
+        await RegisteredProjects.AddAsync(store, "alpha", None);
         Definition? governing = await new DefinitionResolver(store).ResolveAsync("alpha", DefinitionKind.Flow, "review-on-assignment", None);
         Assert.Equal((2, (SoftwareFlows.ReviewOnAssignment with { Budget = 4m }).Hash), (governing?.VersionNumber, governing?.ContentHash));
     }

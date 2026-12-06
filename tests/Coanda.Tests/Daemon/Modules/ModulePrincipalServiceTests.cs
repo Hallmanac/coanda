@@ -15,6 +15,7 @@ using Coanda.Daemon.Projects;
 using Coanda.Daemon.Store;
 using Coanda.Daemon.SystemSteps;
 using Coanda.Daemon.Triggers;
+using Coanda.Modules.Software;
 using Coanda.Tests.Daemon.FlowRuns;
 using Coanda.Tests.Daemon.SystemSteps;
 using Coanda.Tests.Daemon.Triggers;
@@ -176,7 +177,7 @@ public sealed class ModulePrincipalServiceTests
         }
 
         Assert.Equal(FlowRunStatus.Running, (await ShowAsync(node, On, flowRunId)).Status);
-        Assert.Equal([ModuleNode.Module], (await projects.ShowAsync(Principal.LocalOwner, On, None))?.Modules);
+        Assert.Equal([SoftwareSteps.Module, ModuleNode.Module], (await projects.ShowAsync(Principal.LocalOwner, On, None))?.Modules);
     }
 
     [Fact]

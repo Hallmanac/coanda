@@ -46,6 +46,17 @@ public static class RegisteredProjects
     public static Task<Project> AddAsync(IDocumentStore store, string project, CancellationToken cancellationToken) =>
         ProjectServices.Software(store, TimeProvider.System).AddAsync(Principal.LocalOwner, project, Remote, Settings, cancellationToken);
 
+    /// <summary>
+    /// Registers <paramref name="project"/> in a store opened without the daemon and switches on exactly
+    /// <paramref name="modules"/> for it, so their module-scope definitions resolve there.
+    /// </summary>
+    public static async Task<Project> AddAsync(IDocumentStore store, string project, IReadOnlyList<string> modules, CancellationToken cancellationToken)
+    {
+        ProjectService projects = ProjectServices.Software(store, TimeProvider.System);
+        await projects.AddAsync(Principal.LocalOwner, project, Remote, Settings, cancellationToken);
+        return await projects.SetModulesAsync(Principal.LocalOwner, project, modules, cancellationToken);
+    }
+
     /// <summary>Registers <paramref name="project"/> through the running daemon's own project service.</summary>
     public static Task<Project> AddAsync(RunningDaemon daemon, string project, CancellationToken cancellationToken) =>
         AddAsync(daemon, project, Settings, cancellationToken);

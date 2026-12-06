@@ -180,6 +180,7 @@ public sealed class DefinitionStoreTests
     {
         using var temp = new TemporaryHome();
         await using IDocumentStore store = await SeededStore.OpenAsync(temp.Home.DatabasePath);
+        await RegisteredProjects.AddAsync(store, "alpha", CancellationToken.None);
         DefinitionService definitions = Definitions(store);
         var resolver = new DefinitionResolver(store);
 
@@ -223,6 +224,7 @@ public sealed class DefinitionStoreTests
     {
         using var temp = new TemporaryHome();
         await using IDocumentStore store = await SeededStore.OpenAsync(temp.Home.DatabasePath);
+        await RegisteredProjects.AddAsync(store, "alpha", CancellationToken.None);
         DefinitionService definitions = Definitions(store);
         var resolver = new DefinitionResolver(store);
 
@@ -242,6 +244,7 @@ public sealed class DefinitionStoreTests
     {
         using var temp = new TemporaryHome();
         await using IDocumentStore store = await SeededStore.OpenAsync(temp.Home.DatabasePath);
+        await RegisteredProjects.AddAsync(store, "alpha", CancellationToken.None);
         var resolver = new DefinitionResolver(store);
         Definition shipped = (await resolver.ResolveAsync("alpha", DefinitionKind.ParcelType, "task", CancellationToken.None))!;
 
@@ -287,6 +290,7 @@ public sealed class DefinitionStoreTests
     {
         using var temp = new TemporaryHome();
         await using IDocumentStore store = await SeededStore.OpenAsync(temp.Home.DatabasePath);
+        await RegisteredProjects.AddAsync(store, "alpha", CancellationToken.None);
         var resolver = new DefinitionResolver(store);
         Definition shipped = await resolver.ResolveAsync("alpha", DefinitionKind.ParcelType, "task", CancellationToken.None)
             ?? throw new InvalidOperationException("The seeded store holds the task type.");
@@ -345,6 +349,7 @@ public sealed class DefinitionStoreTests
     {
         using var temp = new TemporaryHome();
         await using IDocumentStore store = await SeededStore.OpenAsync(temp.Home.DatabasePath);
+        await RegisteredProjects.AddAsync(store, "alpha", CancellationToken.None);
         ParcelType changed = SoftwareTypes.UnownedTask with { Resolutions = [.. SoftwareTypes.Task.Resolutions, "wontfix"] };
 
         IReadOnlyList<Definition> seeded = await Definitions(store).ImportAsync(SoftwareDefinitions.Artifact([ModuleDefinition.FromParcelType(changed)]), CancellationToken.None);

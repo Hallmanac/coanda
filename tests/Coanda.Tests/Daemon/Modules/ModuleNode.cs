@@ -1,3 +1,4 @@
+using Coanda.Modules.Software;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -85,8 +86,12 @@ internal sealed class ModuleNode : IAsyncDisposable
 
     public Task<string> TokenAsync(string module) => Services.GetRequiredService<ModuleTokens>().MintAsync(module, None);
 
+    /// <summary>
+    /// Switches on <paramref name="modules"/> for the project and keeps the software module on beside them, as
+    /// it ships the task type the parcels here are created under, and a type resolves only while its module is on.
+    /// </summary>
     public Task SwitchOnAsync(string project, params string[] modules) =>
-        Services.GetRequiredService<ProjectService>().SetModulesAsync(Principal.LocalOwner, project, modules, None);
+        Services.GetRequiredService<ProjectService>().SetModulesAsync(Principal.LocalOwner, project, [SoftwareSteps.Module, .. modules], None);
 
     public async Task<Parcel> ParcelAsync(string project, string title = "For the module", string type = "task") =>
         await Services.GetRequiredService<ParcelService>().AddAsync(Principal.LocalOwner, project, type, title, null, None);

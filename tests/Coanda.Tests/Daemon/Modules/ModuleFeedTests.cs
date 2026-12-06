@@ -8,6 +8,7 @@ using Coanda.Daemon.Modules;
 using Coanda.Daemon.Parcels;
 using Coanda.Daemon.Projects;
 using Coanda.Daemon.SystemSteps;
+using Coanda.Modules.Software;
 using Coanda.Sdk.Contract;
 using Coanda.Sdk.Hosting;
 using Coanda.Tests.Daemon.FlowRuns;
@@ -442,8 +443,12 @@ public sealed class ModuleFeedTests
             return node;
         }
 
+        /// <summary>
+        /// Switches on <paramref name="modules"/> for the project and keeps the software module on beside them, as it
+        /// ships the task type the parcels here are created under.
+        /// </summary>
         public Task SwitchOnAsync(string project, params string[] modules) =>
-            Services.GetRequiredService<ProjectService>().SetModulesAsync(Principal.LocalOwner, project, modules, None);
+            Services.GetRequiredService<ProjectService>().SetModulesAsync(Principal.LocalOwner, project, [SoftwareSteps.Module, .. modules], None);
 
         public async Task<Parcel> ParcelAsync(string project, string title = "For the feed") =>
             await Parcels.AddAsync(Principal.LocalOwner, project, "task", title, null, None);
