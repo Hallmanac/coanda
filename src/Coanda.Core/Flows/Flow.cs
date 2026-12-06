@@ -44,7 +44,8 @@ public sealed record Flow
 
     /// <summary>
     /// The resolution a flow run of this flow closes its parcel with when it reaches end, recorded in
-    /// the same save as the end and the release, or null when the end leaves the parcel open. Left
+    /// the same save as the end and the release, or null when the end leaves the parcel open. A
+    /// transition to end that names its own resolution takes precedence over this one. Left
     /// out of the content when null, so a flow without one reads and hashes as it did before.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -69,6 +70,26 @@ public sealed record Flow
         new HashSet<string>(
             [Outcome, .. Steps.SelectMany(step => step.Transitions).Select(t => t is { Target: End, Outcome: { } named } ? named : null).OfType<string>()],
             StringComparer.Ordinal);
+
+    /// <summary>
+    /// Every resolution a flow run of this flow may close its parcel with at its end: the flow's own
+    /// closing resolution when it declares one, and each one a transition to end names.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlySet<string> ClosingResolutions =>
+        new HashSet<string>(
+            Steps.SelectMany(step => step.Transitions)
+                .Select(t => t is { Target: End, Closes: { } named } ? named : null)
+                .Prepend(Closes)
+                .OfType<string>(),
+            StringComparer.Ordinal);
+
+    /// <summary>
+    /// Whether a flow run of this flow may close its parcel at its end, through its own closing
+    /// resolution or one a transition to end names. Every decision that treats a flow as closing asks this.
+    /// </summary>
+    [JsonIgnore]
+    public bool MayClose => ClosingResolutions.Count > 0;
 
     public FlowStep? Step(string name) => Steps.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.Ordinal));
 
@@ -409,6 +430,16 @@ public sealed record Flow
                 throw new DomainException(
                     $"The transition of step '{step.Name}' in flow '{Name}' on '{transition.Field}' equal to {transition.Value.GetRawText()} names the outcome '{outcome}' and targets '{transition.Target}'; only a transition to end names an outcome.");
         }
+
+        switch (transition)
+        {
+            case { Closes: { } closes } when !IsPlainName(closes):
+                throw new DomainException(
+                    $"The transition of step '{step.Name}' in flow '{Name}' on '{transition.Field}' equal to {transition.Value.GetRawText()} closes its parcel with the resolution '{closes}'; a closing resolution is plain: letters, digits, hyphens, and underscores, and not empty.");
+            case { Closes: { } closes, Target: not End }:
+                throw new DomainException(
+                    $"The transition of step '{step.Name}' in flow '{Name}' on '{transition.Field}' equal to {transition.Value.GetRawText()} closes its parcel with the resolution '{closes}' and targets '{transition.Target}'; only a transition to end names a closing resolution.");
+        }
     }
 
     private string ComputeHash()
@@ -469,7 +500,8 @@ public sealed record Flow
 
     /// <summary>
     /// A transition's hashed shape: <c>{ field, value, visitCap, target }</c> as a transition always
-    /// hashed, with the outcome joining it only when named, so a transition naming none hashes as before.
+    /// hashed, with the outcome and the closing resolution each joining it only when named, so a
+    /// transition naming neither hashes as before.
     /// </summary>
     private static JsonNode TransitionNode(FlowTransition transition)
     {
@@ -483,6 +515,11 @@ public sealed record Flow
         if (transition.Outcome is not null)
         {
             node["outcome"] = transition.Outcome;
+        }
+
+        if (transition.Closes is not null)
+        {
+            node["closes"] = transition.Closes;
         }
 
         return node;
