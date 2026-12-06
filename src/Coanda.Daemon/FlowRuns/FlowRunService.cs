@@ -598,9 +598,10 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
     }
 
     /// <summary>
-    /// Every live flow run on the node, in every project, as the project and the flow run id: the
-    /// flow run each parcel names as its live one. A Module principal gets those of the projects its
-    /// module is switched on for.
+    /// Every live flow run on the node, as the project and the flow run id: the flow run each parcel
+    /// names as its live one. A principal with no session (the owner, or the runner's scan principal)
+    /// gets those of every project; a session principal gets those of the project its session is bound
+    /// to alone; a Module principal gets those of the projects its module is switched on for.
     /// </summary>
     public async Task<IReadOnlyList<(string Project, Guid FlowRunId)>> ListLiveAsync(Principal principal, CancellationToken cancellationToken)
     {
@@ -613,6 +614,7 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
             : [];
         return [.. parcels
             .Where(p => p.LiveFlowRunId is not null)
+            .Where(p => SessionScope.MayActIn(principal, p.Project))
             .Where(p => ModuleScope.IsSwitchedOn(principal, projects.FirstOrDefault(r => string.Equals(r.Name, p.Project, StringComparison.Ordinal))))
             .Select(p => (p.Project, p.LiveFlowRunId.GetValueOrDefault()))];
     }
