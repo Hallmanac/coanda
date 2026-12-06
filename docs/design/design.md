@@ -632,9 +632,14 @@ warning rather than kept, since keeping it would rebuild the unbounded queue the
 replayed event whose parcel already exists is no new creation and is never refused by the cap. Until one
 node watches a project, two nodes recording events for it can together pass a cap between imports. A
 trigger that acts on the event's parcel carries no cap, and neither does a subscription. A trigger on a
-flow run's end names the flow whose end it follows with a filter on the event's `flow` field, and may name the outcome
-with one on its `outcome` field; it creates a parcel of the type it names, starting a flow other than
-the one it follows, and never acts on the parcel whose flow run ended, since starting a flow on that
+flow run's end reads it as an event with exactly five fields: `flow-run`, the ended flow run's full id, written
+as the loopback API shows a flow run's id (36 characters, lowercase hexadecimal digits in groups of 8, 4, 4, 4, and
+12 separated by hyphens); `flow`, the ended flow run's flow, which a filter matches without regard to case;
+`outcome`, the outcome it ended with; `type`, the type of its parcel, which a filter matches without regard to case;
+and `title`, that parcel's title. A filter on `flow-run` matches the end of that one flow run, and a trigger may
+title the parcel it creates with any of the five. A trigger on a flow run's end names the flow whose end it follows
+with a filter on the event's `flow` field, and may name the outcome with one on its `outcome` field; it creates a
+parcel of the type it names, starting a flow other than the one it follows, and never acts on the parcel whose flow run ended, since starting a flow on that
 parcel is a flow's follow, below. A trigger may also name the kind `attention`, which a pause of a flow
 run reads as, with exactly four fields: `flow`, the paused flow run's flow, which a filter matches without
 regard to case; `step`, the step the flow run was on when the pause was recorded, read from the flow run as
