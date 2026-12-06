@@ -601,9 +601,17 @@ transition to end may name the outcome its flow run ends with, and a transition 
 it with the flow's declared outcome. Only a transition to end names one, and a flow run ends with no outcome
 its flow neither declares nor names on such a transition. The discovery flow ends with parcels-derived after
 a person's pursue, carried-forward when its agent carries the idea forward, and stopped after a person's
-stop, so a trigger or a follow on its end filters each apart. A flow run ending with the outcome a flow follows
-starts a flow run of that flow on the same parcel, with a depth cap and a budget the chain shares. The followers of one end
-start one at a time, those whose flow closes the parcel last, and a closing follower also waits
+stop, so a trigger or a follow on its end filters each apart. A flow may also declare a resolution its
+parcel closes with when a flow run of it ends, recorded by the flow run's own principal in the same save as
+the end and the release, and a transition to end may name a closing resolution of its own, which takes
+precedence over the flow's, so one ending can close the parcel as split and another as concluded. An end
+through a transition that names none closes the parcel with the flow's resolution, or leaves it open when
+the flow declares none. Only a transition to end names one; a flow run's end never closes its parcel with a
+resolution its flow neither declares nor names on such a transition, and when the parcel's type refuses the
+resolution, neither the end, the release, nor the close is recorded. A flow run ending with the outcome a
+flow follows starts a flow run of that flow on the same parcel, with a depth cap and a budget the chain
+shares. The followers of one end start one at a time, those whose flow may close the parcel (by its own
+resolution or one a transition to end names) last, and a closing follower also waits
 behind every follow already waiting on the parcel, whichever end that follow came from, while a
 follower that does not close is not held back by follows of an earlier end. A waiting follow whose
 start is refused or fails leaves the parcel's queue and the next one goes on, and when the daemon
