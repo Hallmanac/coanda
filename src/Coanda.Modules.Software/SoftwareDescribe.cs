@@ -97,9 +97,13 @@ public static class SoftwareDescribe
                 "branch": { "type": "string", "minLength": 1 },
                 "head": { "type": "string", "minLength": 1 }
                 """)),
-            new StepDescription(SoftwareSteps.Checkout, NoArguments, Result(SoftwareSteps.Checkout, Results.DoneVerdict, """
-                "head": { "type": "string", "minLength": 1 }
-                """)),
+            new StepDescription(SoftwareSteps.Checkout, NoArguments, OneOf(
+                Result(SoftwareSteps.Checkout, Results.DoneVerdict, """
+                    "head": { "type": "string", "minLength": 1 }
+                    """),
+                Result(SoftwareSteps.Checkout, Results.DoneVerdict, """
+                    "reason": { "type": "string", "minLength": 1 }
+                    """))),
         ],
         [new EventKindDescription(Events.BaseMoves.Kind, [])],
         [CoreEventKind.FlowRunEnded, CoreEventKind.FlowRunStopped],
