@@ -190,6 +190,20 @@ public sealed class ReviewRequestsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_requester_with_a_managed_user_login_records_the_event()
+    {
+        core.Project(Alpha);
+        Listing("example/repo", [PullRequest(9, "example/repo", reviewers: [Me])]);
+        Events(9, [ReviewRequested(40, requested: Me, requester: Account(601, "mona-cat_octo"))]);
+        await using ReviewRequests requests = Requests();
+
+        await requests.CheckAsync(Alpha, None);
+
+        RecordedEvent recorded = Assert.Single(core.Sent);
+        Assert.Equal(("mona-cat_octo", "601"), (recorded.Fields["requester"], recorded.Fields["requester-id"]));
+    }
+
+    [Fact]
     public async Task A_requester_whose_login_is_no_GitHub_login_records_nothing_and_is_logged()
     {
         core.Project(Alpha);

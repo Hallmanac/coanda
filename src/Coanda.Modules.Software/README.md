@@ -120,8 +120,8 @@ them: of the `review_requested` events whose requested reviewer is the token's a
 the highest id names it. The external id is built from the repo, the number, and that issue event's
 id, so a request still standing records nothing new, and a request made again after it was answered
 or withdrawn records a new event. A qualifying pull request with no such issue event records nothing
-and is logged as a warning, and a requester whose login is not in GitHub's login form is logged as a
-failure. No title, body, branch, or other text of the pull request is recorded.
+and is logged as a warning, and a requester whose login is not in GitHub's login form (letters, digits,
+hyphens, and the underscore a managed user account's login carries) is logged as a failure. No title, body, branch, or other text of the pull request is recorded.
 
 The kind declares no field watchable, and nothing the module ships acts on it yet. Deciding whose
 requests may start a review is not this check's to make.
