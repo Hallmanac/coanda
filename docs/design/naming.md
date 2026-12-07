@@ -81,6 +81,24 @@ built, its entry says so.
 - feed: The feed is the core's delivery to a module, in sequence order and at least once, of the
   core events the module subscribes to, for observing and mirroring work rather than doing it; the
   feed delivers to the software module the daemon hosts.
+- team chain: The team chain is an origin's signed chain of lines in one project that every node
+  holding the project reads, carried on the project's repos; every line written so far is on it, in
+  line format 1. The word is settled before the private scope is built (design.md section 6), and
+  until then the team chain is each origin's only chain.
+- fleet chain: The fleet chain is an origin's second signed chain in one project, which only the
+  person's own nodes (their fleet) read, carried on the fleet carrier a node's configuration names; its
+  lines are line format 2, whose `scope` member is `fleet`. It is settled as a word and not built.
+- private and shared: A parcel is private while its events go on the fleet chain and shared once they
+  go on the team chain; a share makes a private parcel shared, and nothing makes a shared parcel
+  private again. The words are settled and not built.
+
+The line's `scope` member is not a definition scope. It says which of an origin's two chains a line is
+on, and takes the one value `fleet`, since a line without it, format 1, is on the team chain. The project,
+owner, and module scopes of design.md section 9 say where a definition is held and which one wins by
+name, and their meaning is unchanged: a project-scope definition goes on the team chain, and an
+owner-scope or module-scope one goes on no chain. Prose says a parcel is private or shared and a line is
+on the fleet chain or the team chain; it never says a parcel or an event is in a scope, so the word scope
+keeps section 9's meaning. "The private scope" names the design as a whole, not a value of either.
 
 ## Rejected names
 
@@ -93,6 +111,8 @@ built, its entry says so.
   every developer's head.
 - For stage, on 2026-11-03: "phase", which hall9k's board uses with a second meaning.
 - For type: "kind" (Brian, 2026-11-03 11:23 EST: a parcel has a type, not a kind).
+- For the fleet chain, on 2026-12-07: "fleet scope", and "private scope" as the state of a parcel,
+  which collide with the definition scopes of design.md section 9.
 
 ## History
 
@@ -184,6 +204,16 @@ Brian ruled on these in the module design of 2026-11-04, the last at 18:40 EST.
   subscribes to.
 - module now says that a module runs out of process, and system step now allows a system step that
   a module brings and the daemon dispatches to it.
+
+### 2026-12-07: the private scope
+
+Settled at the gate of the private scope's discovery, before anything is built.
+
+- team chain names the one chain every origin keeps today, now that it will have a second.
+- fleet chain names the second chain, read by the person's own nodes alone.
+- private and shared name the two conditions of a parcel, by the chain its events go on.
+- the line's `scope` member is new and keeps apart from the definition scopes, as the vocabulary above
+  says.
 
 ### Commands and the API
 

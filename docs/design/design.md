@@ -51,7 +51,9 @@ Everything hall9k learned carries over; what changes is where it lives and how i
 Kept as kernel behaviour: hash arbitration for claims, adopt-on-restart, pause with a lever,
 two-tier identity, vouches, revocation, and succession by ranked keys. hall9k's generation fence is
 not built. Replication has two scopes: a project's tenant replicates to the project, and the node's
-tenant never leaves the node. Owner-scope and module-scope definitions are held in the node tenant
+tenant never leaves the node. Once the private scope of section 6 is built (designed and not built; the
+private scope row of `prototype-plan.md` section 3), a private parcel's events replicate to the
+person's own nodes alone. Owner-scope and module-scope definitions are held in the node tenant
 only, and fleet replication of owner scope to the owner's other nodes is not built (sections 6 and 9).
 Kept in the software engineering module rather than the kernel (section 14.10): worktree per build,
 two-lens fresh-context review as the build flow's two reviewer agents, and the gated merge with the head-commit guard, which runs after a person's go. Decisions and lessons
@@ -136,7 +138,11 @@ in monthly segment files, on a ref named for the node, `refs/coanda/nodes/<node-
 read lines past their last imported sequence, and import idempotently on origin plus sequence. The
 files are a wire format; SQLite is the truth. Events go on the wire once; there are no envelopes
 and no transport bookkeeping events. Large artifacts (transcripts, logs, prompts, reports) are
-never events, only referenced. Messages between nodes are events in the same stream.
+never events, only referenced. Messages between nodes are events in the same stream. Once the private
+scope below is built (designed and not built; the private scope row of `prototype-plan.md` section 3
+builds it), this ref and every repo carry each origin's team chain alone, a private parcel's events go
+on a second chain that only the person's own nodes read, and import is idempotent on origin, scope,
+and sequence.
 
 Partial access inside a multi-repo project: every event carries a tag, either the names of the project's
 repos that carry it or "project-wide" (decision f11d3247). The tag comes from the field the parcel's
@@ -146,7 +152,8 @@ An event of a parcel's stream, or of the stream of one of that parcel's flow run
 names the field holds at export, read from the field the type version the parcel keeps declares: the one
 it was created under, until a migration moves it onto a newer one. A parcel whose type version declares
 no tag field, or whose field holds no value, is project-wide, and so is every event of no parcel:
-membership, definitions, decisions. A retag is not an event of its own: it is a field set on the tag
+membership, definitions, settings. A decision is a parcel of the record module's decision type, which
+declares no tag field, so its events are project-wide too. A retag is not an event of its own: it is a field set on the tag
 field, and its line carries the union of the repos the field held before the set, the repos the set
 wrote, and those it holds at export, so the old repo set and the new one both carry it even when a later
 set has moved the parcel on before the export. A migration's line, likewise, carries the repos the
@@ -157,8 +164,10 @@ The tag is inside the signed bytes, so the node keeps it with the line and never
 repo's ref namespace carries the project-wide events plus the events whose tag names that repo; a node
 pushes to and imports from every repo of the project it holds, and the import's idempotency on origin
 plus sequence stores an event that arrives through two repos once (decision 1c6c858b). A teammate who
-holds one repo sees the project's membership, definitions, and decisions, and that repo's parcels,
-nothing else. In phase 3 every repo of a project carries the whole chain, tags included, since one chain
+holds one repo sees the project's membership, definitions, and settings, the parcels whose type
+declares no tag field (decisions among them), and that repo's parcels, nothing else; once the private
+scope below is built (designed and not built; the private scope row of `prototype-plan.md` section 3),
+only the shared ones among those parcels. In phase 3 every repo of a project carries the whole chain, tags included, since one chain
 per project cannot be verified from part of it; filtering by tag waits for multi-repo push and import,
 which arrive with multi-repo projects.
 
@@ -181,7 +190,9 @@ node per month before filtering, 2 to 3 MB packed; 25 to 35 MB per node per year
 The ledger home is a seam whose value is a replicated project setting. Its default kind is the
 project's repos, all of them, each carrying the ledger in its ref namespace (decision 1c6c858b);
 the relay is a later kind. A project may have no repos. Such a project has no carrier, so its record
-stays on the node, and its parcels cannot be claimed, because a claim is held only once a push has
+stays on the node (its team chain does; once the private scope below is built, which the private scope
+row of `prototype-plan.md` section 3 builds, its fleet chain goes to the fleet carrier the node names,
+whether or not the project has repos), and its parcels cannot be claimed, because a claim is held only once a push has
 carried it (section 14.9). In phase 3 the ledger home has one kind, the project's own repos, and no setting names
 it: the setting that would name another kind waits for the relay. Because every node can regenerate its segments for any destination from its own
 table, a hosting repo is a mailbox, not an archive: a move command pushes to the new home, writes
@@ -194,8 +205,11 @@ hash chain per node). A reader verifies any prefix and detects a rewind or fork 
 breaking. Trust is recomputed on import against the members and succession records. Git signing was
 considered and withdrawn because the relay has no commit to sign.
 
-The line. One chain and one contiguous sequence run per origin per project: an origin's sequence in
-a project starts at 1 and steps by one, and its first line in that project names no previous line.
+The line. One team chain and one contiguous sequence run per origin per project: an origin's sequence in
+a project starts at 1 and steps by one, and its first line in that project names no previous line. Once
+the private scope below is built (designed and not built; the private scope row of `prototype-plan.md`
+section 3), each origin also keeps a fleet chain in each project, with a sequence run and a
+previous-hash run of its own, written in line format 2; what follows here is format 1, the team chain's.
 A line is one JSON object on one line, UTF-8, with these members in this order and nothing else:
 
 - `format`: the line format's version, the integer 1. A later format (a skip link, for instance)
@@ -495,8 +509,10 @@ so any arrival order gives the same answers. A record counts only when its signe
 record's own origin. An offline heir key is a later option for the single-node owner.
 
 hall9k settled "latest wins", "an earlier key outranks a later one", and "the first rotation to land
-wins" by the order of one shared ledger. Coanda has no shared order, only one chain per origin per
-project, so this version changes those inherited rules into forms that need none:
+wins" by the order of one shared ledger. Coanda has no shared order, only each origin's own chains in
+a project, ordered within each chain and not across them: its team chain and, once the private scope
+below is built (designed and not built; the private scope row of `prototype-plan.md` section 3), a fleet
+chain beside it. So this version changes those inherited rules into forms that need none:
 
 - A node id and a key are bound one to one. The root record binds the root node to the root key and a
   member added binds the member's root node to its root key, so a vouch pairing either side with
@@ -523,6 +539,169 @@ project, so this version changes those inherited rules into forms that need none
 - A member removal stands in this version, whatever adds are recorded. A member's role is the role of
   the add signed by the highest-ranked key, and among that key's adds the latest in its chain; the
   role has no effect on signing, and no member joins the ranked root set.
+
+The private scope. This paragraph, and each after it up to the one on what a team remote carries, is
+designed and not built: the private scope row of `prototype-plan.md` section 3 builds it, after phase
+6's gate, as forwarding above waits for multi-repo push and import (decision 23a13573 records the shape). Once it is built, each
+origin keeps two signed chains in each project. The team chain is the chain this section describes
+above: every line written before the build is on it, it goes to the project's repos under
+`refs/coanda/nodes/<node-id>`, and every node holding the project reads it. The fleet chain carries the
+work of the parcels that are private, and only the person's own nodes, their fleet, read it, from a
+remote the person names (the fleet carrier, below). A parcel is private while its events go on the
+fleet chain and shared once they go on the team chain, and the move is one way. Where this section,
+section 8, or section 14.9 speaks of an origin's chain, its ledger ref, or its record before this
+passage, it means the team chain once the private scope is built, and the paragraphs below say what
+differs for the fleet chain.
+
+The fleet line (designed and not built; the private scope row). The two chains have a sequence run each
+and a previous-hash run each: an origin's first fleet line in a project has sequence 1 and names no
+previous line, whatever its team chain holds, and neither run ever names a line of the other. A fleet line
+is line format 2: the members of format 1 in their order, with one more, `scope`, right after `format`,
+whose value is the string `"fleet"`. The scope is inside the signed bytes, so a fleet line can never be
+presented as a team line or the reverse. Format 1 stays exactly as it is above: it always means the team
+chain, it carries no `scope` member, and every team line is still written in it, so no line already
+signed is read differently, a build that reads only format 1 keeps reading a teammate's team chain, and
+that build refuses a fleet line as a format version it does not read. A format 2 line whose `scope` is
+anything but `"fleet"` is refused. A fleet line carries its event's tag as a team line does, and its
+`data` is the store's exact JSON as on a team line, so a line never carries ciphertext. Import is
+idempotent on origin, scope, and sequence, and the per-line record the export and the import keep gains
+the scope, with every record written before the build read as team.
+
+Which chain an event goes on (designed and not built; the private scope row). The export picks an
+event's chain when it writes the event's line, as it reads the tag today, and never moves a line once
+written. A parcel's chain is fixed by the chain its creation event went on, so every parcel whose creation
+is already on a team line, whether this node recorded it or imported it, is shared, and stays shared,
+with no share event. An event of a private parcel's stream goes on the fleet chain unless the parcel's
+share event comes before it in this node's store; from the share on, the parcel's events go on the team
+chain. A flow run's events go on the chain its parcel was on when the flow run started, so a flow run
+started while its parcel was private stays on the fleet chain to its end. Where a parcel starts: one a
+person creates starts on the fleet chain; one a flow run derives, and one a trigger creates on a flow
+run's end or on a flow run's pause, starts on that flow run's chain, so a flow run a teammate can see
+never makes or waits on a parcel the teammate cannot; one a subscription or a trigger creates from an
+external event starts on the fleet chain. Once the private scope is built, parcels start private in
+every project; the parcel type member that makes a type's parcels start shared is intended and not built
+(section 8).
+
+The event list (designed and not built; the private scope row). Every event type the store records at
+the commit this passage was written on is placed here, with the stream it lives in, and none is left to
+a default:
+
+- No chain, because they are recorded in the node's own tenant, which no export reads:
+  `project_profile_set` (the credential profile a project names), `module_profile_selected` (a module's
+  credential profile selection in a project), and `definition_drafted`, `definition_published`, and
+  `definition_retired` of a module-scope or owner-scope definition, each in its own stream.
+- The team chain: the identity events `owner_root_recorded`, `node_vouched`, `node_revoked`,
+  `member_added`, `member_removed`, `successor_named`, `root_rotated`, and `successor_revoked`, in the
+  stream of the save that records them; `project_registered` and `project_modules_set`, in the project's
+  stream; `module_setting_set`, in the stream of a module's replicated settings in the project;
+  `definition_drafted`, `definition_published`, and `definition_retired` of a project-scope definition,
+  in the definition's stream; `subscription_recorded`, in the subscription's stream, which no command
+  records any more, so every one a node holds is already on a team line; and the share event,
+  `parcel_shared`, in its parcel's stream. So membership, vouches, revocations, succession, and
+  project-scope definitions go on the team chain.
+- The chain of the parcel whose stream holds it, by the rule above: `parcel_created`, `parcel_moved`,
+  `parcel_field_set`, `parcel_migrated`, `parcel_closed`, `parcel_claimed` (refused on a private parcel,
+  below), `parcel_relation_recorded`, `parcel_flow_run_attached`, and `parcel_flow_run_released`. A
+  relation lives in the stream of the parcel that holds it and names another parcel, and an attach or a
+  release names a flow run; each goes on the chain of the parcel whose stream holds it, whichever chain
+  the parcel or flow run it names is on.
+- The chain of the flow run whose stream holds it, by the rule above: `flow_run_started`, which names the
+  flow run's parcel, `step_started`, `agent_step_spawned`, `agent_step_session_opened`,
+  `agent_step_respawned`, `agent_step_answered`, `agent_step_usage_recorded`, `system_step_dispatched`,
+  `system_step_completed`, `flow_run_paused`, `flow_run_resumed`, `flow_run_stopped`, and
+  `flow_run_ended`.
+- `external_event_recorded`, in the stored external event's own stream, which may name a parcel without
+  living in its stream. When it names a parcel this node holds, it goes on the chain an event of that
+  parcel's stream recorded at the same place in this node's store would go on; when it names none, or one
+  this node does not hold, it goes on the fleet chain.
+
+An event type added later to a parcel's or a flow run's stream follows the rule that places that
+parcel's or that flow run's events. Any other event type added later goes on the fleet chain until the
+design places it, since a line kept private by mistake can be shared later and a line published by
+mistake cannot be recalled.
+
+The fleet carrier (designed and not built; the private scope row). The fleet carrier is a seam beside the
+ledger home, with one kind, a git remote; the relay is a later kind of both. Its address is named in the
+node's configuration, for each project, and never in a replicated setting, since it belongs to one
+person's nodes and a replicated address would be one every node fetches from. A carrier whose remote is
+one of the project's repos is refused. Coanda cannot verify that a remote is private: that refusal catches
+only a remote the project records as a repo, and who else can read the remote a person names is the
+person's to know. The node keeps a bare clone of the carrier under the project's directory, apart from
+the repos' clones; it pushes its fleet chain to `refs/coanda/fleet/<node-id>` there, in the same segment
+files and under the same push rules as its team ref, and fetches `refs/coanda/fleet/*` into
+`refs/coanda/fetched/fleet/`. No repo's clone pushes or fetches the fleet namespace, and the carrier's
+clone fetches nothing else. The fleet carrier carries a person's whole fleet chain, unfiltered by repo
+tags, and a shared parcel's events are tagged on the team chain as they are today. A project whose node
+names no fleet carrier keeps its fleet chain on the node, as section 14.9 keeps the record of a project
+with no repos, until a carrier is named and the node pushes the whole fleet chain to it. Until then its
+private parcels are on that node alone: the person's other nodes see a new parcel only once each names
+the carrier or the parcel is shared.
+
+Fleet import (designed and not built; the private scope row). A node stores a fleet line only when it
+arrived on the fleet carrier's own ref namespace, it is format 2 with scope fleet, its chain verifies from
+the fleet position held for its origin, its signer may sign for its origin by the trust function above,
+its origin is in the reading node's own fleet, and its event type is not one the event list places on the
+team chain. A format 2 line read from a team ref is refused and reported as a fleet line found on a team
+remote. The owner's fleet is the nodes of the ranked root set and the nodes a key of the ranked root set
+vouched directly, unless revoked. A vouch signed by any other key, though the trust function counts it for
+signing, adds no node to any fleet, because trust follows vouches from node to node and a fleet must not.
+A member's fleet is the member's root node alone, until the design gives a member's nodes a fleet of their
+own. A node in no fleet imports no fleet line. Fleet import reads its trust from team-chain records only,
+since the event list keeps every identity event off the fleet chain, so no node holds a project's fleet
+chain without its team chain. The vouching rule the vouch prints now also guards private work: a node a
+key of the owner's ranked root set vouches reads the owner's private parcels once it can reach the fleet
+carrier, and the build extends the rule as printed to say so. A revoked node keeps the fleet lines it
+already imported, as a stored event stays stored above; its access to the fleet carrier is the person's
+to withdraw, at the remote.
+
+The share (designed and not built; the private scope row). A person shares a private parcel with
+`coa parcel share <parcel>`, which records one event, `parcel_shared`, in the parcel's stream on the team
+chain. It carries the parcel's id, type, and type version hash, and its current brief, description,
+fields, stage, and relations, from which a teammate's node builds the parcel without any earlier event of
+its stream. It never carries history, a prompt, or a transcript (decision a50d48ec). A relation to a
+private parcel carries only its kind and the other parcel's id, and since ids are UUIDv7 this reveals that
+parcel's existence and creation time. A shared parcel can be closed but never made private again. Sharing
+takes the People role set alone; the Agent and Module roles are refused it, and no shipped step shares,
+because a share publishes to a remote that may be public and cannot be recalled, and an agent steered by
+text it read must have no way to make that publication. A share is refused while a flow run on the parcel
+is live, running or paused: that flow run's events stay on the fleet chain, so a teammate's node would
+fold its release with no attach and could start a second live flow run on the parcel. A share is refused,
+naming them, while the parcel has private blockers, until the row's later increment, which lists the
+private parcels the parcel is blocked by, transitively, asks the person to confirm, and shares them
+together. Until that increment, a blocked-by recorded on a shared parcel that names a private parcel is
+refused the same way, naming it, since a teammate's node counts a blocker it cannot see as open
+(section 8).
+
+The share command fetches and imports the fleet carrier before it records, as a claim fetches and imports
+its peers, so the state it carries holds the person's other nodes' events on the parcel as far as the
+carrier holds them. The share event names the fleet positions it covers: for each origin whose fleet
+chain holds an event of the parcel this node has stored, the sequence of the last such event. On the team
+chain those positions show how many fleet lines each of those nodes had written in the project up to its
+last event on the parcel, a lower bound on the person's private work before the share, and the ids of the
+nodes that worked on the parcel, though none of that work's content. A fleet node that stores a share
+while it holds events of its own on that parcel past the position the share names for it (or any, when the
+share names none for it) shows this in attention, naming the parcel and those events: they went on its
+fleet chain before it imported the share, and no teammate sees them. A person's repeated share is the
+repair: a share recorded again on a shared parcel carries the state and the positions as they stand then.
+A repeated share is applied in arrival order like any imported event, since Coanda has no order across
+origins. The cost is that two nodes that receive two shares, or a share and another origin's event on the
+parcel, in different orders can fold the parcel differently, and stay apart until a later share, recorded
+after the sharer has imported what it covers, carries one state to both.
+
+A claim on a private parcel is refused before anything is recorded, as section 14.9 refuses a claim in a
+project with no carrier, and an unclaimed private parcel still triggers on the node that recorded its
+events, as any unclaimed parcel does (the claim, above). Claims on private parcels are the private scope
+row's last increment, recorded there and cut apart from the other three (designed and not built).
+
+What a team remote carries (designed and not built; the private scope row). A team remote, which may be
+public, carries identity, definitions, settings, share events, and the events that follow a share. It
+never carries a fleet line, the fleet ref namespace, an event of a private parcel or of a flow run started
+while its parcel was private, or the fleet carrier's address. Because each chain has its own sequence
+run, the team chain steps by one with no gap where private work was recorded, so its sequence reflects
+none of it. What the team chain does show of private work is what a share event carries, its fleet
+positions included, and what a relation to a private parcel carries: that parcel's existence and creation
+time. Private covers the ledger and nothing else: the branches and pull requests a private parcel's flow
+runs open in a repository are exactly as public as that repository.
 
 The relay, when it exists, is a dumb multi-tenant pass-through with no retention. Whether it is
 pure pass-through or an encrypted store-and-forward buffer it cannot read is still open.
@@ -894,6 +1073,19 @@ whatever a newer version binds; the flow that binding names is still the flow's 
 flow run starts. A node that holds no version with the hash a parcel recorded, as when the parcel came
 from a node that imported a newer module, starts nothing for its entry and logs a warning naming the
 parcel, its type, and that hash.
+
+Private and shared parcels are designed and not built; the private scope row of `prototype-plan.md`
+section 3 builds them, and section 6 (the private scope) gives the rules. Once built, a parcel is private
+while its events go on its origin's fleet chain, which only the person's own nodes read, and shared once
+they go on the team chain; a parcel a person creates starts private in every project, and a share, a
+person's act alone, makes it shared for good. A parcel type member, `StartsShared`, that makes the type's
+parcels start shared is intended and not built, and none of the row's increments builds it. Until it is
+built, the record module's decision and lesson parcels start private like any other, so a decision or a
+lesson recorded after the private scope is built reaches a teammate only when a person shares it, and
+one recorded before is already on the team chain and stays shared. A relation from a shared parcel to a
+private one shows the teammate only its kind and the other parcel's id, and a blocked-by recorded on a
+shared parcel naming a private one is refused until the row's increment that shares dependencies with
+notice (section 6, the share), since a teammate's node would count that blocker as open for good.
 
 ## 9. Definitions, scopes, and forks
 
@@ -1487,7 +1679,10 @@ refused it, the owner and members included, so a record that reads as a module's
 from that module; an owner who must repair a module's record does it through the module.
 
 **Watch requests.** An external event is a project-scope record that replicates to every teammate's
-node, so a module must not report everything it sees. The core compiles the user's triggers (event
+node, so a module must not report everything it sees. Once the private scope of section 6 is built
+(designed and not built; the private scope row of `prototype-plan.md` section 3), one that names no
+shared parcel replicates to the person's own nodes alone, and a module still reports only what a watch
+asks for. The core compiles the user's triggers (event
 kind plus equality filters, the user's data, shippable by a module) into watch requests and hands
 them to the module at start and whenever a trigger changes; describe declares, per event kind, the
 fields a watch may filter on. The filter runs inside the module and it is the user's filter. Only a
@@ -1724,7 +1919,9 @@ software concept.
 Each project has a set of repos, which may be empty, and no primary. A project may have no repos:
 `coa project add` given no `--repo` registers one, and makes no clone. Such a project has no carrier,
 so its record stays on the node, nothing of its ledger is pushed or fetched, and its parcels cannot be
-claimed. A claim is held only once a push has carried it, so a claim on a parcel of such a project is
+claimed. Once the private scope is built (designed and not built; the private scope row of
+`prototype-plan.md` section 3), this holds for its team chain, and its fleet chain goes to the fleet
+carrier its node names, if any (section 6). A claim is held only once a push has carried it, so a claim on a parcel of such a project is
 refused before anything is recorded, rather than left not yet held for ever with every flow run on the
 parcel held back behind it. On such a project's unclaimed parcels a node still triggers on its own events.
 The node home gives each project a directory with two folders: `projects/<project>/repos/<repo>/`,
@@ -1773,7 +1970,8 @@ as it stands and import, not git, judges it.
 The ledger home setting's default kind is "the project's repos, all of them"; the relay is a later
 kind. A project with no repos has no carrier until it exists, and the relay arrives without the
 module system hearing of it. Section 6's rules hold: each repo's ref namespace carries the project-wide events
-(membership, definitions, decisions) plus the events whose tag names that repo; a node pushes to and
+(membership, definitions, settings, and the events of parcels whose type declares no tag field,
+decisions among them) plus the events whose tag names that repo; a node pushes to and
 imports from every repo it holds; import is idempotent on origin plus sequence, so an event that
 arrives through two repos is stored once. An archived or removed repo loses nothing project-wide,
 and a node regenerates that repo's own events to any destination from its own table: move before you
@@ -1987,8 +2185,10 @@ from the repos field in phase 3; the trigger-model work in phase 4; and in phase
 boundary on the wire, supervision, install from the release archive, and verification against the
 registry key and the owner's root key (decision 6687d821).
 
-Fold-in (after the first version, in order): first, before any module that is not in the release
-archive, the owner-signed path with per-node acceptance, module sharing through a ref, module
+Fold-in (after the first version, in order): first, the private scope of section 6 (private parcels on
+the fleet chain, sharing, and sharing dependencies with notice), designed and not built, which the private
+scope row of `prototype-plan.md` section 3 builds right after phase 6's gate; then, before any module that
+is not in the release archive, the owner-signed path with per-node acceptance, module sharing through a ref, module
 export and install from a file, and the credential profile commands (section 14.12); then Jira and Linear, succession commands, portal,
 ledger move and forwarding ref, fork notices and three-way diff, courier binding, challenge and walk
 flows, export and import of definitions, service registration, MCP.
@@ -2000,7 +2200,9 @@ store, business lifecycles, offline heir key.
 ## 16. Rejected along the way
 
 Files in the repo as definitions (no code repo outside software; loses store versioning). A
-separate ledger repository (two repos per user). One parcel type with phase-gated fields (made
+separate ledger repository for the team ledger (two repos per user); the fleet carrier of section 6,
+designed and not built (the private scope row of `prototype-plan.md` section 3), is a person's own
+optional remote for their fleet chain, not the team's ledger home. One parcel type with phase-gated fields (made
 split a hack). A separate lifecycle aggregate (dissolved into the parcel type). Definitions as
 parcels (recursion). Git-native signing (no commit on the relay). GitHub auto-merge (no head guard).
 A fixed lifecycle (Brian: building a lifecycle is a feature). Per-project SQLite files. The Agent
