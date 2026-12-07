@@ -1240,10 +1240,11 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
     /// runs, with this flow run as the advancer holds it; whether each named type resolves, and the
     /// project's parcels when one does; the parcel and flow run the parcel's derived-from relation names;
     /// for each session source, the kept files of the agent step the parcel's fields name, as this node
-    /// holds them; and each parcel the derived source lists, within its limit, as this node holds it.
+    /// holds them, unless the step is a group's member and they name a sibling on its own flow run; and each
+    /// parcel the derived source lists, within its limit, as this node holds it.
     /// </summary>
     private async Task<SourceReads> ReadSourcesAsync(
-        Principal principal, string project, Parcel parcel, FlowRun flowRun, FlowStep step, CancellationToken cancellationToken)
+        Principal principal, string project, Parcel parcel, FlowRun flowRun, Flow flow, FlowStep step, CancellationToken cancellationToken)
     {
         IReadOnlyList<FlowRun> onParcel = step.Sources.Any(source => source.Flow is not null)
             ? [.. (await flowRuns.ListAsync(principal, project, parcel.Id, cancellationToken)).Select(listed => listed.Id == flowRun.Id ? flowRun : listed)]
@@ -1272,13 +1273,17 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
             ? await flowRuns.ShowAsync(principal, project, causedBy, cancellationToken)
             : null;
 
+        // A member's session source never gives a sibling's kept session on its own flow run.
+        MemberSiblings? member = flow.GroupOf(step.Name) is { } group
+            ? new MemberSiblings(flowRun.Id, group.Name, [.. (group.Members ?? []).Where(name => !string.Equals(name, step.Name, StringComparison.Ordinal))])
+            : null;
         Dictionary<int, KeptSessionRead> sessions = [];
         foreach ((FlowSource source, int position) in step.Sources.Select((source, index) => (source, index + 1)))
         {
             if (source.Session is { } session)
             {
                 sessions[position] = await KeptSessionFiles.ReadAsync(
-                    session, parcel, project, home, (id, token) => flowRuns.ShowAsync(principal, project, id, token), cancellationToken);
+                    session, parcel, project, home, (id, token) => flowRuns.ShowAsync(principal, project, id, token), member, cancellationToken);
             }
         }
 
@@ -1495,7 +1500,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
             ?? throw new DomainException($"No parcel {Ids.Short(flowRun.ParcelId)} in project '{project}'.");
         ParcelType type = await parcels.TypeVersionAsync(principal, project, parcel.TypeHash, cancellationToken)
             ?? throw new DomainException($"Parcel {Ids.Short(parcel.Id)} names a version of type '{parcel.TypeName}' that project '{project}' does not hold.");
-        SourceReads reads = await ReadSourcesAsync(principal, project, parcel, flowRun, step, cancellationToken) with { Folder = folder };
+        SourceReads reads = await ReadSourcesAsync(principal, project, parcel, flowRun, flow, step, cancellationToken) with { Folder = folder };
         AssembledContext assembled = ContextAssembler.AssembleCapped(parcel, step, flowRun.Steps, reads);
         if (assembled.IsCut)
         {

@@ -11,14 +11,16 @@ namespace Coanda.Daemon.Executors;
 /// uncompressed content, read whole from the kept compressed copy or the uncompressed file, matches the
 /// hash the answer recorded; anything else is a state the context states. Every path is built from the
 /// step's project, the flow run's parsed id, and the visit's recorded session id, never from a field's
-/// text, and the flow run is looked up only in the step's own project.
+/// text, and the flow run is looked up only in the step's own project. A group member's source that names its own
+/// flow run and a sibling member gives nothing, since a member reads no sibling's work.
 /// </summary>
 public static class KeptSessionFiles
 {
     /// <summary>
     /// What <paramref name="source"/> reads for <paramref name="parcel"/>, a flow run of
     /// <paramref name="project"/>; <paramref name="show"/> returns the flow run of that project with an
-    /// id, or null when the project's record holds none.
+    /// id, or null when the project's record holds none. <paramref name="member"/>, given when the reading step
+    /// is a group's member, names the siblings whose kept sessions on its flow run the source never gives.
     /// </summary>
     public static async Task<KeptSessionRead> ReadAsync(
         SessionSource source,
@@ -26,6 +28,7 @@ public static class KeptSessionFiles
         string project,
         NodeHome home,
         Func<Guid, CancellationToken, Task<FlowRun?>> show,
+        MemberSiblings? member,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -49,6 +52,11 @@ public static class KeptSessionFiles
         if (run is null || run.Id != id)
         {
             return new KeptSessionRead.NoFlowRun(runText);
+        }
+
+        if (member is not null && member.Names(run.Id, stepText))
+        {
+            return new KeptSessionRead.Sibling(run.Id, stepText, member.Group);
         }
 
         FlowRunStepEntry[] ofStep = [.. run.Steps.Where(entry => string.Equals(entry.Step, stepText, StringComparison.Ordinal))];

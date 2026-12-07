@@ -17,6 +17,12 @@ public abstract record KeptSessionRead
     /// <summary>The flow run field's text is not the id of a flow run of the step's project in this node's record.</summary>
     public sealed record NoFlowRun(string Text) : KeptSessionRead;
 
+    /// <summary>
+    /// The named step is a sibling of the reading member in <paramref name="Group"/> on the member's own flow run,
+    /// whose kept session a member's source never gives.
+    /// </summary>
+    public sealed record Sibling(Guid FlowRunId, string Step, string Group) : KeptSessionRead;
+
     /// <summary>The named step has no visit on the flow run that recorded an agent answer.</summary>
     public sealed record NoAnswer(Guid FlowRunId, string Step) : KeptSessionRead;
 

@@ -170,4 +170,72 @@ public sealed class SessionSourceFlowRunTests
 
         await daemon.StopAsync(None);
     }
+
+    [Fact]
+    public async Task A_members_session_source_naming_its_own_flow_run_and_a_sibling_that_answered_gives_no_file_and_says_why()
+    {
+        using var temp = new TemporaryHome();
+        string promptHash = FileHash.Of(PromptBytes);
+        string transcriptHash = FileHash.Of(TranscriptBytes);
+        ScriptEntry Review(string answer, int ordinal, SessionFileHashes? hashes = null) =>
+            new(answer, $"/transcripts/{ordinal}.jsonl", Scripts.Usage(ordinal), hashes);
+        const string Clean = """{"verdict":"clean"}""";
+        var executor = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
+        {
+            ["reviewer-adversarial"] = [Review(Clean, 1, new SessionFileHashes(promptHash, transcriptHash))],
+            ["reviewer-conformance"] = [Review("not an answer", 2), Review("not an answer", 3), Review(Clean, 4)],
+        });
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
+        await RegisteredProjects.AddAsync(daemon, Project, None);
+        await Publishing.TypeAsync(daemon, Project, Probe);
+        // The reader's session source is no step source, so drafting lets it name whatever its parcel's fields name.
+        var members = new Flow
+        {
+            Name = "members",
+            Accepts = [Probe.Name],
+            Outcome = "done",
+            Budget = 10m,
+            SpawnCap = 4,
+            Steps =
+            [
+                new FlowStep
+                {
+                    Name = "reviews",
+                    Members = ["writer", "reader"],
+                    Join = "verdict",
+                    Transitions = [new FlowTransition { Field = "verdict", Value = FlowValue.Of("clean"), VisitCap = 1, Target = Flow.End }],
+                },
+                new FlowStep { Name = "writer", Agent = "reviewer-adversarial", AnswerSchema = "review" },
+                new FlowStep { Name = "reader", Agent = "reviewer-conformance", AnswerSchema = "review", Sources = [Session] },
+            ],
+        };
+        await Publishing.FlowAsync(daemon, Project, members);
+        using var client = new DaemonClient(temp.Home);
+        Guid parcelId = await ProbeAsync(daemon, client, Project, null, null);
+        Guid flowRunId = (await FlowRunDriver.StartAsync(client, Project, parcelId, members.Name)).Id;
+
+        // The reader ends with no answer while the writer answers, keeping files that match its answer's hashes.
+        await FlowRunDriver.UntilAsync(client, Project, flowRunId, "paused");
+        string transcript = temp.Home.SessionTranscriptPath(
+            Project, flowRunId, Assert.Single(executor.Spawns, s => s.Agent == "reviewer-adversarial").Handle.Id);
+        Keep(NodeHome.SessionPromptPathOf(transcript), PromptBytes);
+        Keep(transcript, TranscriptBytes);
+        ParcelService parcels = daemon.Services.GetRequiredService<ParcelService>();
+        await parcels.SetFieldAsync(Principal.LocalOwner, Project, parcelId, "flow-run", FieldValue.OfText(flowRunId.ToString()), None);
+        await parcels.SetFieldAsync(Principal.LocalOwner, Project, parcelId, "step", FieldValue.OfText("writer"), None);
+
+        await FlowRunDriver.ResumeAsync(client, Project, flowRunId, "Read again.");
+        await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
+
+        ScriptedSpawn reread = executor.Spawns[^1];
+        Assert.Equal("reviewer-conformance", reread.Agent);
+        Assert.Equal(
+            $"Source session from fields `flow-run` and `step`: flow run {flowRunId} step `writer` is a sibling member of this step's group `reviews`, and a member's session source never gives a sibling's kept session, so neither its prompt nor its transcript is given",
+            reread.Context.Split('\n')[^1]);
+        string work = temp.Home.FlowRunWorkPath(Project, flowRunId);
+        Assert.False(Directory.Exists(SessionFolder.OfMember(1, 2, "reader").SessionSourcesRootIn(work)));
+        Assert.False(Directory.Exists(SessionFiles.SessionSourcesRootIn(work)));
+
+        await daemon.StopAsync(None);
+    }
 }
