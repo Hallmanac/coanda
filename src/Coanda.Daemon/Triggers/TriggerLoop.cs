@@ -595,9 +595,10 @@ public sealed class TriggerLoop(
     }
 
     /// <summary>
-    /// A parcel entered a stage: start the flow that the version of its type the parcel was created
-    /// under binds there, whatever a later version of the type binds. When the project holds no version
-    /// with the hash the parcel recorded, as when the parcel came from a node that imported a newer
+    /// A parcel entered a stage: start the flow that the version of its type the parcel keeps binds
+    /// there, whatever a later version of the type binds. That is the version the parcel was created under
+    /// until a migration moves it onto another, so it is the version the entry recorded. When the project
+    /// holds no version with the hash the parcel keeps, as when the parcel came from a node that imported a newer
     /// version than this one holds, the entry starts nothing and the loop logs a warning naming the
     /// parcel, its type, and that hash. Resolution by name decides only whether the type governs the
     /// project at all, so a type whose module is switched off for the project starts nothing. An entry
