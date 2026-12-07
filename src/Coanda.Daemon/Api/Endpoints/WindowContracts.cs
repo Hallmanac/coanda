@@ -1,3 +1,4 @@
+using Coanda.Core.Definitions;
 using Coanda.Daemon.Windows;
 
 namespace Coanda.Daemon.Api.Endpoints;
@@ -33,4 +34,23 @@ public sealed record WindowView(
 {
     public static WindowView From(WindowState state) =>
         new(state.Project, state.AttachedAt is not null, state.AttachedAt, state.LastDeliveredAt, state.LastFailedAt, state.LastFailure);
+}
+
+/// <summary>
+/// The recipe a project's window is launched from, as the loopback API answers it: the published agent named
+/// <see cref="WindowLaunch.AgentName"/> the project resolves, with its version, content hash, the scope it resolved
+/// from and the module when that scope is a module's, its content, and the claude executable this node runs
+/// (<see cref="WindowLaunch.ExecutableOf"/>).
+/// </summary>
+public sealed record WindowRecipeView(
+    string Project,
+    int Version,
+    string Hash,
+    DefinitionScope Scope,
+    string? Module,
+    string Content,
+    string ClaudeExecutable)
+{
+    public static WindowRecipeView From(WindowRecipe recipe, string claudeExecutable) =>
+        new(recipe.Project, recipe.Agent.VersionNumber, recipe.Agent.ContentHash, recipe.Agent.Scope, recipe.Agent.Module, recipe.Agent.Content, claudeExecutable);
 }

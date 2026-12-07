@@ -55,6 +55,7 @@ public sealed class ModuleRoleRegistryTests
         ["attention.list"] = Everyone,
         ["window.attach"] = People,
         ["window.show"] = People,
+        ["window.launch"] = People,
         ["flow-run.start"] = Everyone,
         ["flow-run.step"] = Everyone,
         ["flow-run.respawn"] = Everyone,
