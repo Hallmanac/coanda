@@ -51,6 +51,7 @@ public sealed class DaemonHost
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.AgentStepLimit, TimeSpan.Zero, nameof(options));
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.FeedFirstRetryWait, TimeSpan.Zero, nameof(options));
         if (options.ExportInterval is { } exportInterval)
         {
             ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(exportInterval, TimeSpan.Zero, nameof(options));
@@ -222,7 +223,7 @@ public sealed class DaemonHost
         builder.Services.AddHostedService(services => services.GetRequiredService<ModuleWatches>());
 
         // Registered last, so it stops first: a delivery a stop interrupts is not counted as handled and comes again.
-        builder.Services.AddSingleton<ModuleFeed>();
+        builder.Services.AddSingleton(services => ActivatorUtilities.CreateInstance<ModuleFeed>(services, options.FeedFirstRetryWait));
         builder.Services.AddHostedService(services => services.GetRequiredService<ModuleFeed>());
 
         builder.Services.AddOpenApi();

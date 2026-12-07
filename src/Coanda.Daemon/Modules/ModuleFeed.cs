@@ -47,8 +47,12 @@ namespace Coanda.Daemon.Modules;
 /// run while one of its steps is still running in its work path or a dispatch it holds is still to be
 /// told to stop. A held delivery delays the later deliveries to that module, which arrive in order, and
 /// no other module's. A delivery to a module that is unconfigured on this node for the event's project is
-/// skipped with a log line, and one the module fails, or that does not meet the module API's feed
-/// delivery schema, is logged and passed over; neither stops that module's feed or another's.
+/// skipped with a log line, and one that does not meet the module API's feed delivery schema is logged and
+/// passed over at once. A delivery that fails for any other reason, the module's own handling included, is
+/// tried again after waits that double each time (1, 2, 4, 8, and 16 seconds by default), and only after
+/// its sixth attempt fails is it passed over with an error in the log that names it: the one exception to
+/// delivery at least once. A delivery waiting to be tried again holds that module's later deliveries, as a
+/// held one does, and no other module's; none of these stops that module's feed or another's.
 /// </para>
 /// <para>
 /// A flow run's ended or stopped event that another node recorded, which the import appended from its lines
@@ -63,8 +67,15 @@ public sealed class ModuleFeed(
     ModuleSettingsService settings,
     NodeIdentity identity,
     TimeProvider clock,
-    ILogger<ModuleFeed> logger) : IHostedService, IDisposable
+    ILogger<ModuleFeed> logger,
+    TimeSpan firstRetryWait) : IHostedService, IDisposable
 {
+    /// <summary>The wait before a failed delivery's second attempt; each later wait is double the one before it.</summary>
+    public static readonly TimeSpan DefaultFirstRetryWait = TimeSpan.FromSeconds(1);
+
+    /// <summary>How many times in all a failing delivery is attempted before it is passed over.</summary>
+    public const int DeliveryAttempts = 6;
+
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(50);
     private const int PageSize = 256;
 
@@ -242,49 +253,83 @@ public sealed class ModuleFeed(
     }
 
     /// <summary>
-    /// Delivers one event once it may be: a flow run's end or stop once its worker has returned and its
-    /// stop has been handed on. A module unconfigured for the event's project is skipped, and a delivery
-    /// that fails, the module's own handling included, is logged and passed over; a daemon stop is not a
-    /// failure, and leaves the position where it was so the next start delivers the event again.
+    /// Delivers one event, trying a failed attempt again after waits that double each time, from
+    /// <c>firstRetryWait</c>, until <see cref="DeliveryAttempts"/> attempts have failed, when the event is
+    /// logged as an error and passed over. A delivery that does not meet the module API's feed delivery
+    /// schema is passed over on its first attempt, since another would fail the same way, and one to a
+    /// module unconfigured for the event's project is skipped. A daemon stop, during an attempt or a wait
+    /// between two, is not a failure: it leaves the position where it was so the next start delivers the
+    /// event again from its first attempt.
     /// </summary>
     private async Task DeliverAsync(Subscriber subscriber, FeedEvent feedEvent, CancellationToken cancellationToken)
     {
-        try
+        TimeSpan wait = firstRetryWait;
+        for (int attempt = 1; ; attempt++)
         {
-            Guid? final = feedEvent switch
+            try
             {
-                FeedEvent.FlowRunEnded ended => ended.FlowRunId,
-                FeedEvent.FlowRunStopped stopped => stopped.FlowRunId,
-                _ => null,
-            };
-            if (final is Guid flowRunId)
-            {
-                await workers.ReturnedAsync(flowRunId, cancellationToken);
+                await AttemptAsync(subscriber, feedEvent, cancellationToken);
+                return;
             }
-
-            ModuleConfiguration configuration = await settings.StateAsync(feedEvent.Project, subscriber.Module, cancellationToken);
-            if (configuration.State == ModuleState.Unconfigured)
+            catch (Exception) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (DeliveryRefusedException refused)
+            {
+                logger.LogError(
+                    "The feed delivery of sequence {Sequence} in project '{Project}' to module '{Module}' is passed over without another attempt: {Refusal}",
+                    feedEvent.Sequence, feedEvent.Project, subscriber.Module, refused.Message);
+                return;
+            }
+            catch (Exception failure) when (attempt < DeliveryAttempts)
             {
                 logger.LogWarning(
-                    "Skipped the feed delivery of sequence {Sequence} to module '{Module}', which is switched on for project '{Project}' and unconfigured on this node; it needs {Missing}.",
-                    feedEvent.Sequence, subscriber.Module, feedEvent.Project, string.Join(", ", configuration.Missing));
+                    failure, "The feed delivery of sequence {Sequence} in project '{Project}' to module '{Module}' failed on attempt {Attempt} and is tried again in {Wait}.",
+                    feedEvent.Sequence, feedEvent.Project, subscriber.Module, attempt, wait);
+            }
+            catch (Exception failure)
+            {
+                logger.LogError(
+                    failure, "The feed delivery of sequence {Sequence} in project '{Project}' to module '{Module}' failed on all {Attempts} attempts and is passed over.",
+                    feedEvent.Sequence, feedEvent.Project, subscriber.Module, attempt);
                 return;
             }
 
-            var delivery = new FeedDelivery([feedEvent]);
-            await RequireValidAsync(delivery, cancellationToken);
-            await subscriber.Adapter.FeedAsync(delivery, cancellationToken);
+            await Task.Delay(wait, clock, cancellationToken);
+            wait *= 2;
         }
-        catch (Exception) when (cancellationToken.IsCancellationRequested)
+    }
+
+    /// <summary>
+    /// One attempt at a delivery, made once it may be: a flow run's end or stop once its worker has returned
+    /// and its stop has been handed on. A module unconfigured for the event's project is skipped with a log line.
+    /// </summary>
+    private async Task AttemptAsync(Subscriber subscriber, FeedEvent feedEvent, CancellationToken cancellationToken)
+    {
+        Guid? final = feedEvent switch
         {
-            throw;
-        }
-        catch (Exception failure)
+            FeedEvent.FlowRunEnded ended => ended.FlowRunId,
+            FeedEvent.FlowRunStopped stopped => stopped.FlowRunId,
+            _ => null,
+        };
+        if (final is Guid flowRunId)
         {
-            logger.LogError(
-                failure, "The feed delivery of sequence {Sequence} in project '{Project}' to module '{Module}' failed and is passed over.",
-                feedEvent.Sequence, feedEvent.Project, subscriber.Module);
+            await workers.ReturnedAsync(flowRunId, cancellationToken);
         }
+
+        ModuleConfiguration configuration = await settings.StateAsync(feedEvent.Project, subscriber.Module, cancellationToken);
+        if (configuration.State == ModuleState.Unconfigured)
+        {
+            logger.LogWarning(
+                "Skipped the feed delivery of sequence {Sequence} to module '{Module}', which is switched on for project '{Project}' and unconfigured on this node; it needs {Missing}.",
+                feedEvent.Sequence, subscriber.Module, feedEvent.Project, string.Join(", ", configuration.Missing));
+            return;
+        }
+
+        var delivery = new FeedDelivery([feedEvent]);
+        await RequireValidAsync(delivery, cancellationToken);
+        await subscriber.Adapter.FeedAsync(delivery, cancellationToken);
     }
 
     /// <summary>Refuses a delivery that does not meet the module API's feed delivery schema, which nothing then sends.</summary>
@@ -294,7 +339,7 @@ public sealed class ModuleFeed(
         ICollection<ValidationError> failures = schema.Validate(JsonSerializer.Serialize(delivery, ModuleJson.Options));
         if (failures.Count > 0)
         {
-            throw new InvalidOperationException(
+            throw new DeliveryRefusedException(
                 $"The feed delivery breaks the module API's feed delivery schema: {string.Join("; ", failures.Select(f => $"{f.Kind} at {f.Path ?? "#"}"))}.");
         }
     }
@@ -317,6 +362,9 @@ public sealed class ModuleFeed(
             ?? throw new InvalidOperationException($"The daemon carries no '{DeliverySchemaResource}'.");
         return await JsonSchema.FromJsonAsync(stream, CancellationToken.None);
     }
+
+    /// <summary>A delivery the feed refuses to send, which no later attempt would send either.</summary>
+    private sealed class DeliveryRefusedException(string message) : Exception(message);
 
     /// <summary>One module's feed: its adapter, the kinds it subscribes to, and how far it has read the record.</summary>
     private sealed class Subscriber(string module, ModuleHostAdapter adapter, IReadOnlySet<CoreEventKind> kinds, long position)
