@@ -595,7 +595,10 @@ everything under it to owner-only at every start.
 default, or unset; the selected profile, or the node's default identity when the module defaults to it,
 or none; and whether the module is configured on this node. A module is on and unconfigured when a
 setting it requires has no value and no default. A selected profile that is no longer in the module's
-area counts as no value, and the module's default never stands in for it.
+area counts as no value, and the module's default never stands in for it. While a module is on and
+unconfigured, a flow run that reaches one of its steps pauses on that step without dispatching it,
+naming each setting the module needs and the command that supplies it; once they have values, resume
+the flow run to perform the step.
 
 No module is hosted by the daemon yet, so until one is, these commands refuse every module, as one
 not switched on for the project or as one this node holds no settings schema for.
