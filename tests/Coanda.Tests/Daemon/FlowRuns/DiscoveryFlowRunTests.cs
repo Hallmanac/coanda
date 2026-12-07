@@ -55,7 +55,18 @@ public sealed class DiscoveryFlowRunTests
     }
 
     private const string TwoTasks =
-        """{"verdict":"derive","summary":"Two bounded tasks.","parcels":[{"type":"task","title":"Write the parser"},{"type":"task","title":"Wire the parser in"}]}""";
+        """
+        {"verdict":"derive","summary":"Two bounded tasks.","parcels":[
+        {"type":"task","title":"Write the parser","fields":{"objective":{"text":"The parser reads every form the grammar names."},"criteria":{"items":["A test parses each form.","A malformed form is refused with its position."]},"non-goals":{"items":["No pretty printer."]}}},
+        {"type":"task","title":"Wire the parser in","fields":{"objective":{"text":"The command reads its input through the parser."},"criteria":{"items":["The command refuses what the parser refuses."]},"non-goals":{"items":["No new command.","No change to the grammar."]}}}]}
+        """;
+
+    /// <summary>The objective, criteria, and non-goals each entry of <see cref="TwoTasks"/> carries, in its order.</summary>
+    private static readonly (string Objective, string[] Criteria, string[] NonGoals)[] TwoTasksFields =
+    [
+        ("The parser reads every form the grammar names.", ["A test parses each form.", "A malformed form is refused with its position."], ["No pretty printer."]),
+        ("The command reads its input through the parser.", ["The command refuses what the parser refuses."], ["No new command.", "No change to the grammar."]),
+    ];
 
     /// <summary>
     /// Waits for the flow run to pause at the gate, and holds it to the gate's lever on the loopback view and in
@@ -131,7 +142,7 @@ public sealed class DiscoveryFlowRunTests
                 IReadOnlyList<IEvent> stream = await session.Events.FetchStreamAsync(flowRunId, token: None);
                 AgentStepSpawned spawned = Assert.Single(stream.Select(e => e.Data).OfType<AgentStepSpawned>());
                 Assert.Equal(("discover", "discovery"), (spawned.Step, spawned.Agent));
-                Assert.Equal("f2ce7bf6e567554b", spawned.AgentHash);
+                Assert.Equal("89634f3eeb3d4b31", spawned.AgentHash);
                 Assert.Equal(SoftwareAgents.Discovery.Hash, spawned.AgentHash);
             }
 
@@ -172,6 +183,22 @@ public sealed class DiscoveryFlowRunTests
                 ParcelRelation relation = Assert.Single(task.Relations);
                 Assert.Equal((RelationKinds.DerivedFrom, idea.Id, (Guid?)flowRunId), (relation.Kind, relation.RelatedParcelId, relation.FlowRunId));
             });
+
+            // each holds the objective, criteria, and non-goals its entry carried, and nothing else
+            foreach ((Parcel task, (string objective, string[] criteria, string[] nonGoals)) in listed.Zip(TwoTasksFields))
+            {
+                Assert.Equal(["criteria", "non-goals", "objective"], task.Fields.Keys.Order(StringComparer.Ordinal));
+                Assert.Equal(objective, task.ValueOf("objective")?.Text);
+                Assert.Equal(criteria, task.ValueOf("criteria")?.Items);
+                Assert.Equal(nonGoals, task.ValueOf("non-goals")?.Items);
+            }
+
+            // so a person moves either out of refine with no field set first, through the required-fields gate
+            foreach (Parcel task in listed)
+            {
+                ParcelView moved = await client.PostAsync<ParcelView>("/parcels/move", new ParcelMoveRequest(Project, task.Id, "build"), None);
+                Assert.Equal("build", moved.Stage);
+            }
 
             await daemon.StopAsync(None);
         }

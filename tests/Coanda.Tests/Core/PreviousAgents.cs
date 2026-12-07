@@ -10,6 +10,37 @@ public static class PreviousAgents
     public const string DiscoveryOutputBeforeParcels =
         "End your reply with exactly one JSON document and nothing after it. The document is an object with a \"verdict\" field and an optional \"summary\" field laying out what you found and why. Use the verdict \"derive\" when the idea is understood well enough to be split into tasks, and describe those tasks in the summary. Use the verdict \"carry-forward\" when it should stay open for further discovery, and say in the summary what is still unknown.";
 
+    /// <summary>The output the discovery agent was given before each task it proposes carried its <c>fields</c>.</summary>
+    public const string DiscoveryOutputBeforeFields =
+        "End your reply with exactly one JSON document and nothing after it. The document is an object with a \"verdict\" field and an optional \"summary\" field laying out what you found and why. Use the verdict \"derive\" when the idea is understood well enough to be split into tasks, and add a \"parcels\" field: an array of at least one and at most 50 entries, with one object per task you propose, each holding a \"type\" field whose value is \"task\" and a \"title\" field naming the task in at most 1000 characters. The summary still lays out what you found and why. Use the verdict \"carry-forward\" when it should stay open for further discovery, and say in the summary what is still unknown.";
+
+    /// <summary>The discovery agent's schema content before each entry of its <c>parcels</c> carried <c>fields</c>: a type and a title only.</summary>
+    public const string DiscoverySchemaBeforeFields = """
+        {
+          "$schema": "http://json-schema.org/draft-07/schema#",
+          "title": "The answer of a discovery step",
+          "type": "object",
+          "required": ["verdict"],
+          "properties": {
+            "verdict": { "type": "string", "enum": ["derive", "carry-forward"] },
+            "summary": { "type": "string" },
+            "parcels": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 50,
+              "items": {
+                "type": "object",
+                "required": ["type", "title"],
+                "properties": {
+                  "type": { "type": "string", "enum": ["task"] },
+                  "title": { "type": "string", "maxLength": 1000, "pattern": "\\S" }
+                }
+              }
+            }
+          }
+        }
+        """;
+
     /// <summary>
     /// The rules the discovery agent carried before its persona described the checkout it reads, after the
     /// sentence that sends it to the project guidance.
@@ -18,12 +49,29 @@ public static class PreviousAgents
         "Read the idea, then the code, the design documents, and the project's decisions and lessons that bear on it. Separate what you verified from what you infer. Look for conflicts between the idea and what the project has already settled, and name them. Prefer a few well-bounded tasks over one large one.";
 
     /// <summary>
-    /// The discovery agent as main shipped it when it was first confined, before its persona told it of
-    /// the checkout in its work path and its lack of web access: today's, with the rules it had then.
+    /// The discovery agent as main shipped it before each task it proposes carried its objective, criteria, and
+    /// non-goals in a <c>fields</c> object: today's, with the output and schema content it had then.
     /// </summary>
-    public static AgentDefinition DiscoveryBeforeCheckoutPersona => SoftwareAgents.Discovery with
+    public static AgentDefinition DiscoveryBeforeFields
     {
-        Persona = SoftwareAgents.Discovery.Persona with { Rules = $"{SoftwareAgents.ProjectGuidance} {DiscoveryRulesBeforeCheckout}" },
+        get
+        {
+            using JsonDocument schema = JsonDocument.Parse(DiscoverySchemaBeforeFields);
+            return SoftwareAgents.Discovery with
+            {
+                Persona = SoftwareAgents.Discovery.Persona with { Output = DiscoveryOutputBeforeFields },
+                AnswerSchemaContent = schema.RootElement.Clone(),
+            };
+        }
+    }
+
+    /// <summary>
+    /// The discovery agent as main shipped it when it was first confined, before its persona told it of
+    /// the checkout in its work path and its lack of web access: <see cref="DiscoveryBeforeFields"/>, with the rules it had then.
+    /// </summary>
+    public static AgentDefinition DiscoveryBeforeCheckoutPersona => DiscoveryBeforeFields with
+    {
+        Persona = DiscoveryBeforeFields.Persona with { Rules = $"{SoftwareAgents.ProjectGuidance} {DiscoveryRulesBeforeCheckout}" },
     };
 
     /// <summary>

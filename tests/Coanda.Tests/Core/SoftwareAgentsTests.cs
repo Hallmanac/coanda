@@ -35,8 +35,9 @@ public sealed class SoftwareAgentsTests
         Assert.Contains("\"Confined\": true", SoftwareDefinitions.Read("agents", "discovery"), StringComparison.Ordinal);
         // so the adapter offers its session only the file reading tools, with no shell and no web tool
         Assert.Equal(["Read", "Glob", "Grep"], ClaudeCodeInvocation.ToolsOf(SoftwareAgents.Discovery));
-        // as main shipped it first confined, before its persona described the checkout, and before that,
-        // unconfined with the web tool, as every node's earlier module version holds it
+        // as main shipped it before each task it proposes carried its fields, first confined, before its persona
+        // described the checkout, and before that, unconfined with the web tool, as every node's earlier module version holds it
+        Assert.Equal("f2ce7bf6e567554b", PreviousAgents.DiscoveryBeforeFields.Hash);
         Assert.Equal("a56fe2bf0f1df54c", PreviousAgents.DiscoveryBeforeCheckoutPersona.Hash);
         Assert.Equal("1a81a8ffac8dc7bc", PreviousAgents.DiscoveryBeforeConfinement.Hash);
     }
@@ -121,7 +122,7 @@ public sealed class SoftwareAgentsTests
     [InlineData("reviewer-adversarial", "4ff7ac20b180df0d", "a05d63d65709b916", "282d8d44b1c51255")]
     [InlineData("reviewer-conformance", "9f867144783e855c", "be473f662ee5093e", "8a5e994ba08f9e6f")]
     [InlineData("fix", "4ca4afe60ac4e100", "6052573ca3d9be35", "6052573ca3d9be35")]
-    [InlineData("discovery", "e99e12f13d399792", "a22ef13e3dcd2ab0", "f2ce7bf6e567554b")]
+    [InlineData("discovery", "e99e12f13d399792", "a22ef13e3dcd2ab0", "89634f3eeb3d4b31")]
     public void Each_agent_hashes_as_before_without_its_schema_content_and_anew_with_it(string agent, string before, string after, string now)
     {
         AgentDefinition shipped = SoftwareAgents.All.Single(a => a.Name == agent);
@@ -132,6 +133,23 @@ public sealed class SoftwareAgentsTests
         Assert.Equal(now, shipped.Hash);
     }
 
+    /// <summary>The <c>fields</c> member of a discovery answer's entry, holding an objective, one criterion, and one non-goal.</summary>
+    private const string Fields = """
+        "fields":{"objective":{"text":"One outcome."},"criteria":{"items":["Checkable."]},"non-goals":{"items":["Not this."]}}
+        """;
+
+    /// <summary>A discovery answer deriving one task titled <c>One</c> whose entry's <c>fields</c> member is <paramref name="fields"/>.</summary>
+    private static string DeriveWithFields(string fields) =>
+        $$"""{"verdict":"derive","parcels":[{"type":"task","title":"One","fields":{{fields}}}]}""";
+
+    /// <summary>A <c>fields</c> object holding <paramref name="objective"/>, <paramref name="criteria"/>, and <paramref name="nonGoals"/> as written.</summary>
+    private static string FieldsOf(string objective, string criteria, string nonGoals) =>
+        $$"""{"objective":{{objective}},"criteria":{{criteria}},"non-goals":{{nonGoals}}}""";
+
+    private const string Objective = """{"text":"One outcome."}""";
+    private const string Criteria = """{"items":["Checkable."]}""";
+    private const string NonGoals = """{"items":["Not this."]}""";
+
     [Fact]
     public void The_discovery_agents_answer_lists_the_parcels_it_derives_each_an_object_with_a_type_and_a_title()
     {
@@ -140,6 +158,9 @@ public sealed class SoftwareAgentsTests
         Assert.Equal(["derive", "carry-forward"], schema.Verdicts);
         Assert.True(AnswerValidator.Validate(schema, """{"verdict":"carry-forward","summary":"Still unknown."}""").IsValid);
         Assert.True(AnswerValidator.Validate(
+            schema, $$"""{"verdict":"derive","summary":"Two tasks.","parcels":[{"type":"task","title":"One",{{Fields}}},{"type":"task","title":"Two",{{Fields}}}]}""").IsValid);
+        // an entry holding only a type and a title carries none of the fields its task needs to leave refine
+        Assert.False(AnswerValidator.Validate(
             schema, """{"verdict":"derive","summary":"Two tasks.","parcels":[{"type":"task","title":"One"},{"type":"task","title":"Two"}]}""").IsValid);
         Assert.False(AnswerValidator.Validate(schema, """{"verdict":"derive","parcels":["One"]}""").IsValid);
         Assert.False(AnswerValidator.Validate(schema, """{"verdict":"derive","parcels":[{"type":"task"}]}""").IsValid);
@@ -149,14 +170,14 @@ public sealed class SoftwareAgentsTests
         // parcels is optional: a derive answer without it passes here, and the derive-parcels step refuses it
         Assert.True(AnswerValidator.Validate(schema, """{"verdict":"derive","summary":"Two tasks, described here."}""").IsValid);
         Assert.False(AnswerValidator.Validate(schema, """{"verdict":"derive","parcels":[]}""").IsValid);
-        const string entry = """{"type":"task","title":"One"}""";
+        const string entry = $$"""{"type":"task","title":"One",{{Fields}}}""";
         Assert.False(AnswerValidator.Validate(schema, $$"""{"verdict":"derive","parcels":[{{string.Join(",", Enumerable.Repeat(entry, DeriveParcelsSystemStep.MaxEntries + 1))}}]}""").IsValid);
         Assert.True(AnswerValidator.Validate(schema, $$"""{"verdict":"derive","parcels":[{{string.Join(",", Enumerable.Repeat(entry, DeriveParcelsSystemStep.MaxEntries))}}]}""").IsValid);
         Assert.False(AnswerValidator.Validate(schema, """{"verdict":"derive","parcels":[{"type":"feature","title":"One"}]}""").IsValid);
         Assert.False(AnswerValidator.Validate(schema, """{"verdict":"derive","parcels":[{"type":"task","title":""}]}""").IsValid);
         Assert.False(AnswerValidator.Validate(schema, """{"verdict":"derive","parcels":[{"type":"task","title":"   "}]}""").IsValid);
         Assert.False(AnswerValidator.Validate(schema, $$"""{"verdict":"derive","parcels":[{"type":"task","title":"{{new string('x', ParcelCaps.TitleLength + 1)}}"}]}""").IsValid);
-        Assert.True(AnswerValidator.Validate(schema, $$"""{"verdict":"derive","parcels":[{"type":"task","title":"{{new string('x', ParcelCaps.TitleLength)}}"}]}""").IsValid);
+        Assert.True(AnswerValidator.Validate(schema, $$"""{"verdict":"derive","parcels":[{"type":"task","title":"{{new string('x', ParcelCaps.TitleLength)}}",{{Fields}}}]}""").IsValid);
         Assert.True(AnswerValidator.Validate(schema, """{"verdict":"carry-forward"}""").IsValid);
 
         string output = SoftwareAgents.Discovery.Persona.Output;
@@ -164,6 +185,77 @@ public sealed class SoftwareAgentsTests
         Assert.Contains("\"type\" field whose value is \"task\"", output, StringComparison.Ordinal);
         Assert.Contains("\"title\"", output, StringComparison.Ordinal);
         Assert.Contains("The summary still lays out what you found and why.", output, StringComparison.Ordinal);
+
+        // each entry gives its task an objective, criteria, and non-goals, in the forms and within the caps the derive step records them
+        bool Accepts(string fields) => AnswerValidator.Validate(schema, DeriveWithFields(fields)).IsValid;
+
+        Assert.True(Accepts(FieldsOf(Objective, Criteria, NonGoals)));
+        Assert.True(Accepts(FieldsOf(Objective, """{"items":["One.","Two."]}""", """{"items":["One.","Two.","Three."]}""")));
+
+        // fields is required, and holds exactly the three members
+        Assert.False(AnswerValidator.Validate(schema, """{"verdict":"derive","parcels":[{"type":"task","title":"One"}]}""").IsValid);
+        Assert.False(Accepts("""{"criteria":{"items":["Checkable."]},"non-goals":{"items":["Not this."]}}"""));
+        Assert.False(Accepts("""{"objective":{"text":"One outcome."},"non-goals":{"items":["Not this."]}}"""));
+        Assert.False(Accepts("""{"objective":{"text":"One outcome."},"criteria":{"items":["Checkable."]}}"""));
+        Assert.False(Accepts($$"""{"repos":{"items":["coanda"]},"objective":{{Objective}},"criteria":{{Criteria}},"non-goals":{{NonGoals}}}"""));
+        const string pullRequest = "\"pull-request\":{\"reference\":{\"id\":\"1\"}}";
+        Assert.False(Accepts($$"""{{{pullRequest}},"objective":{{Objective}},"criteria":{{Criteria}},"non-goals":{{NonGoals}}}"""));
+        Assert.False(Accepts("{}"));
+        Assert.False(Accepts("[]"));
+        Assert.False(Accepts("\"One outcome.\""));
+
+        // each value is in the form its field's kind takes, and in no other
+        Assert.False(Accepts(FieldsOf("\"One outcome.\"", Criteria, NonGoals)));
+        Assert.False(Accepts(FieldsOf(Objective, "[\"Checkable.\"]", NonGoals)));
+        Assert.False(Accepts(FieldsOf(Objective, Criteria, "\"Not this.\"")));
+        Assert.False(Accepts(FieldsOf("""{"items":["One outcome."]}""", Criteria, NonGoals)));
+        Assert.False(Accepts(FieldsOf(Objective, """{"text":"Checkable."}""", NonGoals)));
+        Assert.False(Accepts(FieldsOf(Objective, Criteria, """{"text":"Not this."}""")));
+        Assert.False(Accepts(FieldsOf("""{"text":"One outcome.","items":["Two."]}""", Criteria, NonGoals)));
+        Assert.False(Accepts(FieldsOf(Objective, """{"items":["Checkable."],"text":"Two."}""", NonGoals)));
+        Assert.False(Accepts(FieldsOf(Objective, Criteria, """{"items":["Not this."],"reference":{"id":"1"}}""")));
+        Assert.False(Accepts(FieldsOf("""{"reference":{"id":"1"}}""", Criteria, NonGoals)));
+        Assert.False(Accepts(FieldsOf("{}", Criteria, NonGoals)));
+        Assert.False(Accepts(FieldsOf(Objective, "{}", NonGoals)));
+        Assert.False(Accepts(FieldsOf("""{"text":3}""", Criteria, NonGoals)));
+        Assert.False(Accepts(FieldsOf(Objective, """{"items":[3]}""", NonGoals)));
+        Assert.False(Accepts(FieldsOf(Objective, Criteria, """{"items":"Not this."}""")));
+
+        // no text or item is empty or only white space, and no list is empty
+        Assert.False(Accepts(FieldsOf("""{"text":""}""", Criteria, NonGoals)));
+        Assert.False(Accepts(FieldsOf("""{"text":" \t\n "}""", Criteria, NonGoals)));
+        Assert.False(Accepts(FieldsOf(Objective, """{"items":[]}""", NonGoals)));
+        Assert.False(Accepts(FieldsOf(Objective, Criteria, """{"items":[]}""")));
+        Assert.False(Accepts(FieldsOf(Objective, """{"items":["Checkable.",""]}""", NonGoals)));
+        Assert.False(Accepts(FieldsOf(Objective, Criteria, """{"items":["   "]}""")));
+
+        // and each is within the caps the parcel decider holds a field value to, and accepted at them
+        string text = new('x', ParcelCaps.TextLength);
+        string item = new('x', ParcelCaps.ItemLength);
+        string Listing(int count, string written) => $$"""{"items":[{{string.Join(",", Enumerable.Repeat($"\"{written}\"", count))}}]}""";
+        Assert.True(Accepts(FieldsOf($$"""{"text":"{{text}}"}""", Criteria, NonGoals)));
+        Assert.False(Accepts(FieldsOf($$"""{"text":"{{text}}x"}""", Criteria, NonGoals)));
+        Assert.True(Accepts(FieldsOf(Objective, Listing(1, item), Listing(1, item))));
+        Assert.False(Accepts(FieldsOf(Objective, Listing(1, item + "x"), NonGoals)));
+        Assert.False(Accepts(FieldsOf(Objective, Criteria, Listing(1, item + "x"))));
+        Assert.True(Accepts(FieldsOf(Objective, Listing(ParcelCaps.ItemCount, "x"), Listing(ParcelCaps.ItemCount, "x"))));
+        Assert.False(Accepts(FieldsOf(Objective, Listing(ParcelCaps.ItemCount + 1, "x"), NonGoals)));
+        Assert.False(Accepts(FieldsOf(Objective, Criteria, Listing(ParcelCaps.ItemCount + 1, "x"))));
+
+        // the output describes the fields in the form the schema accepts, its caps as the schema enforces them, and what each should say
+        foreach (string named in new[] { "\"fields\"", "\"objective\"", "\"criteria\"", "\"non-goals\"", "{\"text\"", "{\"items\"" })
+        {
+            Assert.Contains(named, output, StringComparison.Ordinal);
+        }
+
+        foreach (int cap in new[] { ParcelCaps.TextLength, ParcelCaps.ItemLength, ParcelCaps.ItemCount })
+        {
+            Assert.Contains(cap.ToString(System.Globalization.CultureInfo.InvariantCulture), output, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("one outcome", output, StringComparison.Ordinal);
+        Assert.Contains("someone who did not write them can check", output, StringComparison.Ordinal);
+        Assert.Contains("non-goals that bound it", output, StringComparison.Ordinal);
     }
 
     [Fact]

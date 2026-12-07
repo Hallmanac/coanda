@@ -311,12 +311,16 @@ public sealed class DaemonSeedingTests
     /// A store that holds the discovery agent as main shipped it before its confinement, unconfined with the
     /// web tool, publishes the shipped one as its next version on the import a start performs, and the other
     /// four agents keep their hashes. A store that also holds it as first confined, before its persona
-    /// described the checkout, as a node that ran that build does, publishes it as the version after that.
+    /// described the checkout, as a node that ran that build does, publishes it as the version after that,
+    /// and so does a store whose latest discovery version is the agent as it shipped before each task it
+    /// proposes carried its fields.
     /// </summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Importing_the_module_into_a_store_holding_the_unconfined_discovery_agent_publishes_the_shipped_one_as_its_next_version_and_the_other_agents_keep_their_hashes(bool firstConfined)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Importing_the_module_into_a_store_holding_the_unconfined_discovery_agent_publishes_the_shipped_one_as_its_next_version_and_the_other_agents_keep_their_hashes(bool firstConfined, bool beforeFields)
     {
         using var temp = new TemporaryHome();
         AgentDefinition[] others = [SoftwareAgents.Build, SoftwareAgents.ReviewerAdversarial, SoftwareAgents.ReviewerConformance, SoftwareAgents.Fix];
@@ -330,6 +334,12 @@ public sealed class DaemonSeedingTests
         {
             await definitions.ImportAsync(SoftwareDefinitions.Artifact([ModuleDefinition.FromAgent(PreviousAgents.DiscoveryBeforeCheckoutPersona)]), CancellationToken.None);
             expected.Add("a56fe2bf0f1df54c");
+        }
+
+        if (beforeFields)
+        {
+            await definitions.ImportAsync(SoftwareDefinitions.Artifact([ModuleDefinition.FromAgent(PreviousAgents.DiscoveryBeforeFields)]), CancellationToken.None);
+            expected.Add("f2ce7bf6e567554b");
         }
 
         await definitions.ImportAsync(SoftwareDefinitions.Artifact(SoftwareDefinitions.All), CancellationToken.None);
