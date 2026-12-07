@@ -101,7 +101,8 @@ namespace Coanda.Daemon.Triggers;
 /// queue whose parcel is free proceeds, so a queue no release is left to start, as one an earlier daemon left
 /// behind a failed start, does not wait forever. Just before that, the followers of each end whose write to the
 /// follow queue failed before this start, kept in a document of their own per parcel (<see cref="UnwrittenFollows"/>),
-/// are decided again, so none is left unstarted for good.
+/// are decided again, so none is left unstarted for good. An end whose decision there waits for this node's claim
+/// on the parcel, or for the entries the parcel holds back, is decided once neither stands, without another start.
 /// </remarks>
 public sealed class TriggerLoop(
     IDocumentStore store,
@@ -134,6 +135,15 @@ public sealed class TriggerLoop(
 
     // The parcel whose held back entries are being handled again, which are not held back behind themselves.
     private Guid? replaying;
+
+    // The ends whose waiting followers an earlier daemon left unwritten, read at start before the record is handled up
+    // to the head it read, so an end left unwritten while it is handled is the next start's to decide again, not this one's.
+    private IReadOnlySet<Guid> keptAtStart = new HashSet<Guid>();
+
+    // The ends of keptAtStart whose decision at start waited, since this node's claim on the parcel was not yet held or
+    // the parcel held entries back, each with its project and parcel: the loop decides them again once neither stands.
+    private readonly HashSet<(string Project, Guid Parcel, Guid End)> keptWaiting = [];
+    private DateTimeOffset nextKeptLook = DateTimeOffset.MinValue;
 
     /// <summary>
     /// The principal a binding's start acts as: the Agent role, named for the binding and the entry event, by the id
@@ -231,10 +241,7 @@ public sealed class TriggerLoop(
         // The head of the record as the loop read it at start, which it handles up to before it resumes the
         // follow queues, so the resume never decides ahead of an entry already in the record.
         long? resumeAt = null;
-
-        // The ends whose waiting followers an earlier daemon left unwritten, read before the record is handled up to
-        // that head, so an end left unwritten while it is handled is the next start's to decide again, not this one's.
-        IReadOnlySet<Guid>? unwrittenAtStart = null;
+        bool keptRead = false;
         bool resumed = false;
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -242,7 +249,12 @@ public sealed class TriggerLoop(
             {
                 if (!resumed)
                 {
-                    unwrittenAtStart ??= await UnwrittenEndsAsync(cancellationToken);
+                    if (!keptRead)
+                    {
+                        keptAtStart = await UnwrittenEndsAsync(cancellationToken);
+                        keptRead = true;
+                    }
+
                     resumeAt ??= await store.Database.FetchHighestEventSequenceNumber(cancellationToken);
                     while (await HandlePageAsync(resumeAt.Value, cancellationToken))
                     {
@@ -251,7 +263,7 @@ public sealed class TriggerLoop(
                     resumed = true;
                     try
                     {
-                        await DecideUnwrittenAsync(unwrittenAtStart, cancellationToken);
+                        await DecideUnwrittenAsync(cancellationToken);
                     }
                     catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
                     {
@@ -279,6 +291,15 @@ public sealed class TriggerLoop(
                 catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
                 {
                     logger.LogError(failure, "The trigger loop could not handle again the entries it holds back; the next look tries again.");
+                }
+
+                try
+                {
+                    await DecideKeptWaitingAsync(cancellationToken);
+                }
+                catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
+                {
+                    logger.LogError(failure, "The trigger loop could not decide again the followers left unwritten that waited at start on their parcel; the next look tries again.");
                 }
 
                 await Task.Delay(PollInterval, clock, cancellationToken);
@@ -1056,7 +1077,7 @@ public sealed class TriggerLoop(
             {
                 try
                 {
-                    await DeferFollowsAsync(project, parent.ParcelId, waiting, cancellationToken);
+                    await DeferFollowsAsync(project, parent.ParcelId, waiting, keptEnds: null, cancellationToken);
                 }
                 catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
                 {
@@ -1399,9 +1420,13 @@ public sealed class TriggerLoop(
     /// Adds follows to the ones waiting on the parcel, after those already waiting and without
     /// repeating one, then moves every follow that closes the parcel behind every follow that does
     /// not, keeping each group's order: a closing follow that started first would leave the others
-    /// to be refused on a closed parcel.
+    /// to be refused on a closed parcel. With <paramref name="keptEnds"/>, the follows are the followers of an end
+    /// left unwritten, decided again, and they go ahead of every closing follow already waiting except those of
+    /// <paramref name="keptEnds"/>, which an earlier end's decision again put there: a later end's closing follow
+    /// waited behind them only because their write failed.
     /// </summary>
-    private async Task DeferFollowsAsync(string project, Guid parcelId, IReadOnlyList<PendingFollow> follows, CancellationToken cancellationToken)
+    private async Task DeferFollowsAsync(
+        string project, Guid parcelId, IReadOnlyList<PendingFollow> follows, IReadOnlySet<Guid>? keptEnds, CancellationToken cancellationToken)
     {
         if (FollowsDeferring is { } deferring)
         {
@@ -1411,7 +1436,10 @@ public sealed class TriggerLoop(
         await using IDocumentSession session = store.LightweightSession(project);
         DeferredFollows deferred = await session.LoadAsync<DeferredFollows>(parcelId, cancellationToken)
             ?? new DeferredFollows { Id = parcelId };
-        deferred.Pending = [.. deferred.Pending.Union(follows).OrderBy(follow => follow.Closes)];
+        List<PendingFollow> ahead = keptEnds is null
+            ? deferred.Pending
+            : [.. deferred.Pending.Where(follow => !follow.Closes || keptEnds.Contains(follow.ParentFlowRunId))];
+        deferred.Pending = [.. ahead.Union(follows).Union(deferred.Pending).OrderBy(follow => follow.Closes)];
         session.Store(deferred);
         await session.SaveChangesAsync(cancellationToken);
         logger.LogInformation(
@@ -1462,7 +1490,7 @@ public sealed class TriggerLoop(
             {
                 try
                 {
-                    await ResumeFollowQueueAsync(project, queue, cancellationToken);
+                    await ResumeFollowQueueAsync(project, queue, "at start", cancellationToken);
                 }
                 catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
                 {
@@ -1474,7 +1502,7 @@ public sealed class TriggerLoop(
         }
     }
 
-    private async Task ResumeFollowQueueAsync(string project, DeferredFollows queue, CancellationToken cancellationToken)
+    private async Task ResumeFollowQueueAsync(string project, DeferredFollows queue, string when, CancellationToken cancellationToken)
     {
         if (await HasLiveFlowRunAsync(project, queue.Id, cancellationToken))
         {
@@ -1484,22 +1512,22 @@ public sealed class TriggerLoop(
         if (await HasHeldBackAsync(project, queue.Id, cancellationToken))
         {
             logger.LogInformation(
-                "Parcel {Parcel} in project {Project} holds back entries, so its follow queue starts nothing at start.",
-                Ids.Short(queue.Id), project);
+                "Parcel {Parcel} in project {Project} holds back entries, so its follow queue starts nothing {When}.",
+                Ids.Short(queue.Id), project, when);
             return;
         }
 
         if (await StandingAsync(project, queue.Id, cancellationToken) is { } standing && !ClaimDecider.Triggers(standing, ownEvent: true))
         {
             logger.LogInformation(
-                "Parcel {Parcel} in project {Project} is not this node's to start a flow run on, so its follow queue starts nothing at start.",
-                Ids.Short(queue.Id), project);
+                "Parcel {Parcel} in project {Project} is not this node's to start a flow run on, so its follow queue starts nothing {When}.",
+                Ids.Short(queue.Id), project, when);
             return;
         }
 
         logger.LogInformation(
-            "Parcel {Parcel} in project {Project} has no live flow run, so its follow queue proceeds at start.",
-            Ids.Short(queue.Id), project);
+            "Parcel {Parcel} in project {Project} has no live flow run, so its follow queue proceeds {When}.",
+            Ids.Short(queue.Id), project, when);
         await ProceedAsync(project, queue.Id, queue, cancellationToken);
     }
 
@@ -1591,14 +1619,16 @@ public sealed class TriggerLoop(
 
     /// <summary>
     /// At start, once the loop has handled the record up to the head it read, and before the follow queues resume:
-    /// the followers of each of <paramref name="ends"/> kept unwritten (<see cref="UnwrittenFollows"/>) are decided
-    /// again, each end's in the order it decided them, as its first handling decided them
+    /// the followers of each end of <see cref="keptAtStart"/> kept unwritten (<see cref="UnwrittenFollows"/>) are
+    /// decided again, each end's in the order it decided them, as its first handling decided them
     /// (<see cref="DecideFollowersAsync"/>), so one that started since is passed over, and the ones that wait are
-    /// written to the parcel's follow queue, ahead of every follow there that closes the parcel. No trigger on the end
-    /// fires again: they fired when the end was first handled. An end failing is logged and stays kept for the next start.
+    /// written to the parcel's follow queue, ahead of every follow there that closes the parcel, other than the
+    /// followers of an earlier end decided again before them. No trigger on the end fires again: they fired when the
+    /// end was first handled. An end failing is logged and stays kept for the next start.
     /// </summary>
-    private async Task DecideUnwrittenAsync(IReadOnlySet<Guid> ends, CancellationToken cancellationToken)
+    private async Task DecideUnwrittenAsync(CancellationToken cancellationToken)
     {
+        IReadOnlySet<Guid> ends = keptAtStart;
         if (ends.Count == 0)
         {
             return;
@@ -1633,11 +1663,66 @@ public sealed class TriggerLoop(
     }
 
     /// <summary>
-    /// Decides again the followers of <paramref name="parentId"/>'s end kept unwritten on the parcel, and keeps for the
-    /// next start only what that decision could not settle (<see cref="UndecidedAsync"/>).
+    /// Decides again, once a look a <see cref="HeldBackInterval"/> at most, the followers of each end whose decision at
+    /// start waited (<see cref="keptWaiting"/>), after the loop has handled again the entries it held back. A parcel
+    /// whose ends were all decided then has its follow queue proceed as it does at start
+    /// (<see cref="ResumeFollowQueueAsync"/>), since no release may come to start the follows just written to it, nor
+    /// the closing follows that waited behind the ends. An end failing is logged and stays kept for the next start.
+    /// </summary>
+    private async Task DecideKeptWaitingAsync(CancellationToken cancellationToken)
+    {
+        DateTimeOffset now = clock.GetUtcNow();
+        if (keptWaiting.Count == 0 || now < nextKeptLook)
+        {
+            return;
+        }
+
+        nextKeptLook = now + HeldBackInterval;
+        foreach (IGrouping<(string Project, Guid Parcel), (string Project, Guid Parcel, Guid End)> parcel in keptWaiting
+            .GroupBy(kept => (kept.Project, kept.Parcel))
+            .ToList())
+        {
+            (string project, Guid parcelId) = parcel.Key;
+            foreach ((_, _, Guid parentId) in parcel)
+            {
+                try
+                {
+                    await DecideUnwrittenEndAsync(project, parcelId, parentId, cancellationToken);
+                }
+                catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
+                {
+                    logger.LogError(
+                        failure,
+                        "Deciding again the followers of the end of flow run {FlowRun} left unwritten on parcel {Parcel} in project {Project} failed, so they stay kept for the next start.",
+                        Ids.Short(parentId), Ids.Short(parcelId), project);
+                }
+            }
+
+            if (keptWaiting.Any(kept => kept.Project == project && kept.Parcel == parcelId))
+            {
+                continue;
+            }
+
+            DeferredFollows? queue;
+            await using (IQuerySession session = store.QuerySession(project))
+            {
+                queue = await session.LoadAsync<DeferredFollows>(parcelId, cancellationToken);
+            }
+
+            if (queue is not null)
+            {
+                await ResumeFollowQueueAsync(project, queue, "once the followers left unwritten on it are decided", cancellationToken);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Decides again the followers of <paramref name="parentId"/>'s end kept unwritten on the parcel, and keeps, in
+    /// their place, only what that decision could not settle (<see cref="UndecidedAsync"/>).
     /// </summary>
     private async Task DecideUnwrittenEndAsync(string project, Guid parcelId, Guid parentId, CancellationToken cancellationToken)
     {
+        keptWaiting.Remove((project, parcelId, parentId));
         List<PendingFollow> follows;
         await using (IQuerySession session = store.QuerySession(project))
         {
@@ -1659,7 +1744,7 @@ public sealed class TriggerLoop(
             return;
         }
 
-        current.Pending = [.. current.Pending.Where(p => p.ParentFlowRunId != parentId), .. undecided];
+        current.Pending = [.. current.Pending.Where(p => p.ParentFlowRunId != parentId || undecided.Contains(p))];
         if (current.Pending.Count == 0)
         {
             write.Delete<UnwrittenFollows>(parcelId);
@@ -1677,7 +1762,8 @@ public sealed class TriggerLoop(
     /// parcel, and gives the ones still to be decided at the next start. The parcel's claims are weighed as they stand
     /// now, for the end as this node recorded or imported it, as its first handling weighed them, except that nothing is
     /// held back, since holding the end back would handle it whole again, its triggers included: while this node's own
-    /// claim is not yet held, or the parcel holds entries back, the followers stay kept. On a parcel the claims no
+    /// claim is not yet held, or the parcel holds entries back, the followers stay kept, and the loop decides them again
+    /// once neither stands (<see cref="DecideKeptWaitingAsync"/>). On a parcel the claims no
     /// longer let this node start a flow run on, or with no such flow run or parcel, nothing starts and nothing is kept.
     /// Otherwise each follower is decided (<see cref="DecideFollowersAsync"/>), and the ones that wait are written to
     /// the parcel's follow queue; when that write fails again, they stay kept.
@@ -1698,8 +1784,9 @@ public sealed class TriggerLoop(
         if (await HasHeldBackAsync(project, parcelId, cancellationToken))
         {
             logger.LogInformation(
-                "Parcel {Parcel} in project {Project} holds back entries, so the followers of the end of flow run {FlowRun} left unwritten stay kept for the next start.",
+                "Parcel {Parcel} in project {Project} holds back entries, so the followers of the end of flow run {FlowRun} left unwritten stay kept until it holds none back.",
                 Ids.Short(parcelId), project, Ids.Short(parentId));
+            keptWaiting.Add((project, parcelId, parentId));
             return follows;
         }
 
@@ -1712,8 +1799,9 @@ public sealed class TriggerLoop(
                 return [];
             case ClaimStanding.NotYetHeld:
                 logger.LogInformation(
-                    "This node's claim on parcel {Parcel} in project {Project} is not yet held, so the followers of the end of flow run {FlowRun} left unwritten stay kept for the next start.",
+                    "This node's claim on parcel {Parcel} in project {Project} is not yet held, so the followers of the end of flow run {FlowRun} left unwritten stay kept until it is held or lost.",
                     Ids.Short(parcelId), project, Ids.Short(parentId));
+                keptWaiting.Add((project, parcelId, parentId));
                 return follows;
             case { } standing when !ClaimDecider.Triggers(standing, ownEnd):
                 logger.LogInformation(
@@ -1730,7 +1818,7 @@ public sealed class TriggerLoop(
 
         try
         {
-            await DeferFollowsAsync(project, parcelId, waiting, cancellationToken);
+            await DeferFollowsAsync(project, parcelId, waiting, keptAtStart, cancellationToken);
             return [];
         }
         catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
