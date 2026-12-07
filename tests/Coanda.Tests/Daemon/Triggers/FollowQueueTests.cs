@@ -228,6 +228,10 @@ public sealed class FollowQueueTests
         Assert.NotNull(queue);
         Assert.Equal([AlsoAfterBuild.Name, Merge], queue.Pending.Select(p => p.Flow));
 
+        // Follows that wait only behind a live flow run, and whose start never failed, are not held after a failed start.
+        Assert.Empty(await client.GetAsync<List<HeldView>>("/attention/held", None));
+        Assert.Empty(await client.GetAsync<List<HeldView>>($"/attention/held?project={Project}", None));
+
         // The held flow run's release starts the queue.
         await FlowRunDriver.StopAsync(client, Project, heldId, "release the parcel");
         await FlowRunDriver.MergedAsync(client, Project, parcelId, buildId);

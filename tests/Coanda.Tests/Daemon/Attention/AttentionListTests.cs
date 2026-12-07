@@ -8,6 +8,7 @@ using Coanda.Daemon.Attention;
 using Coanda.Daemon.FlowRuns;
 using Coanda.Daemon.Parcels;
 using Coanda.Daemon.Transport;
+using Coanda.Daemon.Triggers;
 using Coanda.Modules.Software;
 using Coanda.Tests.Daemon.FlowRuns;
 using Fisher;
@@ -115,6 +116,36 @@ public sealed class AttentionListTests
 
         await session.SaveChangesAsync(None);
     }
+
+    /// <summary>The flow of the follow <see cref="HeldFollowAsync"/> holds.</summary>
+    internal const string HeldFlow = "review";
+
+    /// <summary>
+    /// Adds a parcel titled <paramref name="title"/> in <paramref name="project"/>, runs a build on it to its end, and
+    /// writes the parcel's follow queue: a follow of <see cref="HeldFlow"/> after that end, held there after a start
+    /// that failed with <paramref name="failure"/> at <paramref name="failedAt"/>, and behind it a follow of the merge
+    /// whose start never failed. Gives the parcel's id and the ended build's.
+    /// </summary>
+    internal static async Task<(Guid ParcelId, Guid Followed)> HeldFollowAsync(
+        IDocumentStore store, TimeProvider clock, string project, string title, string failure, DateTimeOffset failedAt)
+    {
+        Parcel parcel = await new ParcelService(store, clock).AddAsync(Owner, project, "task", title, null, None);
+        var flowRuns = new FlowRunService(store, clock);
+        FlowRun followed = await flowRuns.StartAsync(Owner, project, parcel.Id, "build", None);
+        await flowRuns.EndAsync(Owner, project, followed.Id, SoftwareFlows.Build.Outcome, null, None);
+        await using IDocumentSession session = store.LightweightSession(project);
+        session.Store(new DeferredFollows
+        {
+            Id = parcel.Id,
+            Pending = [new PendingFollow(followed.Id, HeldFlow), new PendingFollow(followed.Id, "merge", Closes: true)],
+            Failures = [new FailedFollowStart(followed.Id, HeldFlow, failure, failedAt)],
+        });
+        await session.SaveChangesAsync(None);
+        return (parcel.Id, followed.Id);
+    }
+
+    private static async Task<IReadOnlyList<Guid>> HeldAsync(AttentionService attention, Principal principal, string? project) =>
+        [.. (await attention.HeldFollowsAsync(principal, project, None)).Select(f => f.ParcelId)];
 
     private static JsonElement Json(string json)
     {
@@ -292,6 +323,75 @@ public sealed class AttentionListTests
 
         Assert.Equal([seeded.Early, seeded.Middle, seeded.Late], await ListedAsync(attention, Loop, null));
         Assert.Equal([seeded.Early, seeded.Late], await ListedAsync(attention, Loop, Alpha));
+    }
+
+    [Fact]
+    public async Task A_follow_held_after_a_failed_start_is_listed_apart_from_the_paused_flow_runs_with_its_latest_failure()
+    {
+        using var temp = new TemporaryHome();
+        await using IDocumentStore store = await SeededStore.OpenAsync(temp.Home.DatabasePath, SoftwareDefinitions.All);
+        var clock = new Clock();
+        Seeded seeded = await SeedAsync(store, clock);
+        (Guid later, _) = await HeldFollowAsync(store, clock, Alpha, "Held later", "Later failure", Start.AddMinutes(50));
+        (Guid earlier, Guid earlierFollowed) = await HeldFollowAsync(store, clock, Beta, "Held earlier", "Earlier failure", Start.AddMinutes(40));
+
+        // A queue whose follows wait only behind a live flow run lists nothing, and neither does a failure kept for a
+        // follow no longer in the queue.
+        Parcel waiting = await new ParcelService(store, clock).AddAsync(Owner, Alpha, "task", "Only waiting", null, None);
+        await using (IDocumentSession session = store.LightweightSession(Alpha))
+        {
+            session.Store(new DeferredFollows
+            {
+                Id = waiting.Id,
+                Pending = [new PendingFollow(seeded.Ended, HeldFlow)],
+                Failures = [new FailedFollowStart(seeded.Ended, "gone", "A follow that left the queue", Start)],
+            });
+            await session.SaveChangesAsync(None);
+        }
+
+        var attention = new AttentionService(store);
+        IReadOnlyList<HeldFollow> held = await attention.HeldFollowsAsync(Owner, null, None);
+
+        Assert.Equal([earlier, later], held.Select(f => f.ParcelId));
+        HeldFollow first = held[0];
+        Assert.Equal(Beta, first.Project);
+        Assert.Equal("Held earlier", first.ParcelTitle);
+        Assert.Equal(HeldFlow, first.Flow);
+        Assert.Equal(earlierFollowed, first.FollowedFlowRunId);
+        Assert.Equal("Earlier failure", first.Failure);
+        Assert.Equal(Start.AddMinutes(40), first.FailedAt);
+        Assert.Equal(HeldFollow.RetrySentence, first.Retry);
+        Assert.Equal([later], await HeldAsync(attention, Owner, Alpha));
+
+        // The paused flow runs' list holds none of them.
+        Assert.Equal([seeded.Early, seeded.Middle, seeded.Late], await ListedAsync(attention, Owner, null));
+    }
+
+    [Fact]
+    public async Task A_module_and_a_session_are_answered_a_held_follow_only_in_a_project_they_may_read()
+    {
+        using var temp = new TemporaryHome();
+        await using IDocumentStore store = await SeededStore.OpenAsync(temp.Home.DatabasePath, SoftwareDefinitions.All);
+        var clock = new Clock();
+        Seeded seeded = await SeedAsync(store, clock);
+        (Guid alpha, _) = await HeldFollowAsync(store, clock, Alpha, "Held in alpha", "Failed in alpha", Start.AddMinutes(40));
+        (Guid beta, _) = await HeldFollowAsync(store, clock, Beta, "Held in beta", "Failed in beta", Start.AddMinutes(50));
+        await ProjectServices.Software(store, clock).SetModulesAsync(Owner, Beta, [], None);
+        var attention = new AttentionService(store);
+
+        Assert.Equal([alpha], await HeldAsync(attention, Software, null));
+        Assert.Equal([alpha], await HeldAsync(attention, Software, Alpha));
+        DomainException moduleRefused = await Assert.ThrowsAsync<DomainException>(() => attention.HeldFollowsAsync(Software, Beta, None));
+        Assert.Equal($"Module '{SoftwareSteps.Module}' is not switched on for project '{Beta}'; a module acts only in a project it is switched on for.", moduleRefused.Message);
+
+        var binding = new SessionBinding(Beta, seeded.Middle, Ids.New());
+        Principal session = Principal.ForSession(binding);
+        Assert.Equal([beta], await HeldAsync(attention, session, null));
+        Assert.Equal([beta], await HeldAsync(attention, session, Beta));
+        DomainException sessionRefused = await Assert.ThrowsAsync<DomainException>(() => attention.HeldFollowsAsync(session, Alpha, None));
+        Assert.StartsWith(SessionScope.BoundRule(binding), sessionRefused.Message, StringComparison.Ordinal);
+
+        Assert.Equal([alpha, beta], await HeldAsync(attention, Owner, null));
     }
 
     [Fact]

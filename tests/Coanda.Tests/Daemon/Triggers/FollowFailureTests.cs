@@ -4,6 +4,7 @@ using Coanda.Core.FlowRuns.Events;
 using Coanda.Core.Parcels.Events;
 using Coanda.Daemon.Api;
 using Coanda.Daemon.Api.Endpoints;
+using Coanda.Daemon.Attention;
 using Coanda.Daemon.Store;
 using Coanda.Daemon.Triggers;
 using Coanda.Modules.Software;
@@ -202,6 +203,98 @@ public sealed class FollowFailureTests
         Assert.Equal("closed", (await again.GetAsync<ParcelView>($"/parcels/{parcelId}?project={Project}", None)).Stage);
 
         await second.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_follower_held_after_a_failed_start_is_listed_with_its_latest_failure_across_a_restart_and_is_gone_once_it_starts()
+    {
+        using var temp = new TemporaryHome();
+        Guid parcelId;
+        Guid buildId;
+        const string FirstFailure = "The first daemon could not start it.";
+        const string SecondFailure = "The second daemon could not start it either.";
+        Task Fail(string flow, string message) =>
+            flow == AlsoAfterBuild.Name
+                ? throw new InvalidOperationException(message)
+                : Task.CompletedTask;
+
+        var queuedFailed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        DaemonOptions failing = new()
+        {
+            Executor = Scripts.CleanBuildExecutor(),
+            DirectFollowStarting = (start, _) => Fail(start.Flow, FirstFailure),
+            DeferredFollowStarting = (start, _) =>
+            {
+                if (start.Flow == AlsoAfterBuild.Name)
+                {
+                    queuedFailed.TrySetResult();
+                }
+
+                return Fail(start.Flow, FirstFailure);
+            },
+        };
+        await using (RunningDaemon first = await Daemons.StartAsync(temp.Home, failing, None))
+        {
+            using var client = new DaemonClient(temp.Home);
+            DateTimeOffset before = DateTimeOffset.UtcNow;
+            (parcelId, FlowRunView build) = await BuildAsync(first, client);
+            buildId = build.Id;
+            await queuedFailed.Task.WaitAsync(TestPatience.Bound);
+            IDocumentStore store = first.Services.GetRequiredService<IDocumentStore>();
+            long buildReleased = await ReleaseSequenceAsync(store, parcelId, buildId);
+            await FlowRunDriver.UntilAsync(async () => await PositionAsync(store) >= buildReleased, $"the trigger loop handles the release of flow run {buildId}");
+
+            // The merge waits behind the held follower and its start never failed, so only the held follower is listed.
+            HeldView held = Assert.Single(await client.GetAsync<List<HeldView>>("/attention/held", None));
+            Assert.Equal(HeldView.FollowKind, held.Kind);
+            Assert.Equal(Project, held.Project);
+            Assert.Equal(parcelId, held.ParcelId);
+            Assert.Equal("Build, then follow straight from the end", held.ParcelTitle);
+            HeldFollowView follow = Assert.IsType<HeldFollowView>(held.Follow);
+            Assert.Equal(AlsoAfterBuild.Name, follow.Flow);
+            Assert.Equal(buildId, follow.FollowedFlowRunId);
+            Assert.Equal(FirstFailure, follow.Failure);
+            Assert.InRange(follow.FailedAt, before, DateTimeOffset.UtcNow);
+            Assert.Equal(HeldFollow.RetrySentence, follow.Retry);
+            Assert.Equal([held], await client.GetAsync<List<HeldView>>($"/attention/held?project={Project}", None));
+
+            // No held follow is ever an entry of the paused flow runs' list.
+            Assert.Empty(await client.GetAsync<List<AttentionView>>("/attention", None));
+
+            await first.StopAsync(None);
+        }
+
+        // The second daemon's start retries the held follower, which fails again: it stays listed with that failure.
+        DaemonOptions failingAgain = new()
+        {
+            Executor = Scripts.CleanBuildExecutor(),
+            DeferredFollowStarting = (start, _) => Fail(start.Flow, SecondFailure),
+        };
+        await using (RunningDaemon second = await Daemons.StartAsync(temp.Home, failingAgain, None))
+        {
+            using var client = new DaemonClient(temp.Home);
+            await FlowRunDriver.UntilAsync(
+                async () => (await client.GetAsync<List<HeldView>>("/attention/held", None)).SingleOrDefault()?.Follow?.Failure == SecondFailure,
+                "the held follower is listed with the second daemon's failure");
+            HeldView held = Assert.Single(await client.GetAsync<List<HeldView>>("/attention/held", None));
+            Assert.Equal(AlsoAfterBuild.Name, held.Follow?.Flow);
+            Assert.Equal(buildId, held.Follow?.FollowedFlowRunId);
+            Assert.Equal(["build"], (await FlowRunDriver.OfParcelAsync(client, Project, parcelId)).Select(f => f.FlowName));
+
+            await second.StopAsync(None);
+        }
+
+        // Once it starts, it is no longer listed.
+        await using RunningDaemon third = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = Scripts.CleanBuildExecutor() }, None);
+        using var again = new DaemonClient(temp.Home);
+        await FlowRunDriver.FollowerAsync(again, Project, parcelId, buildId, AlsoAfterBuild.Name);
+        await FlowRunDriver.UntilAsync(
+            async () => (await again.GetAsync<List<HeldView>>("/attention/held", None)).Count == 0,
+            "the started follower leaves the held follows");
+        await FlowRunDriver.MergedAsync(again, Project, parcelId, buildId);
+        Assert.Empty(await again.GetAsync<List<HeldView>>("/attention/held", None));
+
+        await third.StopAsync(None);
     }
 
     private static async Task<(Guid ParcelId, FlowRunView Build)> BuildAsync(RunningDaemon daemon, DaemonClient client)

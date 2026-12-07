@@ -24,3 +24,37 @@ public sealed record AttentionView(
         paused.Project, paused.FlowRunId, paused.ParcelId, paused.ParcelTitle, paused.FlowName,
         paused.Step, paused.Reason, paused.Lever, paused.PausedAt);
 }
+
+/// <summary>
+/// An entry the attention query holds apart from the paused flow runs, as <c>GET /attention/held</c> carries it:
+/// its kind, the project and the parcel it is held on, and the members of its kind, in a member named for that kind
+/// and absent on an entry of any other. The one kind today is <see cref="FollowKind"/>, a follow held in its parcel's
+/// follow queue after a failed start, whose members are in <see cref="Follow"/>. A kind added later answers beside it
+/// under this route, in a member of its own, so a follow's members never change for it.
+/// </summary>
+public sealed record HeldView(
+    string Kind,
+    string Project,
+    Guid ParcelId,
+    string ParcelTitle,
+    HeldFollowView? Follow)
+{
+    /// <summary>The kind of a follow held after a failed start.</summary>
+    public const string FollowKind = "follow";
+
+    public static HeldView From(HeldFollow held) => new(
+        FollowKind, held.Project, held.ParcelId, held.ParcelTitle,
+        new HeldFollowView(held.Flow, held.FollowedFlowRunId, held.Failure, held.FailedAt, held.Retry));
+}
+
+/// <summary>
+/// A follow held in its parcel's follow queue after a failed start: the flow that follows, the id of the flow run whose
+/// end it follows, the message of its latest failed start and the time of that failure, and a sentence saying what
+/// tries it again.
+/// </summary>
+public sealed record HeldFollowView(
+    string Flow,
+    Guid FollowedFlowRunId,
+    string Failure,
+    DateTimeOffset FailedAt,
+    string Retry);

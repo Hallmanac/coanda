@@ -27,6 +27,13 @@ namespace Coanda.Daemon.Attention;
 /// document stored before this query existed would lack. A held parcel is listed only while its hold still
 /// stands: the parcel is open, has not moved since the entry that was held, and has had no flow run
 /// attached since.
+/// <para>
+/// Apart from those, it lists the follows held in a parcel's follow queue after a failed start
+/// (<see cref="HeldFollowsAsync"/>): a follow whose latest start failed for a reason other than a refusal, while it
+/// still waits in the queue. A follow that waits only behind a live flow run or behind another follow, and whose start
+/// has never failed, is not held, and a refused follower has left the queue. Held follows are never among the entries
+/// <see cref="ListAsync"/> gives, so the deliver-to-window step, which reads only those, never sends one.
+/// </para>
 /// </summary>
 /// <remarks>
 /// A Module principal is answered only for the projects its module is switched on for, and a session
@@ -43,10 +50,7 @@ public sealed class AttentionService(IDocumentStore store)
     /// </summary>
     public async Task<IReadOnlyList<AttentionEntry>> ListAsync(Principal principal, string? project, CancellationToken cancellationToken)
     {
-        CommandRegistry.Require("attention.list", principal);
-        IReadOnlyList<string> projects = project is null
-            ? [.. (await ProjectService.VisibleAsync(store, principal, cancellationToken)).Select(p => p.Name)]
-            : [await RequireReadableAsync(principal, project, cancellationToken)];
+        IReadOnlyList<string> projects = await ProjectsAsync(principal, project, cancellationToken);
 
         List<AttentionEntry> entries = [];
         foreach (string tenant in projects)
@@ -60,6 +64,61 @@ public sealed class AttentionService(IDocumentStore store)
             .ThenBy(p => p.Project, StringComparer.Ordinal)
             .ThenBy(p => p.FlowRunId)
             .ThenBy(p => p.ParcelId)];
+    }
+
+    /// <summary>
+    /// The follows held in a parcel's follow queue after a failed start, oldest failure first, under the same
+    /// project rules as <see cref="ListAsync"/>: in <paramref name="project"/> when it is given, and in every project
+    /// the principal may read otherwise. Each gives the message and time of its latest failed start.
+    /// </summary>
+    public async Task<IReadOnlyList<HeldFollow>> HeldFollowsAsync(Principal principal, string? project, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<string> projects = await ProjectsAsync(principal, project, cancellationToken);
+
+        List<HeldFollow> held = [];
+        foreach (string tenant in projects)
+        {
+            await using IQuerySession session = store.QuerySession(tenant);
+            IReadOnlyList<DeferredFollows> queues = await session.Query<DeferredFollows>().ToListAsync(cancellationToken);
+            foreach (DeferredFollows queue in queues)
+            {
+                List<FailedFollowStart> failures = [.. queue.Failures.Where(failure => queue.Pending.Any(failure.Of))];
+                if (failures.Count == 0)
+                {
+                    continue;
+                }
+
+                Parcel? parcel = await session.LoadAsync<Parcel>(queue.Id, cancellationToken);
+                held.AddRange(failures.Select(failure => new HeldFollow(
+                    tenant,
+                    queue.Id,
+                    parcel?.Title ?? string.Empty,
+                    failure.Flow,
+                    failure.ParentFlowRunId,
+                    failure.Message,
+                    failure.FailedAt,
+                    HeldFollow.RetrySentence)));
+            }
+        }
+
+        return [.. held
+            .OrderBy(f => f.FailedAt)
+            .ThenBy(f => f.Project, StringComparer.Ordinal)
+            .ThenBy(f => f.ParcelId)
+            .ThenBy(f => f.FollowedFlowRunId)
+            .ThenBy(f => f.Flow, StringComparer.Ordinal)];
+    }
+
+    /// <summary>
+    /// The projects a list answers <paramref name="principal"/> for: the one <paramref name="project"/> names, under
+    /// <see cref="RequireReadableAsync"/>, or every project the principal may read when it names none.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> ProjectsAsync(Principal principal, string? project, CancellationToken cancellationToken)
+    {
+        CommandRegistry.Require("attention.list", principal);
+        return project is null
+            ? [.. (await ProjectService.VisibleAsync(store, principal, cancellationToken)).Select(p => p.Name)]
+            : [await RequireReadableAsync(principal, project, cancellationToken)];
     }
 
     /// <summary>
