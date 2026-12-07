@@ -16,7 +16,7 @@ public sealed class BuildFlowInterpreterTests
         ?? throw new InvalidOperationException($"No step '{step}'.");
 
     /// <summary>
-    /// The review that can send work back: the first agent step on the clean path with a later
+    /// The review that can send work back: the first agent or group step on the clean path with a later
     /// transition to another step, and that transition.
     /// </summary>
     private static (string Review, FlowTransition ToFix) ReviewToFix()
@@ -25,7 +25,7 @@ public sealed class BuildFlowInterpreterTests
         {
             FlowStep step = Build.Step(name) ?? throw new InvalidOperationException($"No step '{name}'.");
             FlowTransition? back = step.Transitions.Skip(1).FirstOrDefault(t => Build.Step(t.Target) is not null);
-            if (step.IsAgentStep && back is not null)
+            if ((step.IsAgentStep || step.IsGroup) && back is not null)
             {
                 return (name, back);
             }
@@ -43,10 +43,13 @@ public sealed class BuildFlowInterpreterTests
     private static JsonDocument Answer(FlowTransition routing) =>
         JsonSerializer.SerializeToDocument(new Dictionary<string, JsonElement> { [routing.Field] = routing.Value });
 
-    /// <summary>Starts at the first step and answers each visit until the interpreter pauses or ends.</summary>
+    /// <summary>
+    /// Starts at the first step and answers each visit until the interpreter pauses or ends. A visit to a group
+    /// step enters its members, as the daemon does, so their spawns count, and its answer stands for the joined result.
+    /// </summary>
     private static (List<string> Visited, FlowRunMove Final, FlowRunPosition Last) Walk(Func<string, int, FlowTransition> answer)
     {
-        FlowRunPosition position = Interpreter.Start(Build);
+        FlowRunPosition position = Entered(Interpreter.Start(Build));
         List<string> visited = [position.Step];
         while (true)
         {
@@ -57,10 +60,15 @@ public sealed class BuildFlowInterpreterTests
                 return (visited, move, position);
             }
 
-            position = Interpreter.Apply(Build, position, go);
+            position = Entered(Interpreter.Apply(Build, position, go));
             visited.Add(position.Step);
         }
     }
+
+    private static FlowRunPosition Entered(FlowRunPosition position) =>
+        Build.Step(position.Step) is { IsGroup: true }
+            ? Interpreter.EnterMembers(Build, position)
+            : position;
 
     [Fact]
     public void Success_at_every_step_reaches_end_with_the_outcome_and_never_enters_fix()
