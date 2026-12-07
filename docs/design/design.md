@@ -695,9 +695,13 @@ flow follows starts a flow run of that flow on the same parcel, with a depth cap
 shares. The followers of one end start one at a time, those whose flow may close the parcel (by its own
 resolution or one a transition to end names) last, and a closing follower also waits
 behind every follow already waiting on the parcel, whichever end that follow came from, while a
-follower that does not close is not held back by follows of an earlier end. A waiting follow whose
-start is refused or fails leaves the parcel's queue and the next one goes on, and when the daemon
-starts, a queue whose parcel has no live flow run proceeds as a release would make it.
+follower that does not close is not held back by follows of an earlier end. A follow whose start is
+refused, straight from the end or from the parcel's queue, is passed over and the next one goes on,
+since a rule would refuse it again. A follow whose start fails for any other reason keeps its place in
+the queue, so every follow behind it waits, a closing one included, and the parcel is not closed past
+it; the next release of the parcel's live flow run starts it again, and when the daemon starts, a queue
+whose parcel has no live flow run proceeds as a release would make it. A follow already started is
+passed over rather than started twice.
 
 The interpreter is a pure function: given the flow, the position, and the answer just
 returned, it returns the next move (go to, pause, end). Every flow run records the content hash of its
