@@ -793,7 +793,18 @@ carries, such as its objective and criteria, recorded in the same save that crea
 rules a set-field is held to, so it can leave refine with no person typing them. A derived task may also
 be created blocked by earlier tasks of the list it is derived from, so its build flow waits for them to
 complete, while a flow bound to refine, the stage it is created at, would not be held back. Fields are gated: an
-objective and criteria to leave refine, a PR to leave build. The build flow ends when its pull
+objective and criteria to leave refine, a PR to leave build. A person runs the refine flow on a task in
+refine to check it against the code (`coa flow start refine --parcel <id>`); no stage binds it. Its
+agent reads the task's objective, criteria, non-goals, and origin against a read-only checkout of the
+task's repo, and the flow run ends with its verdict, the outcome refined or needs-work, and leaves the
+task open at refine with those fields as they were. The person's own move to build after that flow run
+ends is what starts the build flow, through the required-fields gate; a person who wants to build before
+it ends stops the refine flow run first, since a parcel with a live flow run is moved only by that flow
+run's own steps. In a project without exactly one repo, a refine run pauses at its checkout step: in a
+project with several, until the task's repos field names one, which is what the checkout step the
+discovery flow also runs does for a task (an idea declares no repos field, so its checkout makes none
+and the discovery agent goes on without one); in a project with none, until a person stops it. The
+build flow ends when its pull
 request opens: it opens the PR,
 moves the task to review, and ends with the outcome pr-opened. The merge is its own flow that
 follows. It first waits for a person, at a wait-for-human step whose lever says where to read the pull
@@ -1755,7 +1766,10 @@ the project's repository, the read-only checkout of the primary branch that the 
 makes when the project has a single repository to check out (otherwise the step makes none, the agent's
 work path holds only its `.coanda` folder, and its persona tells it to report that it could not read
 the code rather than treat the project as empty), and the discovery agent is confined and holds only read and search, so its session is offered
-no shell and no web tool, and the tool guard judges its file tools by the confined rules. The
+no shell and no web tool, and the tool guard judges its file tools by the confined rules. The module
+also ships the refine flow and the refine agent, which a person starts on a task by hand (section 8):
+the flow runs the same checkout step on the task's repo before its agent step, and the refine agent is
+confined to read and search as the discovery agent is. The
 checkout's files, AGENTS.md among them, are the owner's own repository text, which the agent follows
 as its persona tells it to: as guidance, except where it conflicts with the answer it is asked to
 give, its prohibitions, or the scope of the work it was given. `FlowRunWorkers` stays in the core, in
@@ -1771,8 +1785,8 @@ the primary branch has moved ahead of, while it holds a watch for that kind. Its
 `software/review-requested`: it records one for each open pull request in one of the project's GitHub repos
 that asks the account the project's GitHub token acts as to review it, while it holds a watch for that
 kind; the event names no parcel, and no shipped trigger starts a flow on it yet. So at this commit the
-module ships five flows (build, merge, discovery, review-on-assignment, and rebase), six agents (build,
-reviewer-adversarial, reviewer-conformance, fix, discovery, and window), one trigger
+module ships six flows (build, merge, discovery, review-on-assignment, rebase, and refine), seven agents
+(build, reviewer-adversarial, reviewer-conformance, fix, discovery, refine, and window), one trigger
 (`rebase-on-base-moved`), two event kinds (`software/base-moved` and `software/review-requested`), and
 eight steps (worktree, gates, review-diff, open-pr, gated-merge, rebase, checkout, and pull-request-diff);
 no shipped flow uses the pull-request-diff step yet.
