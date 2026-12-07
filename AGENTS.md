@@ -50,7 +50,10 @@ code, and `decisions.md` in its worktree carries the binding rules.
   `skills` folder when it has one, one folder per skill holding a `SKILL.md`
   (`Modules/ModuleArtifact.cs`, held by module in `Modules/ModuleSkills.cs`). An agent step whose agent
   names a skill gets that skill's folder written into `.coanda/skills/` in its work directory
-  (`Executors/SessionFiles.cs`).
+  (`Executors/SessionFiles.cs`). A group's members run at the same time, and each member's session
+  keeps its files (parcel record, prompt, persona, skills, and session-source copies) in a folder of
+  its own, `.coanda/members/<visit>/<member>-<name>/`, rather than directly under `.coanda/`
+  (`Executors/SessionFolder.cs`).
 - `src/Coanda.Sdk`: the module SDK, referencing no other Coanda project: the module API's
   contract types, the interface an in-process module answers the module API's calls through, a
   client for the core's loopback API, the command runner and git wrapper, which the daemon uses
