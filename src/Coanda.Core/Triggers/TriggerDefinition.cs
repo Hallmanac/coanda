@@ -41,8 +41,9 @@ public sealed record TriggerDefinition
 
     /// <summary>
     /// Content hash of the definition, over its canonical form, in which the filters, and the fields a
-    /// create-parcel target fills, are taken in ordinal order of their names, so listing them in another
-    /// order does not change it, and an empty map of fields is left out as an absent one is.
+    /// create-parcel target fills and the fixed values it sets, are taken in ordinal order of their names,
+    /// so listing them in another order does not change it, and an empty map of filled fields or of fixed
+    /// values is left out as an absent one is.
     /// </summary>
     [JsonIgnore]
     public string Hash => Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(Canonical(this))))[..16];
