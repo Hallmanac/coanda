@@ -1,26 +1,36 @@
 <Project>
 
   <!--
-    The software module's definition files are copied with PreserveNewest into every project that builds
-    on the module, which never deletes a file. A definition file deleted or renamed in the module would
-    otherwise stay beside the daemon and keep being imported at start, so after the copy this removes
-    any file under modules/software/definitions/ in the output that the module no longer has.
+    Each module's definition files are copied with PreserveNewest into every project that builds on the
+    module, which never deletes a file. A definition file deleted or renamed in a module would otherwise
+    stay beside the daemon and keep being imported at start, so after the copy this removes any file
+    under modules/<module>/definitions/ in the output that the module no longer has. A module that ships
+    a definitions folder gets an item here, its include naming the folder name under modules/ that its
+    project file links its definitions to, and its Source the folder they come from.
   -->
-  <PropertyGroup>
-    <_SoftwareModuleDefinitionsSource>$(MSBuildThisFileDirectory)src/Coanda.Modules.Software/definitions/</_SoftwareModuleDefinitionsSource>
-  </PropertyGroup>
+  <ItemGroup>
+    <_CoandaModuleDefinitions Include="software" Source="$(MSBuildThisFileDirectory)src/Coanda.Modules.Software/definitions/" />
+    <_CoandaModuleDefinitions Include="record" Source="$(MSBuildThisFileDirectory)src/Coanda.Modules.Record/definitions/" />
+  </ItemGroup>
 
-  <Target Name="PruneSoftwareModuleDefinitions" AfterTargets="CopyFilesToOutputDirectory">
+  <!-- Batched once per module; items persist across batches, so each batch clears its own first. -->
+  <Target Name="PruneModuleDefinitions" AfterTargets="CopyFilesToOutputDirectory" Outputs="%(_CoandaModuleDefinitions.Identity)">
     <PropertyGroup>
-      <_SoftwareModuleDefinitionsOutput>$([System.IO.Path]::GetFullPath($([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(OutDir)', 'modules/software/definitions/'))))</_SoftwareModuleDefinitionsOutput>
+      <_ModuleDefinitionsSource>%(_CoandaModuleDefinitions.Source)</_ModuleDefinitionsSource>
+      <_ModuleDefinitionsOutput>$([System.IO.Path]::GetFullPath($([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(OutDir)', 'modules/%(_CoandaModuleDefinitions.Identity)/definitions/'))))</_ModuleDefinitionsOutput>
     </PropertyGroup>
-    <ItemGroup Condition="Exists('$(_SoftwareModuleDefinitionsOutput)')">
-      <_SoftwareModuleDefinitionSource Include="$(_SoftwareModuleDefinitionsSource)**/*.json" />
-      <_SoftwareModuleDefinitionExpected Include="@(_SoftwareModuleDefinitionSource->'$(_SoftwareModuleDefinitionsOutput)%(RecursiveDir)%(Filename)%(Extension)')" />
-      <_SoftwareModuleDefinitionStale Include="$(_SoftwareModuleDefinitionsOutput)**/*" Exclude="@(_SoftwareModuleDefinitionExpected)" />
+    <ItemGroup>
+      <_ModuleDefinitionSource Remove="@(_ModuleDefinitionSource)" />
+      <_ModuleDefinitionExpected Remove="@(_ModuleDefinitionExpected)" />
+      <_ModuleDefinitionStale Remove="@(_ModuleDefinitionStale)" />
     </ItemGroup>
-    <Delete Files="@(_SoftwareModuleDefinitionStale)" Condition="'@(_SoftwareModuleDefinitionStale)' != ''" />
-    <Message Importance="normal" Text="Removed stale software module definition '%(_SoftwareModuleDefinitionStale.Identity)'." Condition="'@(_SoftwareModuleDefinitionStale)' != ''" />
+    <ItemGroup Condition="Exists('$(_ModuleDefinitionsOutput)')">
+      <_ModuleDefinitionSource Include="$(_ModuleDefinitionsSource)**/*.json" />
+      <_ModuleDefinitionExpected Include="@(_ModuleDefinitionSource->'$(_ModuleDefinitionsOutput)%(RecursiveDir)%(Filename)%(Extension)')" />
+      <_ModuleDefinitionStale Include="$(_ModuleDefinitionsOutput)**/*" Exclude="@(_ModuleDefinitionExpected)" />
+    </ItemGroup>
+    <Delete Files="@(_ModuleDefinitionStale)" Condition="'@(_ModuleDefinitionStale)' != ''" />
+    <Message Importance="normal" Text="Removed stale module definition '%(_ModuleDefinitionStale.Identity)'." Condition="'@(_ModuleDefinitionStale)' != ''" />
   </Target>
 
 </Project>
