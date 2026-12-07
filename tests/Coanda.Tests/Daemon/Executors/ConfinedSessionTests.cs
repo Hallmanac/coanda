@@ -97,6 +97,46 @@ public sealed class ConfinedSessionTests : IDisposable
         Assert.DoesNotContain(start.Environment.Keys, key => access.Variables.Keys.Any(name => Is(key, name)));
     }
 
+    /// <summary>
+    /// The session the adapter builds for the shipped reviewer-assigned definition, which reads a pull request
+    /// someone outside the build flow wrote: only the file reading tools, offered and pre-approved, every call
+    /// guarded by the confined rule, no setting source and no MCP server loaded, and no GitHub login or coa token
+    /// in its environment, even when the daemon's own environment holds them.
+    /// </summary>
+    [Fact]
+    public async Task The_shipped_assigned_reviewers_session_reads_files_only_loads_no_settings_or_mcp_server_and_holds_no_github_or_coa_token()
+    {
+        using FakeClaude fake = Fake(FakeClaude.Answering("""{"verdict":"clean","findings":[]}""", 0.1m, 0.1m));
+        var access = new SessionAccess("issued-session-token", temp.Home.Path, Project);
+        string[] github = ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"];
+        Dictionary<string, string> inherited = Inherited(fake, [.. github.Select(name => (name, "inherited-github-token")), .. access.Variables.Select(v => (v.Key, v.Value))]);
+        ClaudeCodeExecutor executor = fake.Executor(temp.Home, inherited);
+        AgentDefinition reviewer = SoftwareAgents.ReviewerAssigned;
+
+        SessionHandle handle = await executor.SpawnAsync(reviewer, "context", WorkDirectory, Caps, reviewer.ResolveAnswerSchema(), null, access, None);
+        await executor.CollectAsync(handle, None);
+
+        FakeClaude.Start start = Assert.Single(fake.Starts);
+        Assert.Equal("Read,Glob,Grep", start.After("--tools"));
+        JsonElement settings = Settings(start);
+        Assert.Equal(["Read", "Glob", "Grep"], settings.GetProperty("permissions").GetProperty("allow").EnumerateArray().Select(a => a.GetString()));
+        Assert.Equal("*", settings.GetProperty("hooks").GetProperty("PreToolUse")[0].GetProperty("matcher").GetString());
+        Assert.True(GuardOf(start).Confined);
+
+        Assert.Equal(string.Empty, start.After("--setting-sources"));
+        Assert.Contains("--strict-mcp-config", start.Arguments);
+        Assert.DoesNotContain("--mcp-config", start.Arguments);
+
+        Assert.True(inherited.Keys.Intersect(access.Variables.Keys).Any(), "the daemon's own environment holds the session's coa token");
+        foreach (string name in github.Concat(access.Variables.Keys))
+        {
+            // each check names the variable, name, as its reason
+            Assert.DoesNotContain(start.Environment.Keys, key => Is(key, name));
+        }
+
+        OnlyListed(start, inherited);
+    }
+
     [Fact]
     public async Task A_confined_spawn_with_a_profile_carries_its_config_directory_and_no_credential_variable()
     {
