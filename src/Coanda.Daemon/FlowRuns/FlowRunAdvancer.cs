@@ -108,7 +108,10 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
     private readonly Dictionary<Guid, Worker> workers = [];
     private readonly FlowRunWorkers flowRunWorkers;
 
-    /// <summary>The flow runs whose session the start-up sweep left running for the flow run's first advance to reattach.</summary>
+    /// <summary>
+    /// The flow runs whose session the start-up sweep left running for the flow run's first advance to reattach,
+    /// each kept until a pass over the flow run has read it, so a pass that fails before then leaves it to the next.
+    /// </summary>
     private readonly HashSet<Guid> claimedAtStart = [];
 
     /// <summary>
@@ -594,22 +597,42 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
 
     private async Task AdvanceAsync(string project, Guid flowRunId, CancellationToken cancellationToken)
     {
-        if (advancing is { } advance)
-        {
-            await advance(flowRunId, cancellationToken);
-        }
-
         Principal principal = PrincipalFor(flowRunId);
+
+        // A flow run the start-up sweep claimed keeps the claim until a pass has read it, so a pass that
+        // fails before its first read leaves the claim to the pass that advances it again.
         bool claimed;
         lock (gate)
         {
-            claimed = claimedAtStart.Remove(flowRunId);
+            claimed = claimedAtStart.Contains(flowRunId);
+        }
+
+        if (advancing is { } advance)
+        {
+            await advance(flowRunId, cancellationToken);
         }
 
         bool moving = true;
         while (moving)
         {
             FlowRun? flowRun = await flowRuns.ShowAsync(principal, project, flowRunId, cancellationToken);
+            if (claimed)
+            {
+                // Paused or stopped by a person after the start-up sweep left its session running, and
+                // before any watch was there for that pause or stop to end.
+                if (flowRun is { Status: FlowRunStatus.Paused or FlowRunStatus.Stopped })
+                {
+                    await EndClaimedSessionAsync(principal, project, flowRun, cancellationToken);
+                }
+
+                lock (gate)
+                {
+                    claimedAtStart.Remove(flowRunId);
+                }
+
+                claimed = false;
+            }
+
             if (flowRun is { Status: FlowRunStatus.Ended or FlowRunStatus.Stopped })
             {
                 await StopHeldDispatchAsync(flowRun, cancellationToken);
@@ -618,17 +641,8 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
 
             if (flowRun is not { Status: FlowRunStatus.Running })
             {
-                // Paused or stopped by a person after the start-up sweep left its session running,
-                // and before any watch was there for that pause or stop to end.
-                if (claimed && flowRun is not null)
-                {
-                    await EndClaimedSessionAsync(principal, project, flowRun, cancellationToken);
-                }
-
                 return;
             }
-
-            claimed = false;
 
             try
             {
