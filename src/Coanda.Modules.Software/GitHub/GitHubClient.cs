@@ -90,6 +90,9 @@ public sealed class GitHubClient
     /// <summary>How many entries a listing asks GitHub for on each page, the most it gives.</summary>
     private const int PageSize = 100;
 
+    /// <summary>The type of the issue event GitHub records when a review is requested.</summary>
+    private const string ReviewRequestedEvent = "review_requested";
+
     /// <summary>The pull request numbered <paramref name="number"/> in <paramref name="repository"/>, as a merge inspects it.</summary>
     public async Task<GitHubPullRequestState> PullRequestAsync(GitHubRepository repository, int number, string token, CancellationToken cancellationToken)
     {
@@ -161,6 +164,60 @@ public sealed class GitHubClient
             if (listed.Count < PageSize)
             {
                 return statuses;
+            }
+        }
+    }
+
+    /// <summary>The account <paramref name="token"/> acts as: <c>GET /user</c>.</summary>
+    public async Task<GitHubAccount> AccountAsync(string token, CancellationToken cancellationToken)
+    {
+        const string path = "user";
+        AccountDocument document = await GetAsync<AccountDocument>(path, token, cancellationToken);
+        return document.ToAccount() ?? throw new HttpRequestException($"GitHub answered GET {path} with no account id or login.");
+    }
+
+    /// <summary>
+    /// Every pull request GitHub lists open in <paramref name="repository"/>, every page read, each with its
+    /// base repository and the numeric ids of the accounts requested to review it. A team requested to review
+    /// is not an account and is not among them.
+    /// </summary>
+    public async Task<IReadOnlyList<GitHubOpenPullRequest>> OpenPullRequestsAsync(GitHubRepository repository, string token, CancellationToken cancellationToken)
+    {
+        List<GitHubOpenPullRequest> pullRequests = [];
+        for (int page = 1; ; page++)
+        {
+            string path = $"{PathOf(repository)}/pulls?state=open&per_page={PageSize}&page={page}";
+            List<ListedPullRequestDocument> listed = await GetAsync<List<ListedPullRequestDocument>>(path, token, cancellationToken);
+            pullRequests.AddRange(listed.Select(p => new GitHubOpenPullRequest(
+                p.Number,
+                p.State ?? string.Empty,
+                p.Base?.Repo?.FullName,
+                [.. (p.RequestedReviewers ?? []).Select(r => r.Id)])));
+            if (listed.Count < PageSize)
+            {
+                return pullRequests;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Every issue event of type <c>review_requested</c> on the pull request numbered <paramref name="number"/>
+    /// in <paramref name="repository"/>, every page of its issue events read, each with its own id, the account
+    /// requested when an account was, and the account that requested it when GitHub names one.
+    /// </summary>
+    public async Task<IReadOnlyList<GitHubReviewRequest>> ReviewRequestsAsync(GitHubRepository repository, int number, string token, CancellationToken cancellationToken)
+    {
+        List<GitHubReviewRequest> requests = [];
+        for (int page = 1; ; page++)
+        {
+            string path = $"{PathOf(repository)}/issues/{number}/events?per_page={PageSize}&page={page}";
+            List<IssueEventDocument> listed = await GetAsync<List<IssueEventDocument>>(path, token, cancellationToken);
+            requests.AddRange(listed
+                .Where(e => string.Equals(e.Event, ReviewRequestedEvent, StringComparison.Ordinal))
+                .Select(e => new GitHubReviewRequest(e.Id, e.RequestedReviewer?.Id, e.ReviewRequester?.ToAccount())));
+            if (listed.Count < PageSize)
+            {
+                return requests;
             }
         }
     }
@@ -305,6 +362,30 @@ public sealed class GitHubClient
         [property: JsonPropertyName("sha")] string? Sha,
         [property: JsonPropertyName("merged")] bool? Merged,
         [property: JsonPropertyName("message")] string? Message);
+
+    private sealed record AccountDocument(
+        [property: JsonPropertyName("id")] long? Id,
+        [property: JsonPropertyName("login")] string? Login)
+    {
+        public GitHubAccount? ToAccount() =>
+            this is { Id: { } id, Login: { Length: > 0 } login }
+                ? new GitHubAccount(id, login)
+                : null;
+    }
+
+    private sealed record ListedPullRequestDocument(
+        [property: JsonPropertyName("number")] int Number,
+        [property: JsonPropertyName("state")] string? State,
+        [property: JsonPropertyName("base")] BranchDocument? Base,
+        [property: JsonPropertyName("requested_reviewers")] List<ReviewerDocument>? RequestedReviewers);
+
+    private sealed record ReviewerDocument([property: JsonPropertyName("id")] long Id);
+
+    private sealed record IssueEventDocument(
+        [property: JsonPropertyName("id")] long Id,
+        [property: JsonPropertyName("event")] string? Event,
+        [property: JsonPropertyName("requested_reviewer")] AccountDocument? RequestedReviewer,
+        [property: JsonPropertyName("review_requester")] AccountDocument? ReviewRequester);
 
     private sealed record PullRequestDocument(
         [property: JsonPropertyName("number")] int Number,
