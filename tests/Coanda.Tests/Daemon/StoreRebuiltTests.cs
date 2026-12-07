@@ -157,9 +157,11 @@ public sealed class StoreRebuiltTests
         // - the refine flow and the refine agent, which main never shipped, as their first versions;
         // - the window agent, which main never shipped, as its first version;
         // - the window delivery type, the courier flow, and the courier trigger, which main never shipped, as their first versions;
+        // - the review-on-assignment flow as its next version, since it has come to run the pull request diff step before the
+        //   confined reviewer on a review parcel, and the review type and that reviewer, which main never shipped, as their first versions;
         // - and the record module's decision and lesson types, which main never shipped, as their first versions.
         List<Definition> held = await HeldAsync(store);
-        Assert.Equal(35, held.Count);
+        Assert.Equal(38, held.Count);
         Definition task = held.Where(d => d.Kind == DefinitionKind.ParcelType && d.Name == "task").MaxBy(d => d.VersionNumber)
             ?? throw new InvalidOperationException("No task type.");
         Assert.Equal((DefinitionScope.Module, SoftwareTypes.Task.Hash, DefinitionStatus.Published), (task.Scope, task.ContentHash, task.Status));
@@ -198,12 +200,20 @@ public sealed class StoreRebuiltTests
         Assert.Equal((1, DefinitionScope.Module, SoftwareFlows.Courier.Hash), (courier.VersionNumber, courier.Scope, courier.ContentHash));
         Definition courierTrigger = Assert.Single(held, d => d.Kind == DefinitionKind.Trigger && d.Name == SoftwareDefinitions.CourierOnAttention.Name);
         Assert.Equal((1, DefinitionScope.Module, SoftwareDefinitions.CourierOnAttention.Hash), (courierTrigger.VersionNumber, courierTrigger.Scope, courierTrigger.ContentHash));
+        List<Definition> reviewFlows = [.. held.Where(d => d.Kind == DefinitionKind.Flow && d.Name == SoftwareFlows.ReviewOnAssignment.Name).OrderBy(d => d.VersionNumber)];
+        Assert.Equal(
+            [(1, PreviousFlows.ReviewOnAssignmentBeforeDiff.Hash, DefinitionStatus.Published), (2, SoftwareFlows.ReviewOnAssignment.Hash, DefinitionStatus.Published)],
+            reviewFlows.Select(d => (d.VersionNumber, d.ContentHash, d.Status)));
+        Definition reviewType = Assert.Single(held, d => d.Kind == DefinitionKind.ParcelType && d.Name == SoftwareTypes.Review.Name);
+        Assert.Equal((1, DefinitionScope.Module, SoftwareTypes.Review.Hash), (reviewType.VersionNumber, reviewType.Scope, reviewType.ContentHash));
+        Definition reviewerAssigned = Assert.Single(agents, d => d.Name == SoftwareAgents.ReviewerAssigned.Name);
+        Assert.Equal((1, SoftwareAgents.ReviewerAssigned.Hash, DefinitionStatus.Published), (reviewerAssigned.VersionNumber, reviewerAssigned.ContentHash, reviewerAssigned.Status));
         Definition[] record = [.. held.Where(d => d.Module == RecordDefinitions.Manifest.Name)];
         Assert.Equivalent(
             RecordDefinitions.All.Select(d => (d.Kind, d.Name, d.ContentHash, 1, DefinitionScope.Module)),
             record.Select(d => (d.Kind, d.Name, d.ContentHash, d.VersionNumber, d.Scope)),
             strict: true);
-        Definition[] started = [task, build, merge, rebase, refineFlow, refineAgent, trigger, windowDelivery, courier, courierTrigger, ideas[1], discoveries[1], .. agents.Where(d => d.VersionNumber == 2), window, .. record];
+        Definition[] started = [task, build, merge, rebase, refineFlow, refineAgent, trigger, windowDelivery, courier, courierTrigger, ideas[1], discoveries[1], reviewFlows[1], reviewType, reviewerAssigned, .. agents.Where(d => d.VersionNumber == 2), window, .. record];
 
         // What main recorded in shipped scope the rebuild wrote as the software module's, at version 0.1.0, with the content and hash it was stored with.
         List<Definition> recorded = [.. held.Where(d => !started.Contains(d) && d.Scope == DefinitionScope.Module)];

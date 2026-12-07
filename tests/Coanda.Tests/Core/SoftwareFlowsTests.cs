@@ -66,7 +66,7 @@ public sealed class SoftwareFlowsTests
             ("merge", "task", "merged", ["merged"]),
             ("rebase", "task", "rebased", ["rebased"]),
             ("discovery", "idea", "parcels-derived", ["carried-forward", "parcels-derived", "stopped"]),
-            ("review-on-assignment", "task", "report-produced", ["report-produced"]),
+            ("review-on-assignment", "review", "report-produced", ["report-produced"]),
             ("refine", "task", "refined", ["needs-work", "refined"]),
         ];
 
@@ -451,7 +451,9 @@ public sealed class SoftwareFlowsTests
         Assert.Equal("abe00b1f353b1872", PreviousFlows.DiscoveryBeforeGate.Hash);
         // the discovery flow as main shipped it before its derive-parcels step named the step it derives from
         Assert.Equal("c8b01e99a6cc7916", PreviousFlows.DiscoveryBeforeDerive.Hash);
-        Assert.Equal("fabaabb2eb82ff10", SoftwareFlows.ReviewOnAssignment.Hash);
+        Assert.Equal("632359b350bf4f4e", SoftwareFlows.ReviewOnAssignment.Hash);
+        // the review-on-assignment flow as main shipped it before it ran the pull request diff step
+        Assert.Equal("fabaabb2eb82ff10", PreviousFlows.ReviewOnAssignmentBeforeDiff.Hash);
         Assert.Equal("daf95e36659622d6", SoftwareFlows.Merge.Hash);
         // the merge flow as main shipped it before its hold
         Assert.Equal("3ea9bf7b75a6e9f4", PreviousFlows.MergeBeforeHold.Hash);
@@ -521,16 +523,26 @@ public sealed class SoftwareFlowsTests
     }
 
     [Fact]
-    public void The_review_on_assignment_flow_is_one_agent_step_whose_answers_both_end()
+    public void The_review_on_assignment_flow_checks_the_pull_request_out_then_runs_the_confined_reviewer_and_closes_the_review_as_reviewed_on_either_verdict()
     {
         Flow review = SoftwareFlows.ReviewOnAssignment;
 
-        Assert.Single(review.Steps);
-        FlowStep step = review.First!;
-        Assert.Equal("reviewer-adversarial", step.Agent);
-        Assert.Equal("review", step.AnswerSchema);
-        Assert.Equal(Flow.End, Next(review, step.Name, "clean"));
-        Assert.Equal(Flow.End, Next(review, step.Name, "not-clean"));
+        Assert.Equal(["review"], review.Accepts);
+        Assert.Equal(["pull-request-diff", "review"], review.Steps.Select(s => s.Name));
+        Assert.Equal(SoftwareSteps.PullRequestDiff, review.First!.SystemStep);
+        Assert.Equal("review", Next(review, "pull-request-diff", "done"));
+        Assert.Equal(["done"], review.First.Transitions.Select(t => t.Value.GetString()));
+
+        FlowStep step = review.Step("review")!;
+        Assert.Equal(("reviewer-assigned", "review"), (step.Agent, step.AnswerSchema));
+        Assert.Equal(["clean", "not-clean"], step.Transitions.Select(t => t.Value.GetString()));
+        // both verdicts end the flow run with the flow's own outcome, and the flow closes the parcel as reviewed
+        Assert.All(step.Transitions, t => Assert.Equal((Flow.End, null, null), (t.Target, t.Outcome, t.Closes)));
+        Assert.Equal(("report-produced", "reviewed"), (review.Outcome, review.Closes));
+        Assert.Equal(["reviewed"], review.ClosingResolutions);
+        Assert.Contains("reviewed", SoftwareTypes.Review.Resolutions);
+        Assert.Empty(step.Sources);
+        Assert.Null(review.Follow);
     }
 
     [Fact]

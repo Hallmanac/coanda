@@ -1,15 +1,33 @@
 {
   "Name": "review-on-assignment",
   "Accepts": [
-    "task"
+    "review"
   ],
   "Outcome": "report-produced",
+  "Closes": "reviewed",
   "Budget": 3,
   "SpawnCap": 2,
   "Steps": [
     {
+      "Name": "pull-request-diff",
+      "Agent": null,
+      "AnswerSchema": null,
+      "SystemStep": "software/pull-request-diff",
+      "Arguments": {},
+      "Transitions": [
+        {
+          "Field": "verdict",
+          "Value": "done",
+          "VisitCap": 5,
+          "Target": "review"
+        }
+      ],
+      "Fields": [],
+      "Sources": []
+    },
+    {
       "Name": "review",
-      "Agent": "reviewer-adversarial",
+      "Agent": "reviewer-assigned",
       "AnswerSchema": "review",
       "SystemStep": null,
       "Arguments": {},

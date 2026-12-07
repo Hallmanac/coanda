@@ -3,8 +3,8 @@ using Coanda.Core.Agents;
 namespace Coanda.Tests;
 
 /// <summary>
-/// The software module's seven agents, read from its definitions folder: the six a flow's agent steps run,
-/// build, reviewer-adversarial, reviewer-conformance, fix, discovery, and refine, and the window, the recipe
+/// The software module's eight agents, read from its definitions folder: the seven a flow's agent steps run,
+/// build, reviewer-adversarial, reviewer-conformance, fix, discovery, refine, and reviewer-assigned, and the window, the recipe
 /// <c>coa window launch</c> starts a project's window from, which no agent step runs.
 /// </summary>
 public static class SoftwareAgents
@@ -21,10 +21,13 @@ public static class SoftwareAgents
 
     public static readonly AgentDefinition Refine = AgentDefinition.FromJson(SoftwareDefinitions.Read("agents", "refine"));
 
+    /// <summary>The confined reviewer the review-on-assignment flow runs on a pull request it did not build.</summary>
+    public static readonly AgentDefinition ReviewerAssigned = AgentDefinition.FromJson(SoftwareDefinitions.Read("agents", "reviewer-assigned"));
+
     public static readonly AgentDefinition Window = AgentDefinition.FromJson(SoftwareDefinitions.Read("agents", "window"));
 
-    /// <summary>The six agents a flow's agent steps run, each answering with one JSON document its answer schema reads.</summary>
-    public static readonly IReadOnlyList<AgentDefinition> Steps = [Build, ReviewerAdversarial, ReviewerConformance, Fix, Discovery, Refine];
+    /// <summary>The seven agents a flow's agent steps run, each answering with one JSON document its answer schema reads.</summary>
+    public static readonly IReadOnlyList<AgentDefinition> Steps = [Build, ReviewerAdversarial, ReviewerConformance, Fix, Discovery, Refine, ReviewerAssigned];
 
     /// <summary>Every agent the module ships: <see cref="Steps"/>, then <see cref="Window"/>.</summary>
     public static readonly IReadOnlyList<AgentDefinition> All = [.. Steps, Window];

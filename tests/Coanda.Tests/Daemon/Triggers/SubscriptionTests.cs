@@ -56,10 +56,11 @@ public sealed class SubscriptionTests
         {
             await RegisteredProjects.AddAsync(daemon, Project, None);
             await RegisteredProjects.AddAsync(daemon, Other, None);
+            await TaskReview.PublishAsync(daemon, Project);
             using var client = new DaemonClient(temp.Home);
             await StoredSubscriptions.RecordAsync(
                 daemon.Services.GetRequiredService<IDocumentStore>(), Project, Teammate,
-                new Trigger("pr-assigned", new Dictionary<string, string> { ["assignee"] = "brian" }), "task", "title", "review-on-assignment", None);
+                new Trigger("pr-assigned", new Dictionary<string, string> { ["assignee"] = "brian" }), "task", "title", TaskReview.Name, None);
 
             // Recorded before the match, so the loop, which reads in order, has handled both by the time the match has its parcel.
             await RecordAsync(daemon, Project, "someone-else", "Not mine");
@@ -73,7 +74,7 @@ public sealed class SubscriptionTests
             Assert.Equal(Teammate.Id, first.CreatedBy);
 
             FlowRunView bound = await FlowRunDriver.BoundAsync(client, Project, first.Id);
-            Assert.Equal("review-on-assignment", bound.FlowName);
+            Assert.Equal(TaskReview.Name, bound.FlowName);
             Assert.Equal(Teammate.Id, bound.StartedBy);
             Assert.Equal("report-produced", (await FlowRunDriver.UntilAsync(client, Project, bound.Id, "ended")).Outcome);
 
@@ -108,11 +109,12 @@ public sealed class SubscriptionTests
         });
         await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
         await RegisteredProjects.AddAsync(daemon, Project, None);
+        await TaskReview.PublishAsync(daemon, Project);
         using var client = new DaemonClient(temp.Home);
         TriggerService triggers = daemon.Services.GetRequiredService<TriggerService>();
         await StoredSubscriptions.RecordAsync(
             daemon.Services.GetRequiredService<IDocumentStore>(), Project, Teammate,
-            new Trigger("pr-assigned", new Dictionary<string, string> { ["assignee"] = "brian" }), "task", "title", "review-on-assignment", None);
+            new Trigger("pr-assigned", new Dictionary<string, string> { ["assignee"] = "brian" }), "task", "title", TaskReview.Name, None);
 
         ExternalEvent first = await triggers.RecordEventAsync(
             Principal.LocalOwner, Project, "pr-assigned", "delivery-1", null, new Dictionary<string, string> { ["assignee"] = "brian", ["title"] = "Review my PR" }, None);
@@ -138,11 +140,12 @@ public sealed class SubscriptionTests
         using var temp = new TemporaryHome();
         await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = CleanReview() }, None);
         await RegisteredProjects.AddAsync(daemon, Project, None);
+        await TaskReview.PublishAsync(daemon, Project);
         using var client = new DaemonClient(temp.Home);
         TriggerService triggers = daemon.Services.GetRequiredService<TriggerService>();
         await StoredSubscriptions.RecordAsync(
             daemon.Services.GetRequiredService<IDocumentStore>(), Project, Teammate,
-            new Trigger("pr-assigned", new Dictionary<string, string> { ["assignee"] = "brian" }), "task", "title", "review-on-assignment", None);
+            new Trigger("pr-assigned", new Dictionary<string, string> { ["assignee"] = "brian" }), "task", "title", TaskReview.Name, None);
 
         await triggers.RecordEventAsync(Principal.LocalOwner, Project, "pr-assigned", "untitled", null, new Dictionary<string, string> { ["assignee"] = "brian" }, None);
         await RecordAsync(daemon, Project, "brian", "Titled this time");
@@ -159,12 +162,13 @@ public sealed class SubscriptionTests
         using var temp = new TemporaryHome();
         await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = CleanReview() }, None);
         await RegisteredProjects.AddAsync(daemon, Project, None);
+        await TaskReview.PublishAsync(daemon, Project);
         using var client = new DaemonClient(temp.Home);
         IDocumentStore store = daemon.Services.GetRequiredService<IDocumentStore>();
 
         // The subscription's record, imported from a peer's line, as the import keeps it beside the event.
         Subscription imported = await StoredSubscriptions.RecordAsync(
-            store, Project, Teammate, new Trigger("pr-assigned", new Dictionary<string, string> { ["assignee"] = "brian" }), "task", "title", "review-on-assignment", None);
+            store, Project, Teammate, new Trigger("pr-assigned", new Dictionary<string, string> { ["assignee"] = "brian" }), "task", "title", TaskReview.Name, None);
         await using (IDocumentSession session = store.LightweightSession(Project))
         {
             IEvent recorded = Assert.Single(await session.Events.FetchStreamAsync(imported.Id, token: None));
@@ -179,7 +183,7 @@ public sealed class SubscriptionTests
         ParcelView parcel = await ParcelTitledAsync(client, "Review the imported way");
         Assert.Equal(Teammate.Id, parcel.CreatedBy);
         FlowRunView bound = await FlowRunDriver.BoundAsync(client, Project, parcel.Id);
-        Assert.Equal("review-on-assignment", bound.FlowName);
+        Assert.Equal(TaskReview.Name, bound.FlowName);
         Assert.Equal("report-produced", (await FlowRunDriver.UntilAsync(client, Project, bound.Id, "ended")).Outcome);
         await daemon.StopAsync(None);
     }
@@ -208,7 +212,7 @@ public sealed class SubscriptionTests
         ExternalEvent recorded = await triggers.RecordEventAsync(Teammate, Project, "pr-assigned", "delivery-1", null, fields, None);
         Assert.Equal(Teammate.Id, recorded.RecordedBy);
         Subscription subscription = await StoredSubscriptions.RecordAsync(
-            store, Project, Principal.LocalOwner, new Trigger("pr-assigned", fields), "task", "title", "review-on-assignment", None);
+            store, Project, Principal.LocalOwner, new Trigger("pr-assigned", fields), "task", "title", TaskReview.Name, None);
         Assert.Single(await triggers.ListSubscriptionsAsync(agent, Project, None), s => s.Id == subscription.Id);
         Assert.Empty(await triggers.ListSubscriptionsAsync(agent, Other, None));
 

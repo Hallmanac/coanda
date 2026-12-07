@@ -25,6 +25,9 @@ public sealed class DaemonSeedingTests
     /// <summary>The shipped discovery flow's hash, which a start publishes as the newest discovery version.</summary>
     private const string DiscoveryHash = "46c7a4f9dd04e1ca";
 
+    /// <summary>The shipped review-on-assignment flow's hash, since it came to run the pull request diff step before the confined reviewer.</summary>
+    private const string ReviewOnAssignmentHash = "632359b350bf4f4e";
+
     private static async Task<List<TypeView>> TypesAsync(DaemonClient client, string project) =>
         await client.GetAsync<List<TypeView>>($"/types?project={Uri.EscapeDataString(project)}", CancellationToken.None);
 
@@ -305,11 +308,50 @@ public sealed class DaemonSeedingTests
                 ("build", 1, "982097cda73c4652"),
                 ("rebase", 1, "fcea4a4c035a0144"),
                 ("discovery", 1, DiscoveryHash),
-                ("review-on-assignment", 1, "fabaabb2eb82ff10"),
+                ("review-on-assignment", 1, ReviewOnAssignmentHash),
                 ("refine", 1, "234c40c4476b19d7"),
                 ("courier", 1, "f2c6797c8d7b1dcb"),
             },
             flows.Where(d => d.Name != "merge").Select(d => (d.Name, d.VersionNumber, d.ContentHash)),
+            strict: true);
+    }
+
+    [Fact]
+    public async Task A_start_against_a_store_holding_the_review_on_assignment_flow_before_its_diff_step_publishes_the_new_one_as_its_next_version_and_the_other_flows_keep_their_hashes()
+    {
+        using var temp = new TemporaryHome();
+        Flow[] others = [SoftwareFlows.Build, SoftwareFlows.Merge, SoftwareFlows.Rebase, SoftwareFlows.Discovery];
+        // the flows as a node seeded before review-on-assignment ran the pull request diff step holds them
+        IDocumentStore seeded = await SeededStore.OpenAsync(
+            temp.Home.DatabasePath,
+            [.. SoftwareDefinitions.ParcelTypes, ModuleDefinition.FromFlow(PreviousFlows.ReviewOnAssignmentBeforeDiff), .. others.Select(ModuleDefinition.FromFlow)]);
+        await seeded.DisposeAsync();
+
+        await RunAndStopAsync(temp.Home, _ => Task.CompletedTask);
+
+        await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
+        await using IQuerySession session = store.QuerySession(Tenants.Node);
+        List<Definition> flows = [.. (await session.Query<Definition>().ToListAsync(CancellationToken.None)).Where(d => d.Kind == DefinitionKind.Flow)];
+        Assert.Equal(
+            [
+                (1, "fabaabb2eb82ff10", DefinitionStatus.Published),
+                (2, ReviewOnAssignmentHash, DefinitionStatus.Published),
+            ],
+            flows.Where(d => d.Name == "review-on-assignment").OrderBy(d => d.VersionNumber).Select(d => (d.VersionNumber, d.ContentHash, d.Status)));
+        Flow published = Flow.FromJson(flows.Single(d => d.Name == "review-on-assignment" && d.VersionNumber == 2).Content);
+        Assert.Equal(["review"], published.Accepts);
+        Assert.Equal([SoftwareSteps.PullRequestDiff, "reviewer-assigned"], published.Steps.Select(s => s.SystemStep ?? s.Agent));
+        Assert.Equivalent(
+            new[]
+            {
+                ("build", 1, "982097cda73c4652"),
+                ("merge", 1, MergeHash),
+                ("rebase", 1, "fcea4a4c035a0144"),
+                ("discovery", 1, DiscoveryHash),
+                ("refine", 1, "234c40c4476b19d7"),
+                ("courier", 1, "f2c6797c8d7b1dcb"),
+            },
+            flows.Where(d => d.Name != "review-on-assignment").Select(d => (d.Name, d.VersionNumber, d.ContentHash)),
             strict: true);
     }
 
@@ -348,7 +390,7 @@ public sealed class DaemonSeedingTests
                 ("build", 1, "982097cda73c4652"),
                 ("merge", 1, MergeHash),
                 ("rebase", 1, "fcea4a4c035a0144"),
-                ("review-on-assignment", 1, "fabaabb2eb82ff10"),
+                ("review-on-assignment", 1, ReviewOnAssignmentHash),
                 ("refine", 1, "234c40c4476b19d7"),
                 ("courier", 1, "f2c6797c8d7b1dcb"),
             },
@@ -454,8 +496,8 @@ public sealed class DaemonSeedingTests
     /// <summary>
     /// A store that holds the discovery agent as main shipped it before its confinement, unconfined with the
     /// web tool, publishes the shipped one as its next version on the import a start performs, the other
-    /// four agents it held keep their hashes, and the refine agent and the window, which it did not hold,
-    /// arrive as their first versions. A store that also holds it as first confined, before its persona
+    /// four agents it held keep their hashes, and the refine agent, the window, and the confined reviewer, which
+    /// it did not hold, arrive as their first versions. A store that also holds it as first confined, before its persona
     /// described the checkout, as a node that ran that build does, publishes it as the version after that,
     /// and so does a store whose latest discovery version is the agent as it shipped before each task it
     /// proposes carried its fields.
@@ -506,9 +548,10 @@ public sealed class DaemonSeedingTests
                 ("reviewer-adversarial", 1, "282d8d44b1c51255"),
                 ("reviewer-conformance", 1, "71a385135f95cdac"),
                 ("fix", 1, "0baad9fa364f3d0a"),
-                // the refine agent and the window, which the store did not hold, as their first versions
+                // the refine agent, the window, and the confined reviewer, which the store did not hold, as their first versions
                 ("refine", 1, "6d6d2cefd88acea0"),
                 ("window", 1, "c72aa8e2c6021fb7"),
+                ("reviewer-assigned", 1, "fd3f81be2003cf3e"),
             },
             agents.Where(d => d.Name != "discovery").Select(d => (d.Name, d.VersionNumber, d.ContentHash)),
             strict: true);

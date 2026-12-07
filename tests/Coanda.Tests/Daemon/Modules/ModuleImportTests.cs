@@ -46,18 +46,22 @@ public sealed class ModuleImportTests
     /// and <see cref="Coanda.Tests.Core.SoftwareAgentsTests"/>). The rebase flow, which main did not
     /// have, carries the hash it first shipped with, and so do the trigger on a moved base that starts it, the
     /// refine flow and the refine agent, the window, the recipe a project's window is launched from, and the
-    /// courier: the window delivery type, the courier flow, and the trigger on attention that starts it.
+    /// courier: the window delivery type, the courier flow, and the trigger on attention that starts it. So do
+    /// the review type and the confined reviewer-assigned agent, and the review-on-assignment flow carries the hash it
+    /// has had since it came to run the pull request diff step before that agent on a review parcel (the hash it had
+    /// before is pinned in <see cref="Coanda.Tests.Core.SoftwareFlowsTests"/>).
     /// </summary>
     public static TheoryData<DefinitionKind, string, string> HashesOnMain() => new()
     {
         { DefinitionKind.ParcelType, "idea", "ba8ba31be0a921be" },
+        { DefinitionKind.ParcelType, "review", "be27e48b6741c3c1" },
         { DefinitionKind.ParcelType, "task", "2a4ba0903f0321be" },
         { DefinitionKind.ParcelType, "window-delivery", "d12a452ded141b5b" },
         { DefinitionKind.Flow, "build", "982097cda73c4652" },
         { DefinitionKind.Flow, "merge", "daf95e36659622d6" },
         { DefinitionKind.Flow, "rebase", "fcea4a4c035a0144" },
         { DefinitionKind.Flow, "discovery", "46c7a4f9dd04e1ca" },
-        { DefinitionKind.Flow, "review-on-assignment", "fabaabb2eb82ff10" },
+        { DefinitionKind.Flow, "review-on-assignment", "632359b350bf4f4e" },
         { DefinitionKind.Flow, "refine", "234c40c4476b19d7" },
         { DefinitionKind.Flow, "courier", "f2c6797c8d7b1dcb" },
         { DefinitionKind.Agent, "build", "c90aa95f4f6553cc" },
@@ -66,6 +70,7 @@ public sealed class ModuleImportTests
         { DefinitionKind.Agent, "fix", "0baad9fa364f3d0a" },
         { DefinitionKind.Agent, "discovery", "505c30ceb6b89752" },
         { DefinitionKind.Agent, "refine", "6d6d2cefd88acea0" },
+        { DefinitionKind.Agent, "reviewer-assigned", "fd3f81be2003cf3e" },
         { DefinitionKind.Agent, "window", "c72aa8e2c6021fb7" },
         { DefinitionKind.Trigger, "rebase-on-base-moved", "a206f63bacc89ce3" },
         { DefinitionKind.Trigger, "courier-on-attention", "68ccd14739654178" },
@@ -129,7 +134,7 @@ public sealed class ModuleImportTests
     }
 
     [Fact]
-    public async Task The_software_module_brings_exactly_the_nineteen_definitions_the_record_module_its_two_types_and_nothing_else_is_imported()
+    public async Task The_software_module_brings_exactly_the_twenty_one_definitions_the_record_module_its_two_types_and_nothing_else_is_imported()
     {
         using var temp = new TemporaryHome();
         await StartAndStopAsync(temp.Home);
@@ -154,10 +159,14 @@ public sealed class ModuleImportTests
     {
         DateTimeOffset now = DateTimeOffset.UnixEpoch;
 
-        // The task's repos field names the software module as its owner, which only that module's own
-        // scope may, so the task is drafted elsewhere without it.
-        foreach (ModuleDefinition definition in SoftwareDefinitions.All.Select(d =>
-            d is { Kind: DefinitionKind.ParcelType, Name: "task" } ? ModuleDefinition.FromParcelType(SoftwareTypes.UnownedTask) : d))
+        // The repos field of the task and review types names the software module as its owner, which only
+        // that module's own scope may, so each is drafted elsewhere without it.
+        foreach (ModuleDefinition definition in SoftwareDefinitions.All.Select(d => d switch
+        {
+            { Kind: DefinitionKind.ParcelType, Name: "task" } => ModuleDefinition.FromParcelType(SoftwareTypes.UnownedTask),
+            { Kind: DefinitionKind.ParcelType, Name: "review" } => ModuleDefinition.FromParcelType(SoftwareTypes.UnownedReview),
+            _ => d,
+        }))
         {
             DefinitionDrafted? first = DefinitionDecider.Import(definition, "software", "0.1.0", [], "import", now, knownSystemSteps: ShippedSystemSteps.Names)?.Drafted;
             DefinitionDrafted? second = DefinitionDecider.Import(definition, "elsewhere", "7.0.0", [], "import", now, knownSystemSteps: ShippedSystemSteps.Names)?.Drafted;
@@ -267,7 +276,7 @@ public sealed class ModuleImportTests
                 Name = "publish", Accepts = ["article"], Outcome = "published", Budget = 1m, SpawnCap = 1,
                 Steps = [new FlowStep { Name = "publish", SystemStep = "cms/publish", Transitions = [new FlowTransition { Field = "verdict", Value = FlowValue.Of("done"), VisitCap = 1, Target = Flow.End }] }],
             }), "names the system step 'cms/publish', which is not a known system step" },
-        { "types/review.json", ParcelType.CanonicalJson(Article() with { Name = "review", GateBindings = [new GateBinding("refine", "build", "has-an-editor")] }), "which is not a gate this daemon runs" },
+        { "types/essay.json", ParcelType.CanonicalJson(Article() with { Name = "essay", GateBindings = [new GateBinding("refine", "build", "has-an-editor")] }), "which is not a gate this daemon runs" },
         { "agents/editor.json", "{ not json", "The content cannot be read as an agent" },
         { "agents/writer.json", AgentDefinition.CanonicalJson(SoftwareAgents.Build with { Name = "editor" }), "a definition file is named for the definition it holds, 'editor.json'" },
         { "agents/editor.json", AgentDefinition.CanonicalJson(SoftwareAgents.Build with { Name = "editor", McpServers = ["cms-api"] }), "Agent 'editor' names the MCP servers 'cms-api'; agent sessions load no MCP server yet, so an agent's MCP servers list must be empty." },

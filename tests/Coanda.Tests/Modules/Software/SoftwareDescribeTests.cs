@@ -68,16 +68,16 @@ public sealed class SoftwareDescribeTests
     }
 
     [Fact]
-    public async Task The_shipped_build_merge_rebase_and_discovery_flows_name_the_software_steps_as_describe_does_and_give_each_arguments_its_schema_accepts()
+    public async Task The_shipped_build_merge_rebase_discovery_and_review_on_assignment_flows_name_the_software_steps_as_describe_does_and_give_each_arguments_its_schema_accepts()
     {
         Dictionary<string, StepDescription> described = SoftwareDescribe.Answer.Steps.ToDictionary(s => s.Name, StringComparer.Ordinal);
-        FlowStep[] software = [.. new[] { SoftwareFlows.Build, SoftwareFlows.Merge, SoftwareFlows.Rebase, SoftwareFlows.Discovery }
+        FlowStep[] software = [.. new[] { SoftwareFlows.Build, SoftwareFlows.Merge, SoftwareFlows.Rebase, SoftwareFlows.Discovery, SoftwareFlows.ReviewOnAssignment }
             .SelectMany(f => f.Steps)
             .Where(s => s.SystemStep is { } name && !CoreSystemSteps.All.Contains(name))];
 
         Assert.NotEmpty(software);
-        // no shipped flow names the pull request diff step yet; the review-on-assignment flow will
-        Assert.Equivalent(SoftwareSteps.All.Where(s => s != SoftwareSteps.PullRequestDiff), software.Select(s => s.SystemStep).Distinct());
+        // the review-on-assignment flow is the one that names the pull request diff step
+        Assert.Equivalent(SoftwareSteps.All, software.Select(s => s.SystemStep).Distinct());
         foreach (FlowStep step in software)
         {
             StepDescription description = described[step.SystemStep ?? string.Empty];
