@@ -6,7 +6,7 @@ using Coanda.Sdk.Contract;
 namespace Coanda.Modules.Software;
 
 /// <summary>
-/// The software module's describe answer: its seven steps, each with the schema of the arguments a flow
+/// The software module's describe answer: its eight steps, each with the schema of the arguments a flow
 /// author writes for it (none, today) and of the result its done answer carries, its two external event
 /// kinds, <see cref="Events.BaseMoves.Kind"/> and <see cref="Events.ReviewRequests.Kind"/>, neither of which declares a field watchable, its subscriptions to the ends and stops of flow runs, whose worktrees it removes, and its
 /// settings schema. The settings schema is the one copy of the
@@ -106,6 +106,11 @@ public static class SoftwareDescribe
                 Result(SoftwareSteps.Checkout, Results.DoneVerdict, """
                     "reason": { "type": "string", "minLength": 1 }
                     """))),
+            new StepDescription(SoftwareSteps.PullRequestDiff, NoArguments, Result(SoftwareSteps.PullRequestDiff, Results.DoneVerdict, """
+                "pull-request": { "type": "integer", "minimum": 1 },
+                "head": { "type": "string", "minLength": 1 },
+                "base": { "type": "string", "minLength": 1 }
+                """)),
         ],
         [new EventKindDescription(Events.BaseMoves.Kind, []), new EventKindDescription(Events.ReviewRequests.Kind, [])],
         [CoreEventKind.FlowRunEnded, CoreEventKind.FlowRunStopped],
