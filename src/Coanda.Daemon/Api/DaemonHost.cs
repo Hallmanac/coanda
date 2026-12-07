@@ -138,6 +138,7 @@ public sealed class DaemonHost
         builder.Services.AddSingleton(new FlowRunAdvancerOptions(options.AgentStepLimit, options.FlowRunCheckInterval)
         {
             Advancing = options.FlowRunAdvancing,
+            Reading = options.FlowRunReading,
             Pausing = options.FlowRunPausing,
         });
         builder.Services.AddSingleton<ICommandRunner>(options.CommandRunner ?? new NoCommandRunner());

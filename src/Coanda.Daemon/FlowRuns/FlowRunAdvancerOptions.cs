@@ -7,11 +7,16 @@ namespace Coanda.Daemon.FlowRuns;
 public sealed record FlowRunAdvancerOptions(TimeSpan AgentStepLimit, TimeSpan CheckInterval)
 {
     /// <summary>
-    /// What the runner awaits at the start of each pass over a flow run, given its id, after the pass has taken any
-    /// claim the start-up sweep left on it and before it reads the flow run;
+    /// What the runner awaits at the start of each pass over a flow run, given its id, before it reads the flow run;
     /// null awaits nothing. Only a test supplies it, to fail or hold open an advance.
     /// </summary>
     internal Func<Guid, CancellationToken, Task>? Advancing { get; init; }
+
+    /// <summary>
+    /// What the runner awaits just before each read of a flow run in a pass over it, given its id; null awaits nothing.
+    /// Only a test supplies it, to fail a read as the store failing it would.
+    /// </summary>
+    internal Func<Guid, CancellationToken, Task>? Reading { get; init; }
 
     /// <summary>
     /// What the runner awaits just before it records a pause of a flow run that carries no agent step's usage, given its

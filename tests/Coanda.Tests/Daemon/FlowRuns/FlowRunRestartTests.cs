@@ -223,9 +223,9 @@ public sealed class FlowRunRestartTests
         var stalled = new GatedExecutor(Scripts.CleanBuildExecutor());
         (Guid flowRunId, SessionHandle issued) = await StopWithSessionLeftAsync(temp, stalled, "Failed at its first read");
 
-        // The first pass fails after the sweep's claim is taken and before it reads the flow run; a person
-        // pauses the flow run before the pass the failed advance starts reads it.
-        int passes = 0;
+        // The first pass's first read of the flow run fails, as a failing store would fail it, after the pass
+        // found the sweep's claim; a person pauses the flow run before the pass the failed advance starts reads it.
+        int reads = 0;
         var answering = new GatedExecutor(stalled.Inner);
         answering.Open();
         await using RunningDaemon second = await Daemons.StartAsync(
@@ -234,9 +234,9 @@ public sealed class FlowRunRestartTests
             {
                 Executor = answering,
                 FlowRunCheckInterval = TimeSpan.FromMilliseconds(200),
-                FlowRunAdvancing = async (id, cancellationToken) =>
+                FlowRunReading = async (id, cancellationToken) =>
                 {
-                    if (id != flowRunId || Interlocked.Increment(ref passes) > 1)
+                    if (id != flowRunId || Interlocked.Increment(ref reads) > 1)
                     {
                         return;
                     }
