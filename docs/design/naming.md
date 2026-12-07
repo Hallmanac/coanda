@@ -91,6 +91,29 @@ built, its entry says so.
 - private and shared: A parcel is private while its events go on the fleet chain and shared once they
   go on the team chain; a share makes a private parcel shared, and nothing makes a shared parcel
   private again. The words are settled and not built.
+- request between nodes: A request between nodes is a recorded ledger event in which a person on one node
+  of their fleet asks the node that started a flow run to resume it with an answer, pause it, or stop it;
+  the holding node carries it out or declines it and records the result. It differs from a watch request
+  in every respect but the word: a watch request is the core's filters handed to a module on the same node,
+  never recorded and never replicated, while a request between nodes is a replicated event that one node
+  of a person's fleet addresses to another. Prose writes "request" alone only where no watch request is in
+  view. Settled as a word and not built (design.md section 6, the message lane).
+- transient message: A transient message is a signed message from one node to another that expires and is
+  never an event: it is never stored in a tenant, never exported, never in a segment, and never written to
+  a git remote. It is the one wire object outside the ledger. Settled as a word and not built.
+- heartbeat: The heartbeat is the first kind of transient message, which a node sends to each node of its
+  fleet every minute through the relay so that each can show the other as alive or unreachable since a
+  time; it carries nothing about work. Settled as a word and not built.
+- agreement key: An agreement key is a node's X25519 key, kept in its own file apart from the node's
+  ed25519 identity key and published by an identity event, which other nodes seal to; a node has one only
+  once it is given a relay. Settled as a word and not built.
+- sealed box: A sealed box is what crosses the relay: one transient message or one ledger line's exact
+  signed bytes, sealed to one recipient node's agreement key, which only that node can open. It is
+  carrier framing, as a git commit is, and never part of a line. Settled as a word and not built.
+- relay node: A relay node is a role of Coanda's one binary, fixed when its home is set up, that forwards
+  sealed boxes between the nodes it admits and holds what it has not yet delivered; it runs no project,
+  flow, agent, or module and can read nothing it carries. It stands beside git and never replaces it as the
+  ledger's durable home. "The relay" in the design means a relay node. Settled as a word and not built.
 
 The line's `scope` member is not a definition scope. It says which of an origin's two chains a line is
 on, and takes the one value `fleet`, since a line without it, format 1, is on the team chain. The project,
@@ -214,6 +237,18 @@ Settled at the gate of the private scope's discovery, before anything is built.
 - private and shared name the two conditions of a parcel, by the chain its events go on.
 - the line's `scope` member is new and keeps apart from the definition scopes, as the vocabulary above
   says.
+
+### 2026-12-07: the message lane
+
+Settled at the gate of the message lane's discovery, before anything is built.
+
+- request between nodes names a recorded ask from one node of a person's fleet to another, kept apart
+  from the watch request of 2026-11-04.
+- transient message names the one wire object outside the ledger, and heartbeat its first kind; the word
+  envelope stays unused, since a recorded message is an ordinary event and not an envelope.
+- agreement key names a node's sealing key, apart from its identity key.
+- sealed box names the relay's carrier framing.
+- relay node names the role; "message lane" names the design as a whole, as "the private scope" does.
 
 ### Commands and the API
 
