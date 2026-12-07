@@ -418,8 +418,8 @@ counts the vouch recorded here only once that node trusts this node's key; that 
 joined before the owner's vouch for it arrived, and the line claims nothing about what the owner's node
 holds. Every answer ends with the vouching rule, recorded or already held, pushed or not: "Vouch only
 for nodes you run yourself. Every node in the project accepts what a vouched node records, and this
-build neither checks the role of the node that signed what it imports nor asks you to accept a project's
-commands before this node runs them; either one would lift this rule." Run again with the same id and
+version of coa neither verifies the role of the node that signed what it imports nor asks you to accept a
+project's commands before this node runs them; either one would lift this rule." Run again with the same id and
 key, it records nothing and pushes again. It records nothing, and is refused with a rule naming the
 case, when the node id or the key is
 this node's own, when the project's records already pair the node id with another key or the key with
