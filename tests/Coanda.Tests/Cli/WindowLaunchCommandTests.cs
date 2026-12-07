@@ -2,12 +2,15 @@ using System.Diagnostics;
 using System.Runtime.Versioning;
 using Coanda.Core.Agents;
 using Coanda.Core.Definitions;
+using Coanda.Core.Registry;
 using Coanda.Daemon;
 using Coanda.Daemon.Api;
 using Coanda.Daemon.Definitions;
 using Coanda.Daemon.Executors;
 using Coanda.Daemon.Executors.ClaudeCode;
+using Coanda.Daemon.Projects;
 using Coanda.Daemon.Windows;
+using Coanda.Modules.Software;
 using Coanda.Tests.Daemon;
 using Coanda.Tests.Daemon.Windows;
 using Microsoft.Extensions.DependencyInjection;
@@ -88,12 +91,45 @@ public sealed class WindowLaunchCommandTests
     }
 
     [Fact]
+    public async Task A_project_with_the_software_module_on_and_no_window_of_its_own_launches_from_the_shipped_recipe_with_the_file_tools_and_the_shell()
+    {
+        using var temp = new TemporaryHome();
+        await File.WriteAllTextAsync(temp.Home.ConfigurationPath, """{ "executor": "claude-code", "claudeExecutable": "bin/claude" }""", None);
+        string executable = Path.Combine(temp.Home.Path, "bin", "claude");
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, NodeConfiguration.Load(temp.Home), None);
+        await RegisteredProjects.AddAsync(daemon, Alpha, None);
+        await daemon.Services.GetRequiredService<ProjectService>().SetModulesAsync(Principal.LocalOwner, Alpha, [SoftwareSteps.Module], None);
+
+        Ran launched = await CoaProcess.RunAsync(temp.Home, Alpha, null, None, "window", "launch");
+
+        Assert.True(launched.ExitCode == 0, launched.Output + launched.Error);
+        string persona = temp.Home.WindowPersonaPath(Alpha);
+        Assert.Equal(WindowLaunch.Line(executable, SoftwareAgents.Window, persona, temp.Home.Path, Alpha) + Environment.NewLine, launched.Output);
+        Assert.Contains("--tools 'Read,Glob,Grep,Bash' )", launched.Output, StringComparison.Ordinal);
+        Assert.Contains(
+            $"Launching the window of project 'alpha' from agent 'window' version 1, content hash {SoftwareAgents.Window.Hash}, resolved from the module 'software'.",
+            launched.Error,
+            StringComparison.Ordinal);
+        Assert.Equal(WindowLaunch.Persona(SoftwareAgents.Window), await File.ReadAllTextAsync(persona, None));
+
+        if (!OperatingSystem.IsWindows())
+        {
+            IReadOnlyList<string> recorded = await RunLineAsync(executable, launched.Output.TrimEnd('\n'), temp.Home.Path, Path.Combine(temp.Home.Path, "ran.txt"));
+            Assert.Equal(["--tools", "Read,Glob,Grep,Bash"], recorded.Skip(6).Take(2));
+        }
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
     public async Task A_project_with_no_recipe_or_a_recipe_the_line_cannot_start_is_refused_on_standard_error_with_no_line_and_no_file()
     {
         using var temp = new TemporaryHome();
         await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, None);
         await RegisteredProjects.AddAsync(daemon, Alpha, None);
         await RegisteredProjects.AddAsync(daemon, Beta, None);
+        // with the software module off, alpha resolves no window recipe of the module's
+        await daemon.Services.GetRequiredService<ProjectService>().SetModulesAsync(Principal.LocalOwner, Alpha, [], None);
         DefinitionService definitions = daemon.Services.GetRequiredService<DefinitionService>();
 
         Ran none = await CoaProcess.RunAsync(temp.Home, Alpha, null, None, "window", "launch");
