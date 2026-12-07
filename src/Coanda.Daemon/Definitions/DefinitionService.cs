@@ -141,8 +141,9 @@ public sealed class DefinitionService(
     }
 
     /// <summary>
-    /// Every definition of every kind and status that can govern the project: its own, and the
-    /// owner-scope and module-scope ones, drafts and retired versions included.
+    /// Every definition of every kind and status the project sees: its own, and the owner-scope and
+    /// module-scope ones, drafts and retired versions included. A module-scope definition of a module
+    /// switched off for the project is listed, though it governs nothing there.
     /// </summary>
     public async Task<IReadOnlyList<Definition>> ListAsync(Principal principal, string project, CancellationToken cancellationToken)
     {
@@ -150,7 +151,7 @@ public sealed class DefinitionService(
         return await GoverningAsync(principal, project, cancellationToken);
     }
 
-    /// <summary>The definition <paramref name="definitionId"/> among those that can govern the project, or null when it is none of them.</summary>
+    /// <summary>The definition <paramref name="definitionId"/> among those the project sees (<see cref="ListAsync"/>), or null when it is none of them.</summary>
     public async Task<Definition?> ShowAsync(Principal principal, string project, Guid definitionId, CancellationToken cancellationToken)
     {
         CommandRegistry.Require("definition.show", principal);
@@ -159,8 +160,8 @@ public sealed class DefinitionService(
     }
 
     /// <summary>
-    /// Publishes the draft <paramref name="definitionId"/>, one of the definitions that can govern
-    /// <paramref name="project"/>, in the tenant that holds it.
+    /// Publishes the draft <paramref name="definitionId"/>, one of the definitions
+    /// <paramref name="project"/> sees (<see cref="ListAsync"/>), in the tenant that holds it.
     /// </summary>
     public async Task<Definition> PublishInProjectAsync(Principal principal, string project, Guid definitionId, CancellationToken cancellationToken)
     {

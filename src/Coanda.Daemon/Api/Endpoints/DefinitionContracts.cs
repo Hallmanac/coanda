@@ -13,7 +13,7 @@ namespace Coanda.Daemon.Api.Endpoints;
 /// </summary>
 public sealed record DefinitionDraftRequest(string? Project, string? Kind, string? Content, string? Scope = null, bool Fork = false);
 
-/// <summary>Names one of the definitions that can govern <see cref="Project"/> by its full id.</summary>
+/// <summary>Names one of the definitions <see cref="Project"/> sees by its full id.</summary>
 public sealed record DefinitionIdRequest(string? Project, Guid DefinitionId);
 
 /// <summary>
