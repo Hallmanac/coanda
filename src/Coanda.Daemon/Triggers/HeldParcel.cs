@@ -32,6 +32,12 @@ public sealed class HeldParcel
     /// <summary>Why it is held: each blocker that will not release it, and why not.</summary>
     public string Reason { get; set; } = string.Empty;
 
+    /// <summary>Every parcel that blocked the parcel at the entry, as it stood at the entry.</summary>
+    public List<Guid> Blockers { get; set; } = [];
+
+    /// <summary>The blockers the trigger loop judged will never release the parcel, each with what it closed as.</summary>
+    public List<RefusingBlocker> Refusing { get; set; } = [];
+
     /// <summary>When this node recorded the hold.</summary>
     public DateTimeOffset HeldAt { get; set; }
 
