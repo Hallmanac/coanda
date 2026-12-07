@@ -130,6 +130,14 @@ public sealed record DaemonOptions
     public TimeSpan WatchCallLimit { get; init; } = DefaultWatchCallLimit;
 
     /// <summary>
+    /// The wait before a failed module feed delivery's second attempt, each later wait double the one before
+    /// it (<see cref="Coanda.Daemon.Modules.ModuleFeed"/>); <see cref="Coanda.Daemon.Modules.ModuleFeed.DefaultFirstRetryWait"/> unless a
+    /// test sets it. No node configuration key sets it, and <c>coa daemon run</c> leaves it as it is. Only a
+    /// test supplies it, to shorten the retries or to lengthen a wait past its own patience.
+    /// </summary>
+    internal TimeSpan FeedFirstRetryWait { get; init; } = Coanda.Daemon.Modules.ModuleFeed.DefaultFirstRetryWait;
+
+    /// <summary>
     /// What the trigger loop awaits after each follower of a flow run's end is decided and before the
     /// next one; null, as <c>coa daemon run</c> leaves it, awaits nothing. Only a test supplies it.
     /// </summary>
