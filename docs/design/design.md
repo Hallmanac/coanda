@@ -783,7 +783,9 @@ holds back the flow bound to a stage the parcel later enters, but not a flow bou
 created at, so a flow bound to a parcel's entry stage never waits. Relations stay within a project for now; crossing projects waits until a real
 dependency between separately owned projects appears.
 
-The software engineering module ships two types (section 14.10). Idea, with a discovery lifecycle: open, discovery, paused, closed
+The software engineering module ships three types (section 14.10): idea and task, the work, and window-delivery, the
+parcel its courier creates for each delivery to a project's window (section 11), which has no moves and binds no flow, and
+which closes with the delivery's verdict as its resolution. Idea, with a discovery lifecycle: open, discovery, paused, closed
 (resolution split, concluded, or archived). Task, with a build lifecycle: refine, build, review,
 paused, closed (resolution completed, abandoned, superseded, duplicate), and a task releases the parcels
 it blocks only when it is closed as completed. Discovery either carries
@@ -1108,7 +1110,10 @@ answer, or stop a paused flow run only when the person says so in the session; t
 project's code; and to start work that needs an agent as a flow run, never a session of its own. The courier is a
 trigger on attention events bound to a deliver-to-window system step, pushing into the window's live
 session through the vendor's inbound channel, with the batching wait
-and the bypass list as binding parameters. A person makes a session the window of a project with `coa window attach`,
+and the bypass list as binding parameters. The software module ships it as `courier-on-attention`
+(section 14.10), with an hourly cap of 12 deliveries in a project and neither binding parameter yet. A
+pause the cap drops is not lost: its entry stays undelivered and rides the next delivery in the project,
+and so does one recorded while no window is attached, since attaching a window sends nothing by itself. A person makes a session the window of a project with `coa window attach`,
 run from inside that session: the CLI asks the executor's adapter for the inbox the session exports,
 and the daemon keeps its address and token in the node tenant alone, never in a project's events.
 The deliver-to-window step takes no arguments; it sends every paused flow run of the project's attention
@@ -1780,16 +1785,22 @@ no module acts on that end while a step of the flow run may still be running in 
 software half of the project record, the primary branch, build and test commands, and required
 checks, which `src/Coanda.Core/Projects/Project.cs` carried before the move, is now the module's
 replicated settings, named in `SoftwareSettings.cs`, with its GitHub account as a node-local
-credential profile. The task type gains a module-owned repos field. The module ships one trigger,
-`rebase-on-base-moved`, in `definitions/triggers/`: it starts the rebase flow on the parcel a
-`software/base-moved` event names. The module records that event for an open parcel whose pull request
+credential profile. The task type gains a module-owned repos field. The module ships two triggers in
+`definitions/triggers/`. The first, `rebase-on-base-moved`, starts the rebase flow on the parcel a
+`software/base-moved` event names. The second, `courier-on-attention`, is the courier (section 11): on
+each `attention` event it creates a parcel of the module's `window-delivery` type, titled by the paused
+parcel's title, and starts the courier flow on it, at most 12 times an hour in a project. The courier
+flow's one step is the core's deliver-to-window step, and each of its four verdicts ends the flow run and
+closes the delivery with that verdict as its resolution. The `window-delivery` type binds no flow to any
+stage, so the trigger's start is the only one, and these parcels never mix with tasks and ideas. The module records that event for an open parcel whose pull request
 the primary branch has moved ahead of, while it holds a watch for that kind. Its second event kind is
 `software/review-requested`: it records one for each open pull request in one of the project's GitHub repos
 that asks the account the project's GitHub token acts as to review it, while it holds a watch for that
 kind; the event names no parcel, and no shipped trigger starts a flow on it yet. So at this commit the
-module ships six flows (build, merge, discovery, review-on-assignment, rebase, and refine), seven agents
-(build, reviewer-adversarial, reviewer-conformance, fix, discovery, refine, and window), one trigger
-(`rebase-on-base-moved`), two event kinds (`software/base-moved` and `software/review-requested`), and
+module ships three parcel types (idea, task, and window-delivery), seven flows (build, merge, discovery,
+review-on-assignment, rebase, refine, and courier), seven agents (build, reviewer-adversarial,
+reviewer-conformance, fix, discovery, refine, and window), two triggers (`rebase-on-base-moved` and
+`courier-on-attention`), two event kinds (`software/base-moved` and `software/review-requested`), and
 eight steps (worktree, gates, review-diff, open-pr, gated-merge, rebase, checkout, and pull-request-diff);
 no shipped flow uses the pull-request-diff step yet.
 

@@ -1,6 +1,6 @@
 # The software engineering module's definitions
 
-The module's types, flows, agents, and trigger are JSON in `definitions/`, one file per definition,
+The module's types, flows, agents, and triggers are JSON in `definitions/`, one file per definition,
 and JSON carries no comments. This file holds the reasoning behind the values in them that a reader
 cannot recover from the values alone. It sits beside `module.json` rather than inside `definitions/`,
 because the module importer reads every file in a kind folder as a definition and refuses any other
@@ -112,6 +112,38 @@ one decision. No stage binds the flow: a task created by hand holds no field yet
 would answer `not-ready` every time, so a person starts it with `coa flow start refine --parcel <id>`
 once the task is written. Its budget of 5 and spawn cap of 3, and the refine agent's model and effort,
 are the discovery flow's and the discovery agent's, since both read a checkout in depth and answer once.
+
+## The courier
+
+`definitions/triggers/courier-on-attention.json` is the courier: on each `attention` event, a pause of a
+flow run this node recorded other than a wait-for-external-event or wait-for-derived-parcels step's own wait, it creates a parcel of the
+`window-delivery` type titled by the paused parcel's title and starts the courier flow on it. A trigger
+on `attention` must create a parcel, because the paused parcel still holds its paused flow run. The
+delivery is its own type, `definitions/types/window-delivery.json`, so these parcels never show among
+tasks and ideas. The type binds no flow to any stage, since a parcel's creation is a stage entry and a
+binding there would compete with the trigger's own start. It has no moves, and its four resolutions are
+the deliver-to-window step's four verdicts.
+
+`definitions/flows/courier.json` has one step, the core's `deliver-to-window`, which sends every entry of
+the project's attention the window has not been sent in one message. Each verdict (`delivered`,
+`no-window`, `nothing-undelivered`, and `failed`) ends the flow run with that verdict as its outcome and
+closes the delivery with it as its resolution, so no verdict leaves a delivery open or a courier flow run
+paused, and a closed delivery says what happened to it. The step never pauses, so a courier flow run
+pauses only when something outside the step fails, and that pause is attention like any other, which
+starts another courier; the hourly cap below bounds that loop. Each transition's visit cap is 1, since the
+flow has no loop to go round.
+
+The hourly cap is 12, at most one delivery every five minutes on average in a project. One message
+carries every undelivered entry at once, as many as about 160, so a lower cap costs nothing in what
+reaches the window, only in how soon: a pause the cap drops is not lost, because its entry stays
+undelivered until a send carries it, and it rides the next delivery in the project. The cap exists to
+bound how often the window's session is interrupted, since every delivery is a message the session must
+read and summarize, and to bound the loop above. Twelve lets a burst of pauses through promptly while
+keeping a stuck loop or a flood of pauses to a dozen messages an hour. The cost of a cap is that a pause
+dropped at the end of a burst waits for the next pause after the hour moves on, since nothing sweeps
+for undelivered entries; `coa attention list` still shows it meanwhile. A pause recorded while no window
+is attached ends its courier flow run with `no-window`, and attaching a window sends nothing by itself,
+so that entry also rides the next delivery.
 
 ## Review requests
 
