@@ -861,6 +861,12 @@ fence. The parcel decider caps a title and each kind of field
 value (a text, a list item, a list's item count, and a reference's id and URL) at a length named in
 `ParcelCaps`; the caps bind writes made on this node, and a ledger import appends a peer's values
 without measuring them.
+The whole context an agent step is given, which is also its prompt.md, is capped at 200,000
+characters, counted as `ParcelCaps` counts them. A context that would pass the cap keeps the longest
+prefix of its whole lines that fits, from the framing sentence on, and ends with one line outside
+every fence saying it was cut at the cap, how many lines and characters were left out, and that every
+file the step was given under `.coanda/` is still there to read; the daemon logs a warning naming the
+project, the flow run, and the step.
 A module keeps its skills in a `skills` folder beside its `definitions` folder, one folder per
 skill, named for the skill with a plain name (ASCII letters, digits, hyphens, and underscores) and
 holding a `SKILL.md`. The daemon reads the folder at start for every module whose directory it
