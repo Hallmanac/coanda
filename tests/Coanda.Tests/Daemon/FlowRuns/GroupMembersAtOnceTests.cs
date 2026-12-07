@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 using Coanda.Cli;
+using Coanda.Core.Agents;
 using Coanda.Core.FlowRuns;
 using Coanda.Core.Flows;
 using Coanda.Core.Registry;
@@ -377,6 +378,75 @@ public sealed class GroupMembersAtOnceTests
         Assert.Equal(["clean", "clean", "carry-forward"], ended.Steps.Skip(1).Select(s => s.Answer?.GetProperty("verdict").GetString()));
 
         await second.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_pause_before_any_member_launches_ends_the_session_a_member_was_left_running_in()
+    {
+        using var temp = new TemporaryHome();
+        var executor = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
+        {
+            ["reviewer-adversarial"] = [Review("clean", 1)],
+        });
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int advances = 0;
+        await using RunningDaemon daemon = await Daemons.StartAsync(
+            temp.Home,
+            new DaemonOptions
+            {
+                Executor = executor,
+                // The first pass waits while the test records what a daemon stop between two members' launches leaves.
+                FlowRunAdvancing = (_, token) => Interlocked.Increment(ref advances) == 1 ? held.Task.WaitAsync(token) : Task.CompletedTask,
+            },
+            None);
+        await RegisteredProjects.AddAsync(daemon, Project, None);
+        await Publishing.TypeAsync(daemon, Project, Source);
+        using var client = new DaemonClient(temp.Home);
+
+        // the conformance member's agent holds the edit tool, so the pass that launches it pauses before it launches
+        Flow pair = new()
+        {
+            Name = "pair",
+            Accepts = [Source.Name],
+            Outcome = "alike",
+            Budget = 10m,
+            SpawnCap = 8,
+            Steps =
+            [
+                new FlowStep
+                {
+                    Name = "reviews",
+                    Members = [Adversarial, Conformance],
+                    Join = "verdict",
+                    Transitions = [On("settled", "mixed", Flow.End, outcome: "mixed"), On("settled", "alike", Flow.End)],
+                },
+                Member(Adversarial, "reviewer-adversarial"),
+                Member(Conformance, "build", "build"),
+            ],
+        };
+        Guid flowRunId = await StartAsync(daemon, client, pair);
+
+        // the adversarial member launched and its session is recorded; the conformance member has not launched
+        FlowRunService flowRuns = daemon.Services.GetRequiredService<FlowRunService>();
+        Principal principal = FlowRunAdvancer.PrincipalFor(flowRunId);
+        AgentDefinition reviewer = SoftwareAgents.ReviewerAdversarial;
+        await flowRuns.EnterMembersAsync(principal, Project, flowRunId, None);
+        await flowRuns.SpawnedAsync(principal, Project, flowRunId, Adversarial, reviewer.Hash, reviewer.Model, [], None);
+        SessionHandle left = await executor.SpawnAsync(
+            reviewer, "context", temp.Home.Path, new SpawnCaps(1m, TimeSpan.FromMinutes(1)), reviewer.ResolveAnswerSchema(), null, null, None);
+        await flowRuns.SessionOpenedAsync(principal, Project, flowRunId, Adversarial, left.Id, None);
+        held.SetResult();
+
+        FlowRunView paused = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "paused");
+
+        Assert.Equal(FlowRunLevers.EditToolHeld(Conformance, "build"), paused.Lever);
+
+        // the pause is recorded before the session it left unwatched is ended, so the stop follows it
+        await FlowRunDriver.UntilAsync(() => Task.FromResult(executor.Stops.Count > 0), "the left session is stopped");
+        Assert.Equal([left], executor.Stops);
+        Assert.Equal([left], executor.Spawns.Select(s => s.Handle));
+
+        await daemon.StopAsync(None);
     }
 
     [Fact]
