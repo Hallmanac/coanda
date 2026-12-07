@@ -132,11 +132,16 @@ public sealed record DaemonOptions
     public TimeSpan FlowRunCheckInterval { get; init; } = DefaultFlowRunCheckInterval;
 
     /// <summary>
-    /// What the flow run advancer awaits at the start of each pass over a flow run, given its id, after the pass has
-    /// taken any claim the start-up sweep left on it and before it reads the flow run; null, as
+    /// What the flow run advancer awaits at the start of each pass over a flow run, given its id; null, as
     /// <c>coa daemon run</c> leaves it, awaits nothing. Only a test supplies it, to fail or hold open an advance.
     /// </summary>
     internal Func<Guid, CancellationToken, Task>? FlowRunAdvancing { get; init; }
+
+    /// <summary>
+    /// What the flow run advancer awaits just before each read of a flow run in a pass over it, given its id; null, as
+    /// <c>coa daemon run</c> leaves it, awaits nothing. Only a test supplies it, to fail a read as the store failing it would.
+    /// </summary>
+    internal Func<Guid, CancellationToken, Task>? FlowRunReading { get; init; }
 
     /// <summary>
     /// What the flow run advancer awaits just before it records a pause of a flow run that carries no agent step's usage,

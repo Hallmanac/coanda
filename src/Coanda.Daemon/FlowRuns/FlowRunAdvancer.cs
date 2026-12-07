@@ -101,6 +101,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
     private readonly TimeSpan agentStepLimit;
     private readonly TimeSpan checkInterval;
     private readonly Func<Guid, CancellationToken, Task>? advancing;
+    private readonly Func<Guid, CancellationToken, Task>? reading;
     private readonly Func<Guid, CancellationToken, Task>? pausing;
     private readonly ILogger<FlowRunAdvancer> logger;
     private readonly CancellationTokenSource stopping = new();
@@ -162,6 +163,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
         agentStepLimit = options.AgentStepLimit;
         checkInterval = options.CheckInterval;
         advancing = options.Advancing;
+        reading = options.Reading;
         pausing = options.Pausing;
         this.flowRunWorkers = flowRunWorkers;
         this.logger = logger;
@@ -597,6 +599,11 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
 
     private async Task AdvanceAsync(string project, Guid flowRunId, CancellationToken cancellationToken)
     {
+        if (advancing is { } advance)
+        {
+            await advance(flowRunId, cancellationToken);
+        }
+
         Principal principal = PrincipalFor(flowRunId);
 
         // A flow run the start-up sweep claimed keeps the claim until a pass has read it, so a pass that
@@ -607,14 +614,14 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
             claimed = claimedAtStart.Contains(flowRunId);
         }
 
-        if (advancing is { } advance)
-        {
-            await advance(flowRunId, cancellationToken);
-        }
-
         bool moving = true;
         while (moving)
         {
+            if (reading is { } read)
+            {
+                await read(flowRunId, cancellationToken);
+            }
+
             FlowRun? flowRun = await flowRuns.ShowAsync(principal, project, flowRunId, cancellationToken);
             if (claimed)
             {
