@@ -153,9 +153,10 @@ public sealed class StoreRebuiltTests
         // - the discovery flow as its next version, since it has gained the checkout step it runs first,
         //   the gate step, and the carried-forward and stopped end outcomes, and its derive-parcels step
         //   has come to name the step it derives from;
-        // - and the rebase flow and its trigger, which main never shipped, as their first versions.
+        // - the rebase flow and its trigger, which main never shipped, as their first versions;
+        // - and the record module's decision and lesson types, which main never shipped, as their first versions.
         List<Definition> held = await HeldAsync(store);
-        Assert.Equal(27, held.Count);
+        Assert.Equal(29, held.Count);
         Definition task = held.Where(d => d.Kind == DefinitionKind.ParcelType && d.Name == "task").MaxBy(d => d.VersionNumber)
             ?? throw new InvalidOperationException("No task type.");
         Assert.Equal((DefinitionScope.Module, SoftwareTypes.Task.Hash, DefinitionStatus.Published), (task.Scope, task.ContentHash, task.Status));
@@ -182,7 +183,12 @@ public sealed class StoreRebuiltTests
         Assert.Equal((1, DefinitionScope.Module, SoftwareFlows.Rebase.Hash, DefinitionStatus.Published), (rebase.VersionNumber, rebase.Scope, rebase.ContentHash, rebase.Status));
         Definition trigger = Assert.Single(held, d => d.Kind == DefinitionKind.Trigger && d.Name == SoftwareDefinitions.RebaseOnBaseMoved.Name);
         Assert.Equal((1, DefinitionScope.Module, SoftwareDefinitions.RebaseOnBaseMoved.Hash), (trigger.VersionNumber, trigger.Scope, trigger.ContentHash));
-        Definition[] started = [task, build, merge, rebase, trigger, ideas[1], discoveries[1], .. agents.Where(d => d.VersionNumber == 2)];
+        Definition[] record = [.. held.Where(d => d.Module == RecordDefinitions.Manifest.Name)];
+        Assert.Equivalent(
+            RecordDefinitions.All.Select(d => (d.Kind, d.Name, d.ContentHash, 1, DefinitionScope.Module)),
+            record.Select(d => (d.Kind, d.Name, d.ContentHash, d.VersionNumber, d.Scope)),
+            strict: true);
+        Definition[] started = [task, build, merge, rebase, trigger, ideas[1], discoveries[1], .. agents.Where(d => d.VersionNumber == 2), .. record];
 
         // What main recorded in shipped scope the rebuild wrote as the software module's, at version 0.1.0, with the content and hash it was stored with.
         List<Definition> recorded = [.. held.Where(d => !started.Contains(d) && d.Scope == DefinitionScope.Module)];

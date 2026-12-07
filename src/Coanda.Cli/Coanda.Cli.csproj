@@ -15,9 +15,11 @@
     <ProjectReference Include="..\Coanda.Core\Coanda.Core.csproj" />
     <ProjectReference Include="..\Coanda.Daemon\Coanda.Daemon.csproj" />
     <!--
-      The software module, which ModuleComposition.cs builds and hands to the daemon; the daemon references
-      no module. Its manifest and definitions are copied to modules/software/ beside coa.
+      The software and record modules, which ModuleComposition.cs composes and hands to the daemon; the
+      daemon references no module. Their manifests and definitions are copied to modules/software/ and
+      modules/record/ beside coa.
     -->
+    <ProjectReference Include="..\Coanda.Modules.Record\Coanda.Modules.Record.csproj" />
     <ProjectReference Include="..\Coanda.Modules.Software\Coanda.Modules.Software.csproj" />
   </ItemGroup>
 

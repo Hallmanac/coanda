@@ -101,7 +101,7 @@ public sealed class ProjectModuleSwitchTests
 
         DomainException unhosted = await Assert.ThrowsAsync<DomainException>(() => SwitchAsync(owner, "on", "ghost"));
         Assert.Equal(
-            "Module 'ghost' cannot be switched on for project 'alpha': this node does not host it, and this node hosts 'notes', 'software', 'tracker'.",
+            "Module 'ghost' cannot be switched on for project 'alpha': this node does not host it, and this node hosts 'notes', 'record', 'software', 'tracker'.",
             unhosted.Message);
         DomainException unnamed = await Assert.ThrowsAsync<DomainException>(() => SwitchAsync(owner, "on", "../ghost"));
         Assert.Equal($"A module's name is {ModuleNames.Rule}; '../ghost' is not.", unnamed.Message);

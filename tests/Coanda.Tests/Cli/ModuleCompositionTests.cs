@@ -8,6 +8,7 @@ using Coanda.Daemon.Modules;
 using Coanda.Daemon.Store;
 using Coanda.Modules.Software;
 using Coanda.Sdk.Client;
+using Coanda.Sdk.Contract;
 using Coanda.Sdk.Hosting;
 using Coanda.Tests.Daemon;
 using Coanda.Tests.Daemon.Commands;
@@ -20,10 +21,11 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Coanda.Tests.Cli;
 
 /// <summary>
-/// The executable composes the software module and hands it to the daemon (<see cref="ModuleComposition"/>):
-/// a daemon started through that composition hosts the module, imports its definitions in module scope,
-/// issues it a core token, and switches it on for a newly registered project, while a module handed to
-/// the daemon already built gets a module area and no core token.
+/// The executable composes the software module and the record module and hands them to the daemon
+/// (<see cref="ModuleComposition"/>): a daemon started through that composition hosts both, imports their
+/// definitions in module scope, issues each a core token, and switches the software module alone on for a
+/// newly registered project, while a module handed to the daemon already built gets a module area and no
+/// core token. The record module has no code of its own and is hosted as the SDK's stock module.
 /// </summary>
 public sealed class ModuleCompositionTests
 {
@@ -39,7 +41,7 @@ public sealed class ModuleCompositionTests
 
         await using RunningDaemon daemon = await DaemonHost.StartAsync(temp.Home, 0, options, None);
 
-        Assert.Equal([SoftwareSteps.Module], daemon.Services.GetRequiredService<HostedModules>().Names);
+        Assert.Equal([ModuleComposition.RecordModule, SoftwareSteps.Module], daemon.Services.GetRequiredService<HostedModules>().Names.Order(StringComparer.Ordinal));
         Assert.IsType<SoftwareModule>(daemon.Services.GetRequiredService<SoftwareModule>());
         Assert.True(Directory.Exists(temp.Home.ModuleAreaOf(SoftwareSteps.Module)));
 
@@ -55,11 +57,52 @@ public sealed class ModuleCompositionTests
             imported = [.. await session.Query<Definition>().ToListAsync(None)];
         }
 
-        Assert.Equal(SoftwareDefinitions.All.Count, imported.Count);
-        Assert.All(imported, d => Assert.Equal((DefinitionScope.Module, SoftwareSteps.Module), (d.Scope, d.Module)));
+        Assert.Equal(SoftwareDefinitions.All.Count, imported.Count(d => d.Module == SoftwareSteps.Module));
+        Assert.All(imported.Where(d => d.Module == SoftwareSteps.Module), d => Assert.Equal(DefinitionScope.Module, d.Scope));
+        Assert.Equal(SoftwareDefinitions.All.Count + RecordDefinitions.All.Count, imported.Count);
 
         Project registered = await RegisteredProjects.AddAsync(daemon, "alpha", None);
         Assert.Equal([SoftwareSteps.Module], registered.Modules);
+    }
+
+    [Fact]
+    public async Task A_daemon_started_through_the_composition_hosts_the_record_module_as_a_stock_module_beside_the_software_module_and_imports_its_types_in_module_scope()
+    {
+        using var temp = new TemporaryHome();
+        DaemonOptions options = ModuleComposition.Compose(
+            new DaemonOptions { CommandRunner = new ScriptedCommandRunner() },
+            new SoftwareHosting { GitHubHandler = new FakeGitHub().Handler });
+
+        await using RunningDaemon daemon = await DaemonHost.StartAsync(temp.Home, 0, options, None);
+
+        HostedModules hosted = daemon.Services.GetRequiredService<HostedModules>();
+        Assert.Contains(SoftwareSteps.Module, hosted.Names);
+        Assert.Contains(ModuleComposition.RecordModule, hosted.Names);
+        StockModule record = daemon.Services.GetRequiredKeyedService<StockModule>(ModuleComposition.RecordModule);
+        Assert.Equal((ModuleComposition.RecordModule, ModuleComposition.RecordModulePath), (record.Name, record.DirectoryPath));
+        DescribeAnswer? described = hosted.DescribeOf(ModuleComposition.RecordModule);
+        Assert.NotNull(described);
+        Assert.Equal(RecordDefinitions.Manifest.Version, described.Version);
+        Assert.Empty(described.Steps);
+        Assert.Empty(described.EventKinds);
+        Assert.Empty(described.Subscriptions);
+        Assert.True(Directory.Exists(temp.Home.ModuleAreaOf(ModuleComposition.RecordModule)));
+
+        // The record module's core access was connected with a token that resolves to its own principal.
+        CoreApiOptions core = daemon.Services.GetRequiredKeyedService<ModuleCoreAccess>(ModuleComposition.RecordModule).Options();
+        Principal? principal = await daemon.Services.GetRequiredService<ModuleTokens>().ResolveAsync(core.Token, None);
+        Assert.Equal((Role.Module, ModuleComposition.RecordModule), (principal?.Role, principal?.Module));
+
+        List<Definition> imported;
+        await using (IQuerySession session = daemon.Services.GetRequiredService<IDocumentStore>().QuerySession(Tenants.Node))
+        {
+            imported = [.. await session.Query<Definition>().ToListAsync(None)];
+        }
+
+        Assert.Equivalent(
+            RecordDefinitions.All.Select(d => (d.Kind, d.Name, d.ContentHash, DefinitionScope.Module, DefinitionStatus.Published, RecordDefinitions.Manifest.Version)),
+            imported.Where(d => d.Module == ModuleComposition.RecordModule).Select(d => (d.Kind, d.Name, d.ContentHash, d.Scope, d.Status, d.ModuleVersion)),
+            strict: true);
     }
 
     [Fact]
@@ -70,11 +113,13 @@ public sealed class ModuleCompositionTests
 
         await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, options, None);
 
-        Assert.Equal(["cms", SoftwareSteps.Module], daemon.Services.GetRequiredService<HostedModules>().Names.Order(StringComparer.Ordinal));
+        Assert.Equal(["cms", ModuleComposition.RecordModule, SoftwareSteps.Module], daemon.Services.GetRequiredService<HostedModules>().Names.Order(StringComparer.Ordinal));
         Assert.True(Directory.Exists(temp.Home.ModuleAreaOf("cms")));
         Assert.Null(daemon.Services.GetKeyedService<ModuleCoreAccess>("cms"));
         await using IQuerySession session = daemon.Services.GetRequiredService<IDocumentStore>().QuerySession(Tenants.Node);
-        Assert.Equal([SoftwareSteps.Module], (await session.Query<ModuleTokenRecord>().ToListAsync(None)).Select(r => r.Module));
+        Assert.Equal(
+            [ModuleComposition.RecordModule, SoftwareSteps.Module],
+            (await session.Query<ModuleTokenRecord>().ToListAsync(None)).Select(r => r.Module).Order(StringComparer.Ordinal));
     }
 
     [Fact]

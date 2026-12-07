@@ -476,8 +476,10 @@ are already recorded keeps them, whatever the list says; `coa project module` ch
 
 Every name in the list must be a module the starting daemon hosts. A name it does not host stops the
 start, and the refusal lists the modules it does host. `coa daemon run` hosts the software module
-alone today, so `["software"]`, which is what leaving the list out means, and `[]` are the only lists
-a node can start with until a second module is hosted.
+and the record module today, so a node starts with a list naming either or both of them, or with `[]`.
+Leaving the list out means `["software"]`, so the record module, which ships the `decision` and
+`lesson` parcel types, is off for a new project unless the list names it or `coa project module`
+switches it on.
 
 `coa project add` sends only the settings given with `--setting`, by the names each module declares.
 A registration that carries a setting of a module it does not switch on is refused and registers

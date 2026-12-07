@@ -249,9 +249,17 @@ public sealed class DefinitionApiTests
         Assert.DoesNotContain(listed, d => d.Id == elsewhere.Id);
         Assert.Equal(
             SoftwareDefinitions.All.Select(d => (DefinitionWords.Of(d.Kind), d.Name, d.ContentHash)).Order(),
-            listed.Where(d => d.Scope == "module").Select(d => (d.Kind, d.Name, d.Hash)).Order());
-        Assert.All(listed.Where(d => d.Scope == "module"), d => Assert.Equal(
+            listed.Where(d => d.Scope == "module" && d.Module == SoftwareDefinitions.Manifest.Name).Select(d => (d.Kind, d.Name, d.Hash)).Order());
+        Assert.All(listed.Where(d => d.Module == SoftwareDefinitions.Manifest.Name), d => Assert.Equal(
             (SoftwareDefinitions.Manifest.Name, SoftwareDefinitions.Manifest.Version, "published"), (d.Module, d.ModuleVersion, d.Status)));
+
+        // The record module's two types are listed beside the software module's, the only other module-scope definitions.
+        Assert.Equal(
+            RecordDefinitions.All.Select(d => (DefinitionWords.Of(d.Kind), d.Name, d.ContentHash, "module", (string?)RecordDefinitions.Manifest.Version, "published")).Order(),
+            listed.Where(d => d.Module == RecordDefinitions.Manifest.Name).Select(d => (d.Kind, d.Name, d.Hash, d.Scope, d.ModuleVersion, d.Status)).Order());
+        Assert.Equal(
+            SoftwareDefinitions.All.Count + RecordDefinitions.All.Count,
+            listed.Count(d => d.Scope == "module"));
 
         DefinitionDetailView shown = await client.GetAsync<DefinitionDetailView>($"/definitions/{owner.Id}?project={Project}", None);
         Assert.Equal(AgentDefinition.CanonicalJson(ownerAgent), shown.Content);
