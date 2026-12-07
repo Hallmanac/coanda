@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Coanda.Core;
 using Coanda.Core.Flows;
 using Coanda.Core.Projects;
 using Coanda.Core.Registry;
@@ -212,6 +213,29 @@ public sealed class FlowSystemSteps
         {
             await adapter.StopAsync(new StopRequest(dispatchId), cancellationToken);
         }
+    }
+
+    /// <summary>
+    /// The outcome a done <paramref name="result"/> recorded after its dispatch, under the dispatch's id, is
+    /// recorded as for the flow step <paramref name="step"/>: what the same result answered at the
+    /// dispatch is recorded as. A step implemented here records it as given; a module's step records it
+    /// once it meets the step's result schema, and pauses with the perform-again lever when it does not.
+    /// A module step no module this node hosts describes is refused, since no schema can say what its
+    /// result may be.
+    /// </summary>
+    public SystemStepAnswer RecordedDone(FlowStep step, StepResult result)
+    {
+        string name = step.SystemStep ?? string.Empty;
+        if (systemSteps.ContainsKey(name))
+        {
+            return new SystemStepAnswer.Done(JsonSerializer.SerializeToElement(result, ModuleJson.Options));
+        }
+
+        string canonical = UnprefixedSoftwareSteps.CurrentName(name);
+        return ModuleNames.PrefixOf(canonical) is { } module && modules.Provides(module, canonical)
+            ? Done(step, name, result)
+            : throw new DomainException(
+                $"Step '{step.Name}' names the system step '{name}', which no module this node hosts describes, so a result for it cannot be checked and is not recorded.");
     }
 
     /// <summary>
