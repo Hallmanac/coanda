@@ -26,6 +26,14 @@ works in a git worktree of that clone, at the flow run's work path under the nod
 `dotnet build` and `dotnet test` unless they were set, and `coa project module show try-coanda software`
 prints the two the gates will run.
 
+A project whose work spans several repositories names each with its own `--repo`, as in
+`coa project add site --repo git@github.com:you/web.git --repo git@github.com:you/api.git`, which
+registers the repos `web` and `api` and makes a clone of each. Two remotes that would name the same
+repo, such as one repository given twice or two repositories with one name on different hosts, are
+refused, and so is a remote with a password or token in it; a refused registration registers nothing.
+Every repo's remote receives the project's whole ledger, so register repos together only when
+everyone who can read one of them may read all of it.
+
 `--repo` is optional. Given no `--repo`, `coa project add try-coanda` registers the project with no
 repos, switches on the same default modules, and makes no clone; `coa project show` and
 `coa project list` say it has no repos. Coanda carries a project's record between nodes in its repos,

@@ -52,18 +52,21 @@ Phase 0: build from source with the .NET 11 SDK (`dotnet build`), then run
   `coa daemon stop` work against a daemon of any version, and `coa daemon start` refuses to start
   beside one from another build.
 
-- `coa project add <name> [--repo <url>] [--setting <module>/<name>=<value>]...`,
+- `coa project add <name> [--repo <url>]... [--setting <module>/<name>=<value>]...`,
   `coa project show <name>`,
   `coa project list`, `coa project set-profile <name> <profile>`
 
-  `coa project add` registers a project with one repo, switched on for the node's default modules,
-  and records each `--setting` as that module's setting, by the name the module declares, such as
-  `--setting "software/build=make build"`. The value is read as JSON when it is JSON and as text
+  `coa project add` registers a project with a repo for each `--repo`, switched on for the node's
+  default modules, and records each `--setting` as that module's setting, by the name the module
+  declares, such as `--setting "software/build=make build"`. The value is read as JSON when it is JSON and as text
   otherwise. A repo whose `primary-branch` setting names no branch is worked on the branch its remote
   reports as its default. Every later change to a module's settings, the required checks included,
   goes through `coa project module`. Given no `--repo`, it registers the project with no repos and
   switches on the same default modules. A project with no repos has no repo to carry its ledger, so
-  its record stays on the node and its parcels cannot be claimed.
+  its record stays on the node and its parcels cannot be claimed. Two remotes that name the same repo,
+  and a remote carrying credentials, are refused, and nothing is registered. Every repo's remote
+  receives the project's whole ledger, so register repos together only when everyone who can read one
+  of them may read all of it.
 - `coa project module on <project> <module>`, `coa project module off <project> <module>`,
   `coa project module set <project> <module> <name> <value>`,
   `coa project module select-profile <project> <module> <profile>`,
