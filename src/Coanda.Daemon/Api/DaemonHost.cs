@@ -63,6 +63,7 @@ public sealed class DaemonHost
         }
 
         // Before the home is touched or anything is recorded, so a refused start leaves the store as it found it.
+        RequireDistinctModules(options);
         RequireHostedDefaults(home, options);
 
         // Narrows what an earlier run left wider, then takes the home's lock before anything touches the
@@ -404,6 +405,24 @@ public sealed class DaemonHost
             await definitions.ImportAsync(artifact, cancellationToken);
             skills.Hold(artifact);
         }
+    }
+
+    /// <summary>
+    /// Refuses two modules hosted under one name, from any mix of the modules the host composed and those
+    /// handed over already built (<see cref="DaemonOptions.Modules"/>), naming the name. A module is reached
+    /// by its name, its steps are prefixed with it, and projects switch it on by it, so one name can stand
+    /// for one module only.
+    /// </summary>
+    private static void RequireDistinctModules(DaemonOptions options)
+    {
+        string[] hosted = [.. options.ComposedModules.Select(m => m.Name), .. options.Modules.Keys];
+        if (hosted.GroupBy(m => m, StringComparer.Ordinal).FirstOrDefault(g => g.Count() > 1) is not { Key: { } duplicated })
+        {
+            return;
+        }
+
+        throw new DomainException(
+            $"The daemon was given more than one module named '{duplicated}'; a module is hosted, prefixes its steps, and is switched on for a project by its name, so each module it hosts must have a name of its own.");
     }
 
     /// <summary>
