@@ -35,8 +35,10 @@ public sealed class SoftwareAgentsTests
         Assert.Contains("\"Confined\": true", SoftwareDefinitions.Read("agents", "discovery"), StringComparison.Ordinal);
         // so the adapter offers its session only the file reading tools, with no shell and no web tool
         Assert.Equal(["Read", "Glob", "Grep"], ClaudeCodeInvocation.ToolsOf(SoftwareAgents.Discovery));
-        // as main shipped it before each task it proposes carried its fields, first confined, before its persona
-        // described the checkout, and before that, unconfined with the web tool, as every node's earlier module version holds it
+        // as main shipped it before an entry it proposes named its blockers, before each task it proposes carried its fields,
+        // first confined, before its persona described the checkout, and before that, unconfined with the web tool, as
+        // every node's earlier module version holds it
+        Assert.Equal("89634f3eeb3d4b31", PreviousAgents.DiscoveryBeforeBlockedBy.Hash);
         Assert.Equal("f2ce7bf6e567554b", PreviousAgents.DiscoveryBeforeFields.Hash);
         Assert.Equal("a56fe2bf0f1df54c", PreviousAgents.DiscoveryBeforeCheckoutPersona.Hash);
         Assert.Equal("1a81a8ffac8dc7bc", PreviousAgents.DiscoveryBeforeConfinement.Hash);
@@ -122,7 +124,7 @@ public sealed class SoftwareAgentsTests
     [InlineData("reviewer-adversarial", "4ff7ac20b180df0d", "a05d63d65709b916", "282d8d44b1c51255")]
     [InlineData("reviewer-conformance", "9f867144783e855c", "be473f662ee5093e", "8a5e994ba08f9e6f")]
     [InlineData("fix", "4ca4afe60ac4e100", "6052573ca3d9be35", "6052573ca3d9be35")]
-    [InlineData("discovery", "e99e12f13d399792", "a22ef13e3dcd2ab0", "89634f3eeb3d4b31")]
+    [InlineData("discovery", "e99e12f13d399792", "a22ef13e3dcd2ab0", "10b228acb4a3fd65")]
     public void Each_agent_hashes_as_before_without_its_schema_content_and_anew_with_it(string agent, string before, string after, string now)
     {
         AgentDefinition shipped = SoftwareAgents.All.Single(a => a.Name == agent);
@@ -256,6 +258,35 @@ public sealed class SoftwareAgentsTests
         Assert.Contains("one outcome", output, StringComparison.Ordinal);
         Assert.Contains("someone who did not write them can check", output, StringComparison.Ordinal);
         Assert.Contains("non-goals that bound it", output, StringComparison.Ordinal);
+
+        // an entry may name the earlier entries that block it in blockedBy, distinct integers from 1, or leave it out or empty
+        bool AcceptsBlockedBy(string second) => AnswerValidator.Validate(
+            schema, $$"""{"verdict":"derive","parcels":[{"type":"task","title":"One",{{Fields}}},{"type":"task","title":"Two",{{Fields}}{{second}}}]}""").IsValid;
+
+        Assert.True(AcceptsBlockedBy(string.Empty));
+        Assert.True(AcceptsBlockedBy(""","blockedBy":[]"""));
+        Assert.True(AcceptsBlockedBy(""","blockedBy":[1]"""));
+        Assert.False(AcceptsBlockedBy(""","blockedBy":null"""));
+        Assert.False(AcceptsBlockedBy(""","blockedBy":1"""));
+        Assert.False(AcceptsBlockedBy(",\"blockedBy\":\"1\""));
+        Assert.False(AcceptsBlockedBy(""","blockedBy":{"1":1}"""));
+        Assert.False(AcceptsBlockedBy(""","blockedBy":["1"]"""));
+        Assert.False(AcceptsBlockedBy(""","blockedBy":[1.5]"""));
+        Assert.False(AcceptsBlockedBy(""","blockedBy":[null]"""));
+        Assert.False(AcceptsBlockedBy(""","blockedBy":[0]"""));
+        Assert.False(AcceptsBlockedBy(""","blockedBy":[-1]"""));
+        Assert.False(AcceptsBlockedBy(""","blockedBy":[1,1]"""));
+        // the schema cannot say a position is earlier than its own entry, so only the derive step refuses these
+        Assert.True(AcceptsBlockedBy(""","blockedBy":[2]"""));
+        Assert.True(AcceptsBlockedBy(""","blockedBy":[3]"""));
+        Assert.True(AcceptsBlockedBy(""","blockedBy":[1,2]"""));
+
+        // the persona says what blockedBy names, and what a failed result of the derive step in its context means
+        Assert.Contains("\"blockedBy\"", output, StringComparison.Ordinal);
+        Assert.Contains("1-based", output, StringComparison.Ordinal);
+        Assert.Contains("earlier", output, StringComparison.Ordinal);
+        AgentPersona persona = SoftwareAgents.Discovery.Persona;
+        Assert.Contains("refused", string.Join(' ', persona.Role, persona.Purpose, persona.Output, persona.Rules, persona.Prohibitions), StringComparison.Ordinal);
     }
 
     [Fact]

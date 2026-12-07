@@ -195,7 +195,14 @@ public sealed class SoftwareFlowsTests
         Assert.Equal(["from"], deriveStep.Arguments.Keys);
         Assert.Equal(agentStep.Name, deriveStep.Arguments["from"].GetString());
         Assert.Equal(Flow.End, Next(discovery, derive, "done"));
-        Assert.Null(deriveStep.Transitions.Single().Outcome);
+        Assert.Null(deriveStep.Transitions.Single(t => t.Value.GetString() == "done").Outcome);
+        // a list the derive step refuses goes back to the discover step, which reads the reason and the refused list
+        FlowTransition refused = deriveStep.Transitions.Single(t => t.Value.GetString() == "failed");
+        Assert.Equal(("verdict", agentStep.Name, 5, null), (refused.Field, refused.Target, refused.VisitCap, refused.Outcome));
+        Assert.Equal(2, deriveStep.Transitions.Count);
+        Assert.Equal(
+            [new FlowSource { Step = derive }, new FlowSource { Flow = discovery.Name, Step = agentStep.Name }],
+            agentStep.Sources);
         Assert.Equal(Flow.End, Next(discovery, agentStep.Name, "carry-forward"));
         Assert.Equal("carried-forward", agentStep.Transitions.Single(t => t.Value.GetString() == "carry-forward").Outcome);
         Assert.Equal("parcels-derived", discovery.Outcome);
@@ -355,7 +362,9 @@ public sealed class SoftwareFlowsTests
         Assert.Equal("96172170513f94b9", SoftwareFlows.Build.Hash);
         // the build flow as main shipped it before its review diff step
         Assert.Equal("728a81e81272ed5e", PreviousFlows.BuildBeforeReviewDiff.Hash);
-        Assert.Equal("f0e7d2556f20559e", SoftwareFlows.Discovery.Hash);
+        Assert.Equal("bbd29ddf11661414", SoftwareFlows.Discovery.Hash);
+        // the discovery flow as main shipped it before a list its derive step refuses went back to the discover step
+        Assert.Equal("f0e7d2556f20559e", PreviousFlows.DiscoveryBeforeRouteBack.Hash);
         // the discovery flow as main shipped it before its checkout step
         Assert.Equal("95e0c2cb2e8aeb43", PreviousFlows.DiscoveryBeforeCheckout.Hash);
         // the discovery flow as main shipped it before its transitions to end named their outcomes

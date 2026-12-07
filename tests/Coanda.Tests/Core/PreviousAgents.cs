@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Coanda.Core.Agents;
 
 namespace Coanda.Tests.Core;
@@ -13,6 +14,10 @@ public static class PreviousAgents
     /// <summary>The output the discovery agent was given before each task it proposes carried its <c>fields</c>.</summary>
     public const string DiscoveryOutputBeforeFields =
         "End your reply with exactly one JSON document and nothing after it. The document is an object with a \"verdict\" field and an optional \"summary\" field laying out what you found and why. Use the verdict \"derive\" when the idea is understood well enough to be split into tasks, and add a \"parcels\" field: an array of at least one and at most 50 entries, with one object per task you propose, each holding a \"type\" field whose value is \"task\" and a \"title\" field naming the task in at most 1000 characters. The summary still lays out what you found and why. Use the verdict \"carry-forward\" when it should stay open for further discovery, and say in the summary what is still unknown.";
+
+    /// <summary>The output the discovery agent was given before an entry it proposes could name the earlier entries that block it in <c>blockedBy</c>.</summary>
+    public const string DiscoveryOutputBeforeBlockedBy =
+        "End your reply with exactly one JSON document and nothing after it. The document is an object with a \"verdict\" field and an optional \"summary\" field laying out what you found and why. Use the verdict \"derive\" when the idea is understood well enough to be split into tasks, and add a \"parcels\" field: an array of at least one and at most 50 entries, with one object per task you propose, each holding a \"type\" field whose value is \"task\", a \"title\" field naming the task in at most 1000 characters, and a \"fields\" object holding exactly three members and no others: \"objective\" as {\"text\": \"...\"}, a text of at most 65536 characters stating the task's objective as one outcome; \"criteria\" as {\"items\": [\"...\"]}, a list of at least one and at most 200 items, each of at most 8000 characters, holding acceptance criteria that someone who did not write them can check; and \"non-goals\" as {\"items\": [\"...\"]}, a list of the same bounds, giving the task the non-goals that bound it. No text or item may be empty or only white space. The summary still lays out what you found and why. Use the verdict \"carry-forward\" when it should stay open for further discovery, and say in the summary what is still unknown.";
 
     /// <summary>The discovery agent's schema content before each entry of its <c>parcels</c> carried <c>fields</c>: a type and a title only.</summary>
     public const string DiscoverySchemaBeforeFields = """
@@ -49,17 +54,48 @@ public static class PreviousAgents
         "Read the idea, then the code, the design documents, and the project's decisions and lessons that bear on it. Separate what you verified from what you infer. Look for conflicts between the idea and what the project has already settled, and name them. Prefer a few well-bounded tasks over one large one.";
 
     /// <summary>
+    /// The discovery agent as main shipped it before an entry of its <c>parcels</c> could name the earlier entries
+    /// that block it: today's, with the output it had then and its schema content without the entry's
+    /// <c>blockedBy</c> member.
+    /// </summary>
+    public static AgentDefinition DiscoveryBeforeBlockedBy
+    {
+        get
+        {
+            JsonElement shipped = SoftwareAgents.Discovery.AnswerSchemaContent
+                ?? throw new InvalidOperationException("The shipped discovery agent holds no schema content.");
+            JsonNode schema = JsonNode.Parse(shipped.GetRawText())
+                ?? throw new InvalidOperationException("The shipped discovery agent's schema content is null.");
+            JsonObject entry = schema["properties"]?["parcels"]?["items"]?["properties"]?.AsObject()
+                ?? throw new InvalidOperationException("The shipped discovery schema has no parcels entry properties.");
+            if (!entry.Remove("blockedBy"))
+            {
+                throw new InvalidOperationException("The shipped discovery schema's parcels entry has no blockedBy member.");
+            }
+
+            using JsonDocument before = JsonDocument.Parse(schema.ToJsonString());
+            return SoftwareAgents.Discovery with
+            {
+                Persona = SoftwareAgents.Discovery.Persona with { Output = DiscoveryOutputBeforeBlockedBy },
+                AnswerSchemaContent = before.RootElement.Clone(),
+            };
+        }
+    }
+
+    /// <summary>
     /// The discovery agent as main shipped it before each task it proposes carried its objective, criteria, and
-    /// non-goals in a <c>fields</c> object: today's, with the output and schema content it had then.
+    /// non-goals in a <c>fields</c> object: <see cref="DiscoveryBeforeBlockedBy"/>, with the output and schema
+    /// content it had then.
     /// </summary>
     public static AgentDefinition DiscoveryBeforeFields
     {
         get
         {
             using JsonDocument schema = JsonDocument.Parse(DiscoverySchemaBeforeFields);
-            return SoftwareAgents.Discovery with
+            AgentDefinition discovery = DiscoveryBeforeBlockedBy;
+            return discovery with
             {
-                Persona = SoftwareAgents.Discovery.Persona with { Output = DiscoveryOutputBeforeFields },
+                Persona = discovery.Persona with { Output = DiscoveryOutputBeforeFields },
                 AnswerSchemaContent = schema.RootElement.Clone(),
             };
         }

@@ -23,23 +23,29 @@ namespace Coanda.Tests.Daemon.FlowRuns;
 /// discovery stage: a <c>derive</c> answer listing tasks pauses the flow run at its gate, where an answer of
 /// <c>pursue</c> ends it with the outcome <c>parcels-derived</c> and one task parcel per entry, each derived
 /// from the idea by that flow run, and an answer of <c>stop</c> ends it with the outcome <c>stopped</c> and
-/// none; a <c>derive</c> answer with no list pauses at derive-parcels once pursued, and a
-/// <c>carry-forward</c> answer ends the flow run with the outcome <c>carried-forward</c>, no gate, and no parcel.
+/// none; a list the derive-parcels step refuses once pursued, a <c>derive</c> answer with no list among them, goes back
+/// to the discover step with the reason it was refused, and a <c>carry-forward</c> answer ends the flow run with the
+/// outcome <c>carried-forward</c>, no gate, and no parcel.
 /// </summary>
 public sealed class DiscoveryFlowRunTests
 {
     private const string Project = "alpha";
     private static readonly CancellationToken None = CancellationToken.None;
 
-    private static ScriptedExecutor Discovering(string answer) => new(new Dictionary<string, IReadOnlyList<ScriptEntry>>
+    /// <summary>An executor whose discovery agent answers each of <paramref name="answers"/> in turn, one per session.</summary>
+    private static ScriptedExecutor Discovering(params string[] answers) => new(new Dictionary<string, IReadOnlyList<ScriptEntry>>
     {
-        ["discovery"] = [new ScriptEntry(answer, "/transcripts/1.jsonl", Scripts.Usage(1))],
+        ["discovery"] = [.. answers.Select((answer, index) => new ScriptEntry(answer, $"/transcripts/{index + 1}.jsonl", Scripts.Usage(1)))],
     });
 
     /// <summary>Starts a daemon whose discovery agent answers <paramref name="answer"/>, and moves a new idea into discovery.</summary>
-    private static async Task<(RunningDaemon Daemon, DaemonClient Client, Parcel Idea, Guid FlowRunId)> DiscoveringAsync(TemporaryHome temp, string answer)
+    private static Task<(RunningDaemon Daemon, DaemonClient Client, Parcel Idea, Guid FlowRunId)> DiscoveringAsync(TemporaryHome temp, string answer) =>
+        DiscoveringAsync(temp, Discovering(answer));
+
+    /// <summary>Starts a daemon on <paramref name="executor"/>, and moves a new idea into discovery.</summary>
+    private static async Task<(RunningDaemon Daemon, DaemonClient Client, Parcel Idea, Guid FlowRunId)> DiscoveringAsync(TemporaryHome temp, ScriptedExecutor executor)
     {
-        RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = Discovering(answer) }, None);
+        RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
         await RegisteredProjects.AddAsync(daemon, Project, None);
         var client = new DaemonClient(temp.Home);
         ParcelView idea = await client.PostAsync<ParcelView>("/parcels", new ParcelAddRequest(Project, "idea", "Split the work", null), None);
@@ -142,7 +148,7 @@ public sealed class DiscoveryFlowRunTests
                 IReadOnlyList<IEvent> stream = await session.Events.FetchStreamAsync(flowRunId, token: None);
                 AgentStepSpawned spawned = Assert.Single(stream.Select(e => e.Data).OfType<AgentStepSpawned>());
                 Assert.Equal(("discover", "discovery"), (spawned.Step, spawned.Agent));
-                Assert.Equal("89634f3eeb3d4b31", spawned.AgentHash);
+                Assert.Equal("10b228acb4a3fd65", spawned.AgentHash);
                 Assert.Equal(SoftwareAgents.Discovery.Hash, spawned.AgentHash);
             }
 
@@ -228,12 +234,146 @@ public sealed class DiscoveryFlowRunTests
         }
     }
 
+    /// <summary>The entry of a derive answer for a task titled <paramref name="title"/>, with <paramref name="more"/> after its fields.</summary>
+    private static string TaskEntry(string title, string more = "") =>
+        $$"""{"type":"task","title":"{{title}}","fields":{{EntryFields}}{{more}}}""";
+
+    /// <summary>The <c>fields</c> object each entry <see cref="TaskEntry"/> writes carries.</summary>
+    private const string EntryFields = """{"objective":{"text":"One outcome."},"criteria":{"items":["Checkable."]},"non-goals":{"items":["Not this."]}}""";
+
+    /// <summary>A derive answer listing <paramref name="entries"/>.</summary>
+    private static string DeriveOf(params string[] entries) =>
+        $$"""{"verdict":"derive","summary":"Bounded tasks.","parcels":[{{string.Join(",", entries)}}]}""";
+
+    /// <summary>The parcels <paramref name="parcel"/> records a blocked-by relation to, in the order recorded.</summary>
+    private static Guid[] BlockersOf(Parcel parcel) =>
+        [.. parcel.Relations.Where(r => r.Kind == RelationKinds.BlockedBy).Select(r => r.RelatedParcelId)];
+
+    /// <summary>The ids of the parcels a derive-parcels step's <paramref name="result"/> names, in the order of its list.</summary>
+    private static List<Guid> DerivedIds(JsonElement? result) =>
+        [.. (result ?? throw new InvalidOperationException("The derive-parcels step recorded no result."))
+            .GetProperty(DeriveParcelsSystemStep.ParcelIdsMember).EnumerateArray().Select(id => Guid.Parse(id.GetString() ?? string.Empty))];
+
+    /// <summary>Waits for the flow run to pause at its gate after <paramref name="visits"/> step visits in all.</summary>
+    private static async Task<FlowRunView> AtGateAfterAsync(DaemonClient client, Guid flowRunId, int visits)
+    {
+        FlowRunView? paused = null;
+        await FlowRunDriver.UntilAsync(
+            async () =>
+            {
+                paused = await FlowRunDriver.ShowAsync(client, Project, flowRunId);
+                return paused is { Status: "paused", CurrentStep: "gate" } && paused.Steps.Count == visits;
+            },
+            $"the flow run pauses at its gate after {visits} visits");
+        return paused ?? throw new InvalidOperationException("No flow run.");
+    }
+
+    /// <summary>The line the discover step's context carries for its source on the derive-parcels step when that step has not run.</summary>
+    private static readonly string DeriveNotRun = $"{ContextAssembler.SourceLabel} `derive-parcels`: {ContextAssembler.NotRun}";
+
     [Fact]
-    public async Task A_derive_answer_with_no_parcels_list_passes_the_answer_schema_and_once_pursued_pauses_at_derive_parcels_creating_nothing()
+    public async Task A_derive_answer_whose_entries_name_earlier_entries_in_blocked_by_once_pursued_derives_each_task_blocked_by_the_tasks_of_the_entries_it_names()
     {
         using var temp = new TemporaryHome();
-        (RunningDaemon daemon, DaemonClient client, Parcel idea, Guid flowRunId) = await DiscoveringAsync(
-            temp, """{"verdict":"derive","summary":"Two tasks, described here."}""");
+        string answer = DeriveOf(
+            TaskEntry("Lay the foundation"),
+            TaskEntry("Raise the walls", ""","blockedBy":[1]"""),
+            TaskEntry("Put the roof on", ""","blockedBy":[1,2]"""));
+        (RunningDaemon daemon, DaemonClient client, Parcel idea, Guid flowRunId) = await DiscoveringAsync(temp, answer);
+        await using (daemon)
+        using (client)
+        {
+            await AtGateAfterAsync(client, flowRunId, 3);
+            await FlowRunDriver.ResumeAsync(client, Project, flowRunId, null, "pursue");
+            FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
+
+            Assert.Equal("parcels-derived", ended.Outcome);
+            Assert.Equal(["checkout", "discover", "gate", "derive-parcels"], ended.Steps.Select(s => s.Step));
+            List<Guid> ids = DerivedIds(ended.Steps[^1].Result);
+            ParcelService parcels = daemon.Services.GetRequiredService<ParcelService>();
+            List<Parcel> tasks = [.. (await parcels.ListAsync(Principal.LocalOwner, Project, None)).Where(p => p.Id != idea.Id)];
+            Assert.Equal(ids.Order(), tasks.Select(p => p.Id).Order());
+            List<Parcel> listed = [.. ids.Select(id => tasks.Single(p => p.Id == id))];
+            Assert.Equal(["Lay the foundation", "Raise the walls", "Put the roof on"], listed.Select(p => p.Title));
+            Assert.All(listed, task =>
+            {
+                Assert.Equal(SoftwareTypes.Task.Name, task.TypeName);
+                ParcelRelation derivedFrom = Assert.Single(task.Relations, r => r.Kind == RelationKinds.DerivedFrom);
+                Assert.Equal((idea.Id, (Guid?)flowRunId), (derivedFrom.RelatedParcelId, derivedFrom.FlowRunId));
+            });
+
+            Assert.Empty(BlockersOf(listed[0]));
+            Assert.Equal([ids[0]], BlockersOf(listed[1]));
+            Assert.Equal([ids[0], ids[1]], BlockersOf(listed[2]));
+
+            await daemon.StopAsync(None);
+        }
+    }
+
+    [Fact]
+    public async Task A_list_the_derive_step_refuses_goes_back_to_the_discover_step_with_the_reason_and_the_refused_list_and_a_corrected_list_once_pursued_derives_its_tasks()
+    {
+        using var temp = new TemporaryHome();
+        string refused = DeriveOf(TaskEntry("Lay the foundation"), TaskEntry("Raise the walls", ""","blockedBy":[2]"""));
+        string corrected = DeriveOf(TaskEntry("Lay the foundation"), TaskEntry("Raise the walls", ""","blockedBy":[1]"""));
+        ScriptedExecutor executor = Discovering(refused, corrected);
+        (RunningDaemon daemon, DaemonClient client, Parcel idea, Guid flowRunId) = await DiscoveringAsync(temp, executor);
+        await using (daemon)
+        using (client)
+        {
+            await AtGateAfterAsync(client, flowRunId, 3);
+            // the first visit is told the derive step has not run on this flow run yet
+            Assert.Contains(DeriveNotRun, Assert.Single(executor.Spawns).Context, StringComparison.Ordinal);
+
+            await FlowRunDriver.ResumeAsync(client, Project, flowRunId, null, "pursue");
+            FlowRunView again = await AtGateAfterAsync(client, flowRunId, 6);
+
+            // the derive step answered failed rather than pausing, and the flow run went back to the discover step
+            Assert.Equal(["checkout", "discover", "gate", "derive-parcels", "discover", "gate"], again.Steps.Select(s => s.Step));
+            JsonElement result = again.Steps[3].Result ?? throw new InvalidOperationException("The derive-parcels step recorded no result.");
+            Assert.Equal(SystemStepAnswer.FailedVerdict, result.GetProperty(SystemStepAnswer.Verdict).GetString());
+            string reason = result.GetProperty("reason").GetString() ?? string.Empty;
+            Assert.Equal(
+                "Step 'derive-parcels' could not derive parcels: entry 2 of the answer of step 'discover' names 2 in its 'blockedBy', "
+                + "which is not the position of an earlier entry; an entry is blocked only by entries listed before it, here 1 to 1.",
+                reason);
+            ParcelService parcels = daemon.Services.GetRequiredService<ParcelService>();
+            Parcel only = Assert.Single(await parcels.ListAsync(Principal.LocalOwner, Project, None));
+            Assert.Equal(idea.Id, only.Id);
+
+            // the second visit is given the reason and the list it refused
+            Assert.Equal(2, executor.Spawns.Count);
+            string context = executor.Spawns[1].Context;
+            Assert.Contains(reason, context, StringComparison.Ordinal);
+            Assert.Contains("Raise the walls", context, StringComparison.Ordinal);
+            Assert.Contains("\"blockedBy\":[2]", context, StringComparison.Ordinal);
+            Assert.DoesNotContain(DeriveNotRun, context, StringComparison.Ordinal);
+
+            await FlowRunDriver.ResumeAsync(client, Project, flowRunId, null, "pursue");
+            FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
+
+            Assert.Equal("parcels-derived", ended.Outcome);
+            Assert.Equal(["checkout", "discover", "gate", "derive-parcels", "discover", "gate", "derive-parcels"], ended.Steps.Select(s => s.Step));
+            List<Guid> ids = DerivedIds(ended.Steps[^1].Result);
+            List<Parcel> tasks = [.. (await parcels.ListAsync(Principal.LocalOwner, Project, None)).Where(p => p.Id != idea.Id)];
+            Assert.Equal(ids.Order(), tasks.Select(p => p.Id).Order());
+            List<Parcel> listed = [.. ids.Select(id => tasks.Single(p => p.Id == id))];
+            Assert.Equal(["Lay the foundation", "Raise the walls"], listed.Select(p => p.Title));
+            Assert.Empty(BlockersOf(listed[0]));
+            Assert.Equal([ids[0]], BlockersOf(listed[1]));
+
+            await daemon.StopAsync(None);
+        }
+    }
+
+    [Fact]
+    public async Task A_derive_answer_with_no_parcels_list_passes_the_answer_schema_and_once_pursued_goes_back_to_the_discover_step_with_the_reason_creating_nothing()
+    {
+        using var temp = new TemporaryHome();
+        ScriptedExecutor executor = Discovering(
+            """{"verdict":"derive","summary":"Two tasks, described here."}""",
+            """{"verdict":"carry-forward","summary":"The tasks are not settled yet."}""");
+        (RunningDaemon daemon, DaemonClient client, Parcel idea, Guid flowRunId) = await DiscoveringAsync(temp, executor);
         await using (daemon)
         using (client)
         {
@@ -241,17 +381,17 @@ public sealed class DiscoveryFlowRunTests
             Assert.Equal("gate", atGate.CurrentStep);
 
             await FlowRunDriver.ResumeAsync(client, Project, flowRunId, null, "pursue");
-            FlowRunView? paused = null;
-            await FlowRunDriver.UntilAsync(
-                async () =>
-                {
-                    paused = await FlowRunDriver.ShowAsync(client, Project, flowRunId);
-                    return paused is { Status: "paused", CurrentStep: "derive-parcels" };
-                },
-                "the flow run pauses at derive-parcels");
+            FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
 
-            Assert.NotNull(paused);
-            Assert.Equal("Step 'derive-parcels' could not derive parcels: the answer of step 'discover' has no 'parcels' array.", paused.PauseReason);
+            // the derive step answered failed rather than pausing, and the flow run went back to the discover step
+            Assert.Equal(["checkout", "discover", "gate", "derive-parcels", "discover"], ended.Steps.Select(s => s.Step));
+            Assert.Equal("carried-forward", ended.Outcome);
+            const string reason = "Step 'derive-parcels' could not derive parcels: the answer of step 'discover' has no 'parcels' array.";
+            JsonElement result = ended.Steps[3].Result ?? throw new InvalidOperationException("The derive-parcels step recorded no result.");
+            Assert.Equal(SystemStepAnswer.FailedVerdict, result.GetProperty(SystemStepAnswer.Verdict).GetString());
+            Assert.Equal(reason, result.GetProperty("reason").GetString());
+            Assert.Equal(2, executor.Spawns.Count);
+            Assert.Contains(reason, executor.Spawns[1].Context, StringComparison.Ordinal);
             Parcel only = Assert.Single(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None));
             Assert.Equal(idea.Id, only.Id);
 
