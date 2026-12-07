@@ -586,6 +586,51 @@ daemon assembles and in `parcel.md`, it is fenced as a value, as every field val
 is framed as an instruction. Its field-set event reaches, through the module feed, the modules switched on
 for the project that subscribe to field-set events, as any field-set event does.
 
+A group step runs several agent steps on one visit and routes on what they say together. It declares its
+name, its `members`, its `join` field, and its transitions, and nothing else: no agent, answer schema, system
+step, arguments, fields, or sources. Its members are agent steps of the same flow, one to eight of them, each
+named once by a plain name, with no two names differing only by case. A member declares no transitions, since
+it routes nowhere of its own; no transition of any step targets it; it is not the flow's first step; it belongs
+to one group and is not itself a group, so groups do not nest; it is not named `settled` or the group's join
+field, since the joined result gives those names other meanings; and none of its step sources names a sibling
+member or its own group. The join field is a plain name other than `settled`. A flow breaking any of these is
+refused when it is drafted or imported, and a flow run that enters a group of a flow that breaks one anyway (a
+flow imported before the rule, say) pauses naming the rule and launches no member. Every other step, a group
+included, still needs at least one transition; a member alone may have none. A flow that declares no group
+writes, reads, and hashes exactly as it did.
+
+Entering a group is one visit of the group and one visit of each member, and the interpreter first weighs the
+spawn cap against every member at once: when the flow's spawns so far plus the group's members would pass it,
+the flow run pauses at the group before any member is entered, and a resume at that pause weighs it again. The
+members then run one after another, in the order the group names them, each launching its agent and recording
+its answer on its own visit under its own step name, with its own session, usage, and prompt and transcript
+hashes, exactly as an agent step outside a group does. A member's agent may not hold the edit tool: the rule is
+checked at launch against the agent version the launch resolved, and a member whose agent holds it pauses the
+flow run naming the member, the agent, and that version, before anything is launched. The rule bounds the edit
+tool only; it does not bound `shell`, so a member must not be trusted to leave the worktree untouched. A member
+whose session ends with no valid answer keeps what it spent and its kept files' hashes on its own visit, and
+the members after it still run; once every member has had its turn, a group with any member unanswered pauses
+naming each of them. A resume at that pause runs only the unanswered members again, on the same visit, and
+then joins.
+
+When every member has answered, the group joins on its join field. Each member's answer must hold that field
+as a string, a number, or a boolean; a member whose answer lacks it or holds something else pauses the flow run
+naming the member, since the group routes nowhere, and a resume at that pause enters the group again as a new
+visit. The joined result is a document recorded on the group's visit: `settled` is `alike` when every member
+gave the same value and `mixed` otherwise; the join field carries the shared value only when `settled` is
+`alike`; and each member's value sits under that member's step name. The group's transitions route on the
+joined result like any other, so a flow sends a clean, alike review on and a mixed one to a fix. A step source
+naming a member carries that member's latest answer, and one naming the group carries its latest joined
+result. A resume at a group takes no answer, since its members are agent steps that answer for themselves. A
+member's session acts only on its own visit: its token resolves only while that visit expects its launch, it
+records an answer, usage, spawn, or session only for its own step, and it records no system step's outcome. A
+pause inside a group, in attention and on the flow run, names the group as its step, and `coa flow-run show`
+lists each member visit indented under its group with what that member spent. A daemon that restarts mid-group
+reattaches the member whose session was running and runs no member that already answered. Every event a group
+or member records differs in its data from what a build without groups writes, either as an event type that
+build has never seen or as an event carrying a member that build's type lacks, so such a build refuses a ledger
+holding one rather than reading it wrongly.
+
 A trigger is a definition, drafted, published, scoped, and forked like the others, and a module
 may ship one (decision d97f5f86). It is an event subscription: an event kind plus equality filters,
 data that routes and never computes (decision fa75e412). The event kind a trigger definition names is
