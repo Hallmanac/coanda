@@ -266,9 +266,10 @@ read. A line is stored only when it passes three checks: the chain verifies up t
 held (so a changed line, a gap, a rewind behind the held sequence, and a different line at the held
 sequence each fail), naming the ref's node as its origin and this node's registration of the project as
 its project; its signer key may sign for its origin by the trust function; and its event is in this
-build's current shape. An earlier shape is refused, by the check that refuses a home holding one (section
-5), since once stored it would read as something it is not: a type this build has no event type for, a
-definition in the scope once stored as `Shipped`, a flow run event naming a software step without the
+build's current shape. A line whose event type this build has none for is refused as an earlier or a
+later shape, since this build cannot tell which it is and has no type to read it as. An earlier shape is refused, by the check that refuses a home holding one (section
+5), since once stored it would read as something it is not: a definition in the scope once stored as
+`Shipped`, a flow run event naming a software step without the
 prefix, a registration carrying any member of the registration from before repos, the event that set the
 merge's checks, and a fork base of a name and a store version. A flow whose content names a software step
 unprefixed is current, since content and its hash are never changed, and so is an `agent_step_spawned`
