@@ -1277,6 +1277,22 @@ recorded head and an already-merged pull request, and gates re-run. The contract
 obligation; the dispatch id is the daemon's help, and a module that lost its memory re-derives the
 state from the world.
 
+An advance of a flow run that fails on this node outside a daemon stop is not left for the next start. It
+fails when it throws (a store timeout, say), or when it leaves the flow run running and unpaused because the
+pause it tried after a refused step was refused too. The daemon remembers such a flow run in memory and
+advances it again at its next check, which runs every minute by default (`DaemonOptions.FlowRunCheckInterval`;
+no node configuration key sets it) and begins once the start has requested every live flow run. An advance
+that returns normally forgets the flow run, whatever it read: a pause or a stop a person recorded meanwhile,
+or a dispatch still running, whose status is then asked once and not on every later check. An advance that
+fails after the check advanced the flow run again pauses it, naming its current step and the failure, with
+the perform-again lever, so the attention query lists it and a trigger on `attention` fires. A failure of
+the worker's own immediate second pass, for a request that arrived during the failed one, does not count,
+since it gives a brief failure no time to clear. A pause that cannot be recorded is tried again once the next
+check's advance fails too. Only flow runs whose advance failed are checked: a scan of the record for running
+flow runs with no worker would also find every dispatch that answered running, ask each its status on every
+interval, and pause it whenever a status call failed. The memory is not kept across a restart, since the
+start advances every live flow run this node started anyway.
+
 The agent step's working directory is the core's. A dispatch hands the module the flow run's work
 path (`NodeHome.FlowRunWorkPath`), and a step that prepares a workspace populates that path, as the
 worktree step does today; the core keeps writing its rendered files under `.coanda/` there, and the
