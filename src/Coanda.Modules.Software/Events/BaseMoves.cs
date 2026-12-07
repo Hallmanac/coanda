@@ -56,42 +56,15 @@ public sealed class BaseMoves(
     /// <summary>The event field holding the primary branch's head as the comparison reported it.</summary>
     public const string BaseField = "base";
 
-    private readonly SemaphoreSlim changing = new(1, 1);
-    private readonly Dictionary<string, IReadOnlyList<Watch>> watches = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, Checking> checking = new(StringComparer.Ordinal);
-    private bool disposed;
+    private readonly WatchedChecks checks = new(Kind, clock, interval);
 
     /// <summary>
     /// Holds <paramref name="request"/>'s watches as the project's whole set, replacing the set an earlier
     /// request carried. A project whose set holds a <see cref="Kind"/> watch is checked every interval from
     /// now; one whose set no longer holds one stops being checked, and once this returns no check of it runs.
     /// </summary>
-    public async Task WatchAsync(WatchRequest request, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        await changing.WaitAsync(cancellationToken);
-        try
-        {
-            ObjectDisposedException.ThrowIf(disposed, this);
-            watches[request.Project] = [.. request.Watches];
-            bool wanted = watches[request.Project].Any(w => string.Equals(w.Kind, Kind, StringComparison.Ordinal));
-            bool running = checking.ContainsKey(request.Project);
-            if (wanted && !running)
-            {
-                checking[request.Project] = Checking.Start(token => LoopAsync(request.Project, token));
-            }
-            else if (!wanted && running)
-            {
-                Checking stopped = checking[request.Project];
-                checking.Remove(request.Project);
-                await stopped.StopAsync();
-            }
-        }
-        finally
-        {
-            changing.Release();
-        }
-    }
+    public Task WatchAsync(WatchRequest request, CancellationToken cancellationToken) =>
+        checks.WatchAsync(request, CheckAsync, cancellationToken);
 
     /// <summary>
     /// Checks <paramref name="project"/>'s parcels once and records an event for each that qualifies. It
@@ -136,31 +109,7 @@ public sealed class BaseMoves(
         }
     }
 
-    public async ValueTask DisposeAsync()
-    {
-        List<Checking> stopping;
-        await changing.WaitAsync();
-        try
-        {
-            if (disposed)
-            {
-                return;
-            }
-
-            disposed = true;
-            stopping = [.. checking.Values];
-            checking.Clear();
-        }
-        finally
-        {
-            changing.Release();
-        }
-
-        foreach (Checking stopped in stopping)
-        {
-            await stopped.StopAsync();
-        }
-    }
+    public ValueTask DisposeAsync() => checks.DisposeAsync();
 
     /// <summary>The event to record for <paramref name="parcel"/>, or null when its base has not moved ahead of its own pull request.</summary>
     private async Task<RecordedEvent?> QualifyingAsync(Check check, CoreParcel parcel, CancellationToken cancellationToken)
@@ -213,15 +162,6 @@ public sealed class BaseMoves(
     public static string ExternalIdOf(string repo, int number, string baseCommit) =>
         string.Create(CultureInfo.InvariantCulture, $"{repo}#{number}@{baseCommit}");
 
-    private async Task LoopAsync(string project, CancellationToken cancellationToken)
-    {
-        while (!cancellationToken.IsCancellationRequested)
-        {
-            await Task.Delay(interval, clock, cancellationToken);
-            await CheckAsync(project, cancellationToken);
-        }
-    }
-
     /// <summary>
     /// What one check of a project reads once and shares across its parcels: the remote's default branch
     /// of each repo whose primary branch the setting does not name, and the token. A read that fails fails
@@ -263,38 +203,5 @@ public sealed class BaseMoves(
         /// <summary>The token the steps read in the project.</summary>
         public Task<string> TokenAsync(GitHubToken tokens, CancellationToken cancellationToken) =>
             token ??= tokens.ReadAsync(settings.CredentialProfile, cancellationToken);
-    }
-
-    /// <summary>One project's checks running, and the means to stop them.</summary>
-    private sealed class Checking
-    {
-        private readonly CancellationTokenSource stopping = new();
-        private Task running = Task.CompletedTask;
-
-        public static Checking Start(Func<CancellationToken, Task> loop)
-        {
-            var checking = new Checking();
-            CancellationToken token = checking.stopping.Token;
-            checking.running = Task.Run(() => loop(token), CancellationToken.None);
-            return checking;
-        }
-
-        /// <summary>Stops the checks and waits for the one running, if any, to end.</summary>
-        public async Task StopAsync()
-        {
-            await stopping.CancelAsync();
-            try
-            {
-                await running;
-            }
-            catch (OperationCanceledException)
-            {
-                // Stopping is how the loop ends.
-            }
-            finally
-            {
-                stopping.Dispose();
-            }
-        }
     }
 }
