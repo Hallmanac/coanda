@@ -590,10 +590,11 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
     }
 
     /// <summary>
-    /// What the step's sources of a named flow, a type, or the origin read, each only when the step
-    /// declares one, all from the step's own project: the parcel's flow runs, with this flow run as the
-    /// advancer holds it; whether each named type resolves, and the project's parcels when one does; and
-    /// the parcel and flow run the parcel's derived-from relation names.
+    /// What the step's sources of a named flow, a type, the origin, or a session read, each only when
+    /// the step declares one, all from the step's own project: the parcel's flow runs, with this flow run
+    /// as the advancer holds it; whether each named type resolves, and the project's parcels when one
+    /// does; the parcel and flow run the parcel's derived-from relation names; and for each session
+    /// source, the kept files of the agent step the parcel's fields name, as this node holds them.
     /// </summary>
     private async Task<SourceReads> ReadSourcesAsync(
         Principal principal, string project, Parcel parcel, FlowRun flowRun, FlowStep step, CancellationToken cancellationToken)
@@ -625,7 +626,17 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
             ? await flowRuns.ShowAsync(principal, project, causedBy, cancellationToken)
             : null;
 
-        return new SourceReads(onParcel, listedParcels, resolved, originParcel, originFlowRun);
+        Dictionary<int, KeptSessionRead> sessions = [];
+        foreach ((FlowSource source, int position) in step.Sources.Select((source, index) => (source, index + 1)))
+        {
+            if (source.Session is { } session)
+            {
+                sessions[position] = await KeptSessionFiles.ReadAsync(
+                    session, parcel, project, home, (id, token) => flowRuns.ShowAsync(principal, project, id, token), cancellationToken);
+            }
+        }
+
+        return new SourceReads(onParcel, listedParcels, resolved, originParcel, originFlowRun) { Sessions = sessions };
     }
 
     /// <summary>
@@ -804,6 +815,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
         try
         {
             SessionFiles.WriteInputs(workingDirectory, parcel, type, context);
+            SessionFiles.WriteSessionSources(workingDirectory, reads.Sessions);
         }
         catch (Exception unwritable) when (unwritable is IOException or UnauthorizedAccessException)
         {
