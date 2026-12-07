@@ -79,6 +79,36 @@ public sealed class JoinTests
         Assert.Contains(added, (await ParcelsAsync(owner)).Select(p => p.Id));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task A_node_joining_a_project_registered_with_two_repos_by_either_remote_ends_with_a_clone_of_each(int joinedBy)
+    {
+        await using LedgerNode owner = await LedgerNode.StartAsync();
+        await using LedgerNode joining = await LedgerNode.StartAsync();
+        string[] remotes = [Path.Combine(owner.Home.Path, "remotes", Alpha, "site.git"), Path.Combine(owner.Home.Path, "remotes", Alpha, "api.git")];
+        Project registered = await owner.RegisterAsync(Alpha, remotes);
+        Assert.Equal(["site", "api"], registered.Repos.Select(r => r.Name));
+        await AddAsync(owner, "First");
+        await owner.Voucher.VouchAsync(Owner, Alpha, joining.Identity.NodeId, joining.Identity.Key.PublicKey, None);
+        await PublishAsync(owner);
+
+        JoinResult joined = await joining.Joiner.JoinAsync(Owner, remotes[joinedBy], owner.Fingerprint, None);
+
+        Assert.Equal((Alpha, false, true), (joined.Project, joined.AlreadyHeld, joined.Trusted));
+        Assert.Empty(joined.Failures);
+        Assert.Equal(registered.Repos, (await joining.ProjectAsync(Alpha)).Repos);
+        foreach (ProjectRepo repo in registered.Repos)
+        {
+            string clone = joining.ClonePath(Alpha, repo.Name);
+            Assert.Equal("true", (await LedgerNode.GitAsync(clone, "rev-parse", "--is-bare-repository")).Trim());
+            Assert.Equal(repo.Remote, (await LedgerNode.GitAsync(clone, "remote", "get-url", "origin")).Trim());
+        }
+
+        Assert.Equal(await TitlesAsync(owner), await TitlesAsync(joining));
+        Assert.Empty(Directory.EnumerateDirectories(joining.Home.Path, ".join-*"));
+    }
+
     [Fact]
     public async Task A_join_with_a_fingerprint_no_root_record_has_is_refused_and_leaves_nothing_behind()
     {
