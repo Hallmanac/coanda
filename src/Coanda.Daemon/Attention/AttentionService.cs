@@ -18,21 +18,22 @@ namespace Coanda.Daemon.Attention;
 
 /// <summary>
 /// The attention query: everything that needs a person on this node, in every project the node holds or in
-/// one. That is every paused flow run this node started, and every parcel this node holds whose bound flow
-/// a blocker's close will never start (<see cref="HeldParcel"/>). Only a flow run this node started is
-/// listed, since a node writes only to the flow runs it started
+/// one. That is every paused flow run this node started (<see cref="ListAsync"/>), and, listed apart from those, every
+/// parcel this node holds whose bound flow a blocker's close will never start (<see cref="HeldParcelsAsync"/>) and
+/// every follow held in a parcel's follow queue after a failed start (<see cref="HeldFollowsAsync"/>). Only a flow
+/// run this node started is listed, since a node writes only to the flow runs it started
 /// (<see cref="ImportedEvents.StartedElsewhereAsync"/>) and a pause another node recorded offers a lever this
 /// node refuses. The time a paused flow run gives is that of its latest <see cref="FlowRunPaused"/>, read
 /// from its stream, so it does not move with a later write to the paused flow run and needs no property a
-/// document stored before this query existed would lack. A held parcel is listed only while its hold still
-/// stands: the parcel is open, has not moved since the entry that was held, and has had no flow run
-/// attached since.
+/// document stored before this query existed would lack.
 /// <para>
-/// Apart from those, it lists the follows held in a parcel's follow queue after a failed start
-/// (<see cref="HeldFollowsAsync"/>): a follow whose latest start failed for a reason other than a refusal, while it
-/// still waits in the queue. A follow that waits only behind a live flow run or behind another follow, and whose start
-/// has never failed, is not held, and a refused follower has left the queue. Held follows are never among the entries
-/// <see cref="ListAsync"/> gives, so the deliver-to-window step, which reads only those, never sends one.
+/// A held parcel is one whose hold the trigger loop recorded on this node (<see cref="HeldParcel"/>), so only the node
+/// that judged the entry lists it, and only while the hold still stands: the parcel is open, has not moved since the
+/// entry that was held, and has had no flow run attached since. A held follow is one whose latest start failed for a
+/// reason other than a refusal, while it still waits in the queue; a follow that waits only behind a live flow run or
+/// behind another follow, and whose start has never failed, is not held, and a refused follower has left the queue.
+/// Neither is among the entries <see cref="ListAsync"/> gives, so the deliver-to-window step, which reads only those,
+/// never sends one.
 /// </para>
 /// </summary>
 /// <remarks>
@@ -44,9 +45,8 @@ namespace Coanda.Daemon.Attention;
 public sealed class AttentionService(IDocumentStore store)
 {
     /// <summary>
-    /// The paused flow runs this node started and the parcels it holds, oldest pause or hold first: in
-    /// <paramref name="project"/> when it is given, which must be a project registered on the node, and in
-    /// every project the principal may read otherwise.
+    /// The paused flow runs this node started, oldest pause first: in <paramref name="project"/> when it is given,
+    /// which must be a project registered on the node, and in every project the principal may read otherwise.
     /// </summary>
     public async Task<IReadOnlyList<AttentionEntry>> ListAsync(Principal principal, string? project, CancellationToken cancellationToken)
     {
@@ -56,14 +56,32 @@ public sealed class AttentionService(IDocumentStore store)
         foreach (string tenant in projects)
         {
             entries.AddRange(await PausedInAsync(tenant, cancellationToken));
-            entries.AddRange(await HeldInAsync(tenant, cancellationToken));
         }
 
         return [.. entries
             .OrderBy(p => p.PausedAt)
             .ThenBy(p => p.Project, StringComparer.Ordinal)
-            .ThenBy(p => p.FlowRunId)
-            .ThenBy(p => p.ParcelId)];
+            .ThenBy(p => p.FlowRunId)];
+    }
+
+    /// <summary>
+    /// The parcels this node holds because a blocker closed without releasing them (<see cref="HeldParcel"/>), oldest
+    /// hold first, under the same project rules as <see cref="ListAsync"/>.
+    /// </summary>
+    public async Task<IReadOnlyList<HeldParcelEntry>> HeldParcelsAsync(Principal principal, string? project, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<string> projects = await ProjectsAsync(principal, project, cancellationToken);
+
+        List<HeldParcelEntry> held = [];
+        foreach (string tenant in projects)
+        {
+            held.AddRange(await HeldInAsync(tenant, cancellationToken));
+        }
+
+        return [.. held
+            .OrderBy(h => h.HeldAt)
+            .ThenBy(h => h.Project, StringComparer.Ordinal)
+            .ThenBy(h => h.ParcelId)];
     }
 
     /// <summary>
@@ -173,13 +191,16 @@ public sealed class AttentionService(IDocumentStore store)
         return paused;
     }
 
-    /// <summary>The holds recorded in <paramref name="tenant"/> that still stand (<see cref="HeldParcel"/>).</summary>
-    private async Task<IReadOnlyList<AttentionEntry>> HeldInAsync(string tenant, CancellationToken cancellationToken)
+    /// <summary>
+    /// The holds recorded in <paramref name="tenant"/> that still stand (<see cref="HeldParcel"/>), each with the other
+    /// blockers of its entry this node's record does not hold as closed now.
+    /// </summary>
+    private async Task<IReadOnlyList<HeldParcelEntry>> HeldInAsync(string tenant, CancellationToken cancellationToken)
     {
         await using IQuerySession session = store.QuerySession(tenant);
         IReadOnlyList<HeldParcel> holds = await session.Query<HeldParcel>().ToListAsync(cancellationToken);
 
-        List<AttentionEntry> held = [];
+        List<HeldParcelEntry> held = [];
         foreach (HeldParcel hold in holds)
         {
             Parcel? parcel = await session.LoadAsync<Parcel>(hold.Id, cancellationToken);
@@ -194,13 +215,24 @@ public sealed class AttentionService(IDocumentStore store)
                 continue;
             }
 
-            held.Add(new AttentionEntry(
+            // A blocker this node has not imported counts as open, as it does for the wait.
+            List<Guid> stillOpen = [];
+            foreach (Guid blocker in hold.Blockers.Where(b => hold.Refusing.All(r => r.Id != b)))
+            {
+                if (await session.LoadAsync<Parcel>(blocker, cancellationToken) is not { IsClosed: true })
+                {
+                    stillOpen.Add(blocker);
+                }
+            }
+
+            held.Add(new HeldParcelEntry(
                 tenant,
-                null,
                 hold.Id,
                 parcel.Title,
+                hold.Stage,
                 hold.Flow,
-                string.Empty,
+                hold.Refusing,
+                stillOpen,
                 hold.Reason,
                 hold.Lever(tenant),
                 hold.HeldAt));

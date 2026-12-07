@@ -481,11 +481,15 @@ public sealed class BlockedEntryTests
             && entry.Message.Contains(why, StringComparison.Ordinal)
             && !entry.Message.Contains(Ids.Short(first), StringComparison.Ordinal));
 
-        AttentionEntry listed = Assert.Single(await AttentionAsync(daemon), e => e.ParcelId == held);
-        Assert.Null(listed.FlowRunId);
-        Assert.Equal("build", listed.FlowName);
+        HeldParcelEntry listed = Assert.Single(await AttentionAsync(daemon), e => e.ParcelId == held);
+        Assert.Equal("build", listed.Flow);
+        Assert.Equal("build", listed.Stage);
         Assert.Equal("Held by an abandoned blocker", listed.ParcelTitle);
         Assert.Contains(why, listed.Reason, StringComparison.Ordinal);
+        RefusingBlocker refusing = Assert.Single(listed.Refusing);
+        Assert.Equal((abandons, "abandoned", why), (refusing.Id, refusing.Resolution, refusing.Why));
+        Assert.Empty(listed.StillOpen);
+        Assert.DoesNotContain(await PausedAsync(daemon), e => e.ParcelId == held);
         Assert.Equal($"Start flow 'build' on the parcel by hand (coa flow start build --parcel {Ids.Short(held)} --project {Project}), or close the parcel.", listed.Lever);
         await daemon.StopAsync(None);
     }
@@ -518,7 +522,7 @@ public sealed class BlockedEntryTests
         Assert.Empty(await FlowRunDriver.OfParcelAsync(client, Project, held));
         Assert.Null(await WaitingAsync(store, held));
         Assert.Contains($"{Ids.Short(superseded)} is closed as 'superseded'", Assert.IsType<HeldParcel>(await HeldAsync(store, held)).Reason, StringComparison.Ordinal);
-        Assert.Contains(await AttentionAsync(daemon), e => e.ParcelId == held && e.FlowRunId is null);
+        Assert.Contains(await AttentionAsync(daemon), e => e.ParcelId == held);
         await daemon.StopAsync(None);
     }
 
@@ -580,7 +584,67 @@ public sealed class BlockedEntryTests
         Assert.Empty(await FlowRunDriver.OfParcelAsync(client, Project, blocked));
         Assert.Null(await WaitingAsync(store, blocked));
         Assert.Contains("which this node does not hold", Assert.IsType<HeldParcel>(await HeldAsync(store, blocked)).Reason, StringComparison.Ordinal);
-        Assert.Contains(await AttentionAsync(daemon), e => e.ParcelId == blocked && e.FlowRunId is null);
+        RefusingBlocker unjudged = Assert.Single(Assert.Single(await AttentionAsync(daemon), e => e.ParcelId == blocked).Refusing);
+        Assert.Equal((blocker, "completed", unheld, null), (unjudged.Id, unjudged.Resolution, unjudged.TypeHash, unjudged.TypeName));
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_blocker_closing_without_releasing_holds_the_parcel_while_another_is_still_open_and_that_ones_close_starts_nothing()
+    {
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, None);
+        await RegisteredProjects.AddAsync(daemon, Project, None);
+        using var client = new DaemonClient(temp.Home);
+        IDocumentStore store = daemon.Services.GetRequiredService<IDocumentStore>();
+        ParcelService parcels = daemon.Services.GetRequiredService<ParcelService>();
+
+        Guid abandons = await TaskAsync(parcels, "Closes as abandoned");
+        Guid open = await TaskAsync(parcels, "Still open");
+        Guid held = await TaskAsync(parcels, "Held while another blocker is open");
+        await BlockAsync(parcels, held, abandons, open);
+        await MoveAsync(parcels, store, held, "build");
+        await UntilWaitingAsync(store, held);
+        int length = (await EventsOfAsync(store, held)).Count;
+
+        await parcels.CloseAsync(Owner, Project, abandons, "abandoned", "Dropped", None);
+        await FlowRunDriver.UntilAsync(async () => await HeldAsync(store, held) is not null, "the parcel is held");
+        Assert.Null(await WaitingAsync(store, held));
+        HeldParcelEntry listed = Assert.Single(await AttentionAsync(daemon), e => e.ParcelId == held);
+        Assert.Equal([abandons], listed.Refusing.Select(r => r.Id));
+        Assert.Equal([open], listed.StillOpen);
+
+        // the other blocker's releasing close starts nothing, and the hold stands with no blocker left open
+        await parcels.CloseAsync(Owner, Project, open, "completed", "Done", None);
+        await HandledAsync(client);
+        Assert.Empty(await FlowRunDriver.OfParcelAsync(client, Project, held));
+        Assert.Null(await WaitingAsync(store, held));
+        Assert.Empty(Assert.Single(await AttentionAsync(daemon), e => e.ParcelId == held).StillOpen);
+        // holding the parcel recorded no event on it
+        Assert.Equal(length, (await EventsOfAsync(store, held)).Count);
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_held_parcel_stays_listed_across_a_restart()
+    {
+        using var temp = new TemporaryHome();
+        Guid held;
+        await using (RunningDaemon first = await Daemons.StartAsync(temp.Home, None))
+        {
+            await RegisteredProjects.AddAsync(first, Project, None);
+            held = await HeldTaskAsync(
+                first.Services.GetRequiredService<ParcelService>(), first.Services.GetRequiredService<IDocumentStore>(), "Held across a restart");
+            Assert.Contains(await AttentionAsync(first), e => e.ParcelId == held);
+            await first.StopAsync(None);
+        }
+
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, None);
+        using var client = new DaemonClient(temp.Home);
+        await HandledAsync(client);
+        HeldParcelEntry listed = Assert.Single(await AttentionAsync(daemon), e => e.ParcelId == held);
+        Assert.Equal("Held across a restart", listed.ParcelTitle);
+        Assert.Empty(await FlowRunDriver.OfParcelAsync(client, Project, held));
         await daemon.StopAsync(None);
     }
 
@@ -643,7 +707,10 @@ public sealed class BlockedEntryTests
         return await session.LoadAsync<HeldParcel>(parcel, None);
     }
 
-    private static async Task<IReadOnlyList<AttentionEntry>> AttentionAsync(RunningDaemon daemon) =>
+    private static async Task<IReadOnlyList<HeldParcelEntry>> AttentionAsync(RunningDaemon daemon) =>
+        await daemon.Services.GetRequiredService<AttentionService>().HeldParcelsAsync(Owner, Project, None);
+
+    private static async Task<IReadOnlyList<AttentionEntry>> PausedAsync(RunningDaemon daemon) =>
         await daemon.Services.GetRequiredService<AttentionService>().ListAsync(Owner, Project, None);
 
     /// <summary>Starts and stops a daemon on the home, so its trigger position is fixed, then registers the project and writes what <paramref name="seed"/> does.</summary>

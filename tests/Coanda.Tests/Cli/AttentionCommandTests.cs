@@ -15,9 +15,9 @@ namespace Coanda.Tests.Cli;
 /// <summary>
 /// <c>coa attention list</c>, run as the built executable against a daemon the test started: every
 /// project's paused flow runs with no <c>--project</c>, whatever <c>COANDA_PROJECT</c> or the current
-/// directory names, one project's with it, and a sentence when nothing is paused; and after them, under a heading of
-/// their own, the follows held after a failed start, with a sentence in place of the first table when no flow run is
-/// paused.
+/// directory names, one project's with it, and a sentence when nothing is paused; after them, under a heading of their
+/// own, the parcels held because a blocker closed without releasing them; and after those, under a heading of their
+/// own, the follows held after a failed start, with a sentence in place of the first table when no flow run is paused.
 /// </summary>
 public sealed class AttentionCommandTests
 {
@@ -170,6 +170,94 @@ public sealed class AttentionCommandTests
     }
 
     [Fact]
+    public async Task A_held_parcel_prints_in_a_section_of_its_own_with_its_blockers_and_lever_and_alone_after_a_sentence_saying_nothing_is_paused()
+    {
+        using var temp = new TemporaryHome();
+        AttentionListTests.Seeded seeded;
+        AttentionListTests.HeldParcelSeed held;
+        AttentionListTests.HeldParcelSeed alone;
+        await using (IDocumentStore store = await SeededStore.OpenAsync(temp.Home.DatabasePath, SoftwareDefinitions.All))
+        {
+            var clock = new AttentionListTests.Clock();
+            seeded = await AttentionListTests.SeedAsync(store, clock, withRunning: false);
+            held = await AttentionListTests.HeldParcelAsync(store, clock, "alpha", "Held by a blocker", new DateTimeOffset(2026, 11, 20, 9, 40, 0, TimeSpan.Zero));
+            await RegisteredProjects.AddAsync(store, "gamma", None);
+            alone = await AttentionListTests.HeldParcelAsync(store, clock, "gamma", "Held with nothing paused", new DateTimeOffset(2026, 11, 20, 9, 45, 0, TimeSpan.Zero));
+        }
+
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, None);
+
+        Ran all = await CoaProcess.RunAsync(temp.Home, None, "attention", "list");
+        Assert.True(all.ExitCode == 0, all.Error);
+        int heading = all.Output.IndexOf(AttentionRendering.ParcelHeading, StringComparison.Ordinal);
+        Assert.True(heading > all.Output.IndexOf(Ids.Short(seeded.Late), StringComparison.Ordinal), "The held parcels print after the paused flow runs.");
+        Assert.All(AttentionRendering.ParcelColumns, column => Assert.Contains(column, all.Output[heading..], StringComparison.Ordinal));
+        Assert.DoesNotContain(Ids.Short(held.ParcelId), all.Output[..heading], StringComparison.Ordinal);
+        Assert.DoesNotContain(AttentionRendering.HeldHeading, all.Output, StringComparison.Ordinal);
+        string row = Assert.Single(all.Output.Split('\n'), line => line.Contains(Ids.Short(held.ParcelId), StringComparison.Ordinal));
+        foreach (string field in new[]
+        {
+            "alpha", "Held by a blocker", "build",
+            $"{Ids.Short(held.Abandoned)} is closed as 'abandoned', which its type 'task' does not list as releasing",
+            $"{Ids.Short(held.Unheld)} is closed as 'completed' under type version {AttentionListTests.UnheldTypeHash}, which this node does not hold",
+            Ids.Short(held.Open),
+            $"coa flow start build --parcel {Ids.Short(held.ParcelId)} --project alpha",
+            "or close the parcel",
+        })
+        {
+            Assert.Contains(field, row, StringComparison.Ordinal);
+        }
+
+        Ran alpha = await CoaProcess.RunAsync(temp.Home, None, "attention", "list", "--project", "alpha");
+        Assert.True(alpha.ExitCode == 0, alpha.Error);
+        Assert.Contains(Ids.Short(held.ParcelId), alpha.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain(Ids.Short(alone.ParcelId), alpha.Output, StringComparison.Ordinal);
+
+        Ran beta = await CoaProcess.RunAsync(temp.Home, None, "attention", "list", "--project", "beta");
+        Assert.True(beta.ExitCode == 0, beta.Error);
+        Assert.DoesNotContain(AttentionRendering.ParcelHeading, beta.Output, StringComparison.Ordinal);
+
+        // A held parcel is listed even when nothing else needs a person.
+        Ran gamma = await CoaProcess.RunAsync(temp.Home, None, "attention", "list", "--project", "gamma");
+        Assert.True(gamma.ExitCode == 0, gamma.Error);
+        string[] lines = gamma.Output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(AttentionRendering.NothingPaused("gamma"), lines[0]);
+        Assert.Equal(AttentionRendering.ParcelHeading, lines[1]);
+        Assert.Contains(lines, line => line.Contains(Ids.Short(alone.ParcelId), StringComparison.Ordinal) && line.Contains("Held with nothing paused", StringComparison.Ordinal));
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public void A_held_parcels_row_carries_every_field_escaped_and_a_held_entry_of_another_kind_has_none()
+    {
+        Guid blocker = Guid.Parse("0192a3b4-0000-7000-8000-00000000b001");
+        Guid open = Guid.Parse("0192a3b4-0000-7000-8000-00000000b002");
+        var parcel = new HeldParcelView(
+            "build\u001B[2J",
+            "build",
+            [new HeldBlockerView(blocker, "abandoned", "abc", true, "Closed \u001B]0;owned\u0007 as abandoned")],
+            [open],
+            "Held",
+            "Start it by hand, or close the parcel.",
+            new DateTimeOffset(2026, 11, 20, 9, 10, 0, TimeSpan.Zero));
+        var entry = new HeldView(HeldView.ParcelKind, "alpha", Guid.Parse("0192a3b4-0000-7000-8000-00000000ef01"), "A [bracketed] title", null, parcel);
+
+        string[]? row = AttentionRendering.ParcelRow(entry);
+
+        Assert.NotNull(row);
+        Assert.Equal(AttentionRendering.ParcelColumns.Length, row.Length);
+        Assert.Equal(
+            ["alpha", Ids.Short(entry.ParcelId), "A [bracketed] title", @"build\u001B[2J", "build", @"Closed \u001B]0;owned\u0007 as abandoned", Ids.Short(open), "Start it by hand, or close the parcel."],
+            row[..8]);
+        Assert.All(row, cell => Assert.DoesNotContain(cell, PrintableTests.IsControl));
+        Assert.Equal("none", AttentionRendering.ParcelRow(entry with { Parcel = parcel with { StillOpen = [] } })?[6]);
+        Assert.Equal("Held", AttentionRendering.ParcelRow(entry with { Parcel = parcel with { NotReleasing = [] } })?[5]);
+        Assert.Null(AttentionRendering.HeldRow(entry));
+        Assert.Null(AttentionRendering.ParcelRow(entry with { Kind = HeldView.FollowKind, Parcel = null }));
+    }
+
+    [Fact]
     public void A_held_follows_row_carries_every_field_escaped_and_a_held_entry_of_another_kind_has_none()
     {
         var follow = new HeldFollowView(
@@ -183,7 +271,7 @@ public sealed class AttentionCommandTests
         Assert.Equal(["alpha", Ids.Short(entry.ParcelId), "A [bracketed] title", "review", Ids.Short(follow.FollowedFlowRunId), @"Failed \u001B[2J here"], row[..6]);
         Assert.Equal("Tried again later.", row[7]);
         Assert.All(row, cell => Assert.DoesNotContain(cell, PrintableTests.IsControl));
-        Assert.Null(AttentionRendering.HeldRow(entry with { Kind = "parcel", Follow = null }));
+        Assert.Null(AttentionRendering.HeldRow(entry with { Kind = HeldView.ParcelKind, Follow = null }));
         Assert.Equal("/attention/held", AttentionRendering.HeldPathFor(null));
         Assert.Equal("/attention/held?project=a%20b", AttentionRendering.HeldPathFor("a b"));
     }
@@ -200,7 +288,6 @@ public sealed class AttentionCommandTests
 
         Assert.Equal(AttentionRendering.Columns.Length, row.Length);
         Assert.Equal(["alpha", Ids.Short(flowRun), Ids.Short(entry.ParcelId), "A [bracketed] title", "build", "review", "Waiting on [someone]", "coa flow-run resume"], row[..8]);
-        Assert.Equal("(held)", AttentionRendering.Row(entry with { FlowRunId = null })[1]);
         Assert.Equal("/attention", AttentionRendering.PathFor(null));
         Assert.Equal("/attention?project=a%20b", AttentionRendering.PathFor("a b"));
     }

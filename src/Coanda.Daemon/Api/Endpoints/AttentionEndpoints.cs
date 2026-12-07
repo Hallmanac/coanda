@@ -1,3 +1,4 @@
+using Coanda.Core.Registry;
 using Coanda.Daemon.Attention;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -17,12 +18,15 @@ public static class AttentionEndpoints
             })
             .Produces<List<AttentionView>>();
 
-        // The entries held apart from the paused flow runs, each naming its kind: today, the follows held in a
-        // parcel's follow queue after a failed start.
+        // The entries held apart from the paused flow runs, each naming its kind: the parcels held because a blocker
+        // closed without releasing them, then the follows held in a parcel's follow queue after a failed start.
         routes.MapGet("/attention/held", async (HttpContext context, AttentionService attention, string? project, CancellationToken cancellationToken) =>
             {
-                IReadOnlyList<HeldFollow> follows = await attention.HeldFollowsAsync(RequestPrincipal.PrincipalOf(context), Named(context, project), cancellationToken);
-                List<HeldView> views = [.. follows.Select(HeldView.From)];
+                Principal principal = RequestPrincipal.PrincipalOf(context);
+                string? named = Named(context, project);
+                IReadOnlyList<HeldParcelEntry> parcels = await attention.HeldParcelsAsync(principal, named, cancellationToken);
+                IReadOnlyList<HeldFollow> follows = await attention.HeldFollowsAsync(principal, named, cancellationToken);
+                List<HeldView> views = [.. parcels.Select(HeldView.From), .. follows.Select(HeldView.From)];
                 return Results.Ok(views);
             })
             .Produces<List<HeldView>>();

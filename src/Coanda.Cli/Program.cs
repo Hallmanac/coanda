@@ -144,8 +144,8 @@ app.Configure(config =>
 
     config.AddBranch("attention", attention =>
     {
-        attention.SetDescription("What needs a person on this node: the paused flow runs this node started and the parcels held by a blocker that will not release them, with the lever that moves each, and beside them the follows held in a parcel's follow queue after a failed start.");
-        attention.AddCommand<AttentionListCommand>("list").WithDescription("List the paused flow runs this node started and the parcels held on it, oldest pause or hold first, then in a section of their own the follows held after a failed start, in every project the node holds or in the one --project names.")
+        attention.SetDescription("What needs a person on this node: the paused flow runs this node started, the parcels held because a parcel blocking them closed without releasing them, and the follows held in a parcel's follow queue after a failed start, each kind apart from the others.");
+        attention.AddCommand<AttentionListCommand>("list").WithDescription("List the paused flow runs this node started, oldest pause first, then in a section of their own the parcels held because a parcel blocking them closed without releasing them, with the lever that releases each, then in another the follows held after a failed start, in every project the node holds or in the one --project names.")
             .WithExample("attention", "list")
             .WithExample("attention", "list", "--project", "coanda");
     });

@@ -21,13 +21,10 @@ public static class WindowEntries
 
     /// <summary>
     /// What tells one entry from another: its flow run and the time of its latest pause, so a flow run
-    /// resumed and paused again is a new entry; for a held parcel, which has no flow run, the parcel and the
-    /// time of its hold.
+    /// resumed and paused again is a new entry.
     /// </summary>
     public static string KeyOf(AttentionEntry entry) =>
-        entry.FlowRunId is Guid flowRun
-            ? $"{flowRun:N}@{entry.PausedAt.UtcTicks.ToString(CultureInfo.InvariantCulture)}"
-            : $"held:{entry.ParcelId:N}@{entry.PausedAt.UtcTicks.ToString(CultureInfo.InvariantCulture)}";
+        $"{entry.FlowRunId:N}@{entry.PausedAt.UtcTicks.ToString(CultureInfo.InvariantCulture)}";
 
     /// <summary>The message carrying <paramref name="entries"/>, oldest pause first as given, from <paramref name="project"/>'s attention.</summary>
     public static string MessageOf(string project, IReadOnlyList<AttentionEntry> entries)
@@ -35,28 +32,16 @@ public static class WindowEntries
         var message = new StringBuilder();
         message.Append(Fences.MessageFraming).Append('\n');
         string count = entries.Count.ToString(CultureInfo.InvariantCulture);
-        string opening = entries.All(e => e.FlowRunId is not null)
-            ? $"Coanda has {(entries.Count == 1 ? "1 paused flow run" : $"{count} paused flow runs")} in project {Fenced(project)} that this node started and this window has not been sent, oldest pause first. Each one waits on a person; its lever says what resumes it."
-            : $"Coanda has {(entries.Count == 1 ? "1 entry" : $"{count} entries")} of attention in project {Fenced(project)} that this window has not been sent, oldest first: paused flow runs this node started, and parcels held because a parcel blocking them closed without releasing them. Each one waits on a person; its lever says what moves it.";
-        message.Append(opening).Append('\n');
+        message.Append(CultureInfo.InvariantCulture, $"Coanda has {(entries.Count == 1 ? "1 paused flow run" : $"{count} paused flow runs")} in project {Fenced(project)} that this node started and this window has not been sent, oldest pause first. Each one waits on a person; its lever says what resumes it.\n");
         int position = 0;
         foreach (AttentionEntry entry in entries)
         {
             position++;
             message.Append('\n');
             string at = entry.PausedAt.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss'Z'", CultureInfo.InvariantCulture);
-            if (entry.FlowRunId is Guid flowRun)
-            {
-                message.Append(CultureInfo.InvariantCulture, $"{position}. Flow run {flowRun}, paused at {at}\n");
-                message.Append(CultureInfo.InvariantCulture, $"   Parcel {entry.ParcelId}, titled {Fenced(entry.ParcelTitle)}\n");
-                message.Append(CultureInfo.InvariantCulture, $"   Flow {Fenced(entry.FlowName)}, step {Fenced(entry.Step)}\n");
-            }
-            else
-            {
-                message.Append(CultureInfo.InvariantCulture, $"{position}. Parcel {entry.ParcelId}, held at {at}, titled {Fenced(entry.ParcelTitle)}\n");
-                message.Append(CultureInfo.InvariantCulture, $"   Flow {Fenced(entry.FlowName)}, not started\n");
-            }
-
+            message.Append(CultureInfo.InvariantCulture, $"{position}. Flow run {entry.FlowRunId}, paused at {at}\n");
+            message.Append(CultureInfo.InvariantCulture, $"   Parcel {entry.ParcelId}, titled {Fenced(entry.ParcelTitle)}\n");
+            message.Append(CultureInfo.InvariantCulture, $"   Flow {Fenced(entry.FlowName)}, step {Fenced(entry.Step)}\n");
             message.Append(CultureInfo.InvariantCulture, $"   Reason: {Fenced(entry.Reason)}\n");
             message.Append(CultureInfo.InvariantCulture, $"   Lever: {Fenced(entry.Lever)}\n");
         }

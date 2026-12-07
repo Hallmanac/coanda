@@ -25,9 +25,10 @@ public sealed class AttentionListCommand : AsyncCommand<AttentionListSettings>
         using var client = new DaemonClient(NodeHome.Resolve());
         List<AttentionView> paused = await client.GetAsync<List<AttentionView>>(AttentionRendering.PathFor(settings.Project), cancellationToken);
         List<HeldView> held = await client.GetAsync<List<HeldView>>(AttentionRendering.HeldPathFor(settings.Project), cancellationToken);
+        List<string[]> parcelRows = [.. held.Select(AttentionRendering.ParcelRow).OfType<string[]>()];
         List<string[]> heldRows = [.. held.Select(AttentionRendering.HeldRow).OfType<string[]>()];
 
-        if (paused.Count == 0 && heldRows.Count == 0)
+        if (paused.Count == 0 && parcelRows.Count == 0 && heldRows.Count == 0)
         {
             AnsiConsole.WriteLine(AttentionRendering.Nothing(settings.Project));
             return 0;
@@ -47,6 +48,13 @@ public sealed class AttentionListCommand : AsyncCommand<AttentionListSettings>
         else
         {
             AnsiConsole.Write(TableOf(AttentionRendering.Columns, paused.Select(AttentionRendering.Row)));
+        }
+
+        if (parcelRows.Count > 0)
+        {
+            AnsiConsole.WriteLine();
+            AnsiConsole.WriteLine(AttentionRendering.ParcelHeading);
+            AnsiConsole.Write(TableOf(AttentionRendering.ParcelColumns, parcelRows));
         }
 
         if (heldRows.Count > 0)
