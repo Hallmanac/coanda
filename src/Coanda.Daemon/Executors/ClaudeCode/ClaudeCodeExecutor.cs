@@ -42,11 +42,11 @@ namespace Coanda.Daemon.Executors.ClaudeCode;
 /// record is let go. A recorded process id that now names another process means the recorded
 /// process has exited, and the process holding the id is never signalled. A stopped session's
 /// record is removed and only its id is kept, so a second stop of it still succeeds.
-/// Beside the transcript, each session keeps its prompt (<see cref="PromptPathOf"/>): what every one
+/// Beside the transcript, each session keeps its prompt (<see cref="NodeHome.SessionPromptPathOf"/>): what every one
 /// of its processes was given on standard input, appended in the order sent. A collect returns the
 /// <see cref="FileHash"/> of both files as they stand once its process has ended, and once the
 /// executor has stopped a session or let it go, both are kept gzip-compressed and owner-only at
-/// <see cref="KeptPathOf"/>, the uncompressed files removed.
+/// <see cref="NodeHome.KeptPathOf"/>, the uncompressed files removed.
 /// The executor sends only to an inbox handle (<see cref="SessionHandle.ForInbox"/>), which names the
 /// inbox of a live Claude Code session it did not start, such as a window a person opened, and posts
 /// the message there through <see cref="ClaudeInbox"/>. It never collects from, resumes, stops, or
@@ -121,15 +121,6 @@ public sealed class ClaudeCodeExecutor : IAgentExecutor
     /// sessions directory, which the session's tool guard keeps out of its reach.
     /// </summary>
     public string InboxVariablesScriptPath => Path.Combine(home.SessionsPath, ClaudeCodeInvocation.InboxVariablesScriptName);
-
-    /// <summary>
-    /// Where a session whose transcript is at <paramref name="transcriptPath"/> keeps its prompt
-    /// while it runs: beside the transcript, named for the session with the extension <c>.prompt</c>.
-    /// </summary>
-    public static string PromptPathOf(string transcriptPath) => Path.ChangeExtension(transcriptPath, ".prompt");
-
-    /// <summary>Where a session's file at <paramref name="path"/> is kept, gzip-compressed, once the session has ended.</summary>
-    public static string KeptPathOf(string path) => path + ".gz";
 
     /// <summary>The absolute path of the <c>coa</c> executable in <paramref name="directory"/>, which runs the tool guard.</summary>
     public static string CoaExecutable(string directory) =>
@@ -212,7 +203,7 @@ public sealed class ClaudeCodeExecutor : IAgentExecutor
             skills,
             processEnvironment,
             caps.CostCeilingUsd,
-            Path.Combine(home.TranscriptDirectoryOf(workingDirectory), $"{handle.Id}.jsonl"));
+            Path.Combine(home.TranscriptDirectoryOf(workingDirectory), NodeHome.SessionTranscriptName(handle.Id)));
 
         cancellationToken.ThrowIfCancellationRequested();
         Attempt first;
@@ -292,7 +283,7 @@ public sealed class ClaudeCodeExecutor : IAgentExecutor
                 attempt.Counted = true;
             }
 
-            answer = new CollectedAnswer(ClaudeAnswer.Trailing(result.Text), KeptPathOf(session.TranscriptPath), usage, hashes);
+            answer = new CollectedAnswer(ClaudeAnswer.Trailing(result.Text), NodeHome.KeptPathOf(session.TranscriptPath), usage, hashes);
             attempt.Collected = answer;
         }
 
@@ -730,7 +721,7 @@ public sealed class ClaudeCodeExecutor : IAgentExecutor
             OwnerOnly.EnsureDirectory(directory);
         }
 
-        string promptPath = PromptPathOf(session.TranscriptPath);
+        string promptPath = NodeHome.SessionPromptPathOf(session.TranscriptPath);
         long promptLength;
         using (FileStream kept = OwnerOnly.Open(promptPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
         {
@@ -828,7 +819,7 @@ public sealed class ClaudeCodeExecutor : IAgentExecutor
     {
         try
         {
-            return new SessionFileHashes(HashOf(PromptPathOf(session.TranscriptPath)), HashOf(session.TranscriptPath));
+            return new SessionFileHashes(HashOf(NodeHome.SessionPromptPathOf(session.TranscriptPath)), HashOf(session.TranscriptPath));
         }
         catch (Exception unreadable) when (unreadable is IOException or UnauthorizedAccessException)
         {
@@ -897,7 +888,7 @@ public sealed class ClaudeCodeExecutor : IAgentExecutor
     {
         if (transcriptPath is not null)
         {
-            Compress(PromptPathOf(transcriptPath));
+            Compress(NodeHome.SessionPromptPathOf(transcriptPath));
             Compress(transcriptPath);
         }
 
@@ -921,7 +912,7 @@ public sealed class ClaudeCodeExecutor : IAgentExecutor
 
     /// <summary>
     /// Replaces the file at <paramref name="path"/> with its gzip-compressed copy at
-    /// <see cref="KeptPathOf"/>, owner-only, written whole before it takes that name. A file that is
+    /// <see cref="NodeHome.KeptPathOf"/>, owner-only, written whole before it takes that name. A file that is
     /// absent, as one already compressed is, is left alone; one that cannot be read or removed, as a
     /// file a process still holds open on Windows cannot, is left uncompressed beside whatever was written.
     /// </summary>
@@ -932,7 +923,7 @@ public sealed class ClaudeCodeExecutor : IAgentExecutor
             return;
         }
 
-        string kept = KeptPathOf(path);
+        string kept = NodeHome.KeptPathOf(path);
         string written = kept + ".tmp";
         try
         {

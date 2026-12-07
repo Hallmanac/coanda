@@ -117,6 +117,28 @@ public sealed record NodeHome(string Path)
         System.IO.Path.Combine(Path, "transcripts", RequirePlain(project, "transcript directory"), flowRunId.ToString());
 
     /// <summary>
+    /// Where session <paramref name="sessionId"/> of the flow run keeps its transcript while it runs:
+    /// <c>&lt;session id&gt;.jsonl</c> in <see cref="FlowRunTranscriptPath"/>. Its prompt is beside it
+    /// (<see cref="SessionPromptPathOf"/>), and both are kept compressed at <see cref="KeptPathOf"/> once
+    /// the session is let go. The executor that writes these files and every reader of them take the
+    /// names from here, so neither restates the other's naming.
+    /// </summary>
+    public string SessionTranscriptPath(string project, Guid flowRunId, Guid sessionId) =>
+        System.IO.Path.Combine(FlowRunTranscriptPath(project, flowRunId), SessionTranscriptName(sessionId));
+
+    /// <summary>The name of session <paramref name="sessionId"/>'s transcript in its flow run's transcript directory.</summary>
+    public static string SessionTranscriptName(Guid sessionId) => $"{sessionId}.jsonl";
+
+    /// <summary>
+    /// Where a session whose transcript is at <paramref name="transcriptPath"/> keeps its prompt while
+    /// it runs: beside the transcript, named for the session with the extension <c>.prompt</c>.
+    /// </summary>
+    public static string SessionPromptPathOf(string transcriptPath) => System.IO.Path.ChangeExtension(transcriptPath, ".prompt");
+
+    /// <summary>Where a session's file at <paramref name="path"/> is kept, gzip-compressed, once the session has ended.</summary>
+    public static string KeptPathOf(string path) => path + ".gz";
+
+    /// <summary>
     /// Where an executor keeps what it needs to find its sessions again after a daemon restart:
     /// <c>sessions/</c> under the home, one record per live session beside the files its processes
     /// read their input from and write their error output to.
