@@ -1257,7 +1257,10 @@ public sealed class ClaudeCodeExecutorTests : IDisposable
         AgentStepOutcome.Answered answered = Assert.IsType<AgentStepOutcome.Answered>(outcome);
         Assert.Equal(ValidBuild, answered.Answer);
         Assert.Equal(2, fake.Starts.Count);
-        List<JsonElement> events = [.. (await File.ReadAllLinesAsync(Path.Combine(TranscriptDirectory, $"{answered.Session.Id}.jsonl"))).Select(l => JsonDocument.Parse(l).RootElement)];
+        // the transcript ends in a line break, and on Windows its lines may end in "\r\n", so the split drops the empty last entry and trims each line
+        List<JsonElement> events = [.. ReadWhileWritten(Path.Combine(TranscriptDirectory, $"{answered.Session.Id}.jsonl"))
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(l => JsonDocument.Parse(l).RootElement)];
         List<string> sequence = [.. events
             .Where(e => e.GetProperty("type").GetString() == "system")
             .Select(e => e.GetProperty("subtype").GetString() == "hook_response"
