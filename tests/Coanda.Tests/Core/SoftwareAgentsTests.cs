@@ -10,9 +10,9 @@ namespace Coanda.Tests.Core;
 public sealed class SoftwareAgentsTests
 {
     [Fact]
-    public void The_five_shipped_agents_exist_and_pass_validation()
+    public void The_six_shipped_agents_exist_and_pass_validation()
     {
-        Assert.Equal(["build", "reviewer-adversarial", "reviewer-conformance", "fix", "discovery"], SoftwareAgents.All.Select(a => a.Name));
+        Assert.Equal(["build", "reviewer-adversarial", "reviewer-conformance", "fix", "discovery", "window"], SoftwareAgents.All.Select(a => a.Name));
         foreach (AgentDefinition agent in SoftwareAgents.All)
         {
             Exception? refusal = Record.Exception(agent.Validate);
@@ -322,9 +322,9 @@ public sealed class SoftwareAgentsTests
     }
 
     [Fact]
-    public void Each_output_part_names_every_verdict_value_its_schema_allows_and_asks_for_one_json_document()
+    public void Each_agent_steps_output_part_names_every_verdict_value_its_schema_allows_and_asks_for_one_json_document()
     {
-        foreach (AgentDefinition agent in SoftwareAgents.All)
+        foreach (AgentDefinition agent in SoftwareAgents.Steps)
         {
             foreach (string verdict in agent.ResolveAnswerSchema().Verdicts)
             {
