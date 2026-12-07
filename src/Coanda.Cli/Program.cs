@@ -122,7 +122,7 @@ app.Configure(config =>
     config.AddBranch("definition", definition =>
     {
         definition.SetDescription("A definition is a parcel type, flow, agent, or trigger in project, owner, or module scope; a draft governs nothing until it is published.");
-        definition.AddCommand<DefinitionListCommand>("list").WithDescription("List every definition that can govern the project, drafts and retired versions included.").WithExample("definition", "list");
+        definition.AddCommand<DefinitionListCommand>("list").WithDescription("List every definition the project sees, drafts and retired versions included; a module-scope one of a module switched off for the project is listed but governs nothing there.").WithExample("definition", "list");
         definition.AddCommand<DefinitionShowCommand>("show").WithDescription("Show one definition and its content.").WithExample("definition", "show", "0192a3b4");
         definition.AddCommand<DefinitionDraftCommand>("draft").WithDescription("Draft a definition from a JSON file in the shape a module ships for its kind.")
             .WithExample("definition", "draft", "flow", "my-flow.json")

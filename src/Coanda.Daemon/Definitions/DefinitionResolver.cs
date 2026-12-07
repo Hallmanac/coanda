@@ -85,10 +85,11 @@ public sealed class DefinitionResolver(IDocumentStore store)
     }
 
     /// <summary>
-    /// Every definition of every kind and status that can govern <paramref name="project"/>: the
-    /// project's own, from its tenant, and the owner-scope and module-scope ones, from the node tenant,
-    /// drafts and retired versions included, ordered by kind, name (whatever its case, as names are
-    /// matched), scope from nearest, and version.
+    /// Every definition of every kind and status the project sees: the project's own, from its tenant, and
+    /// the owner-scope and module-scope ones, from the node tenant, drafts and retired versions included,
+    /// ordered by kind, name (whatever its case, as names are matched), scope from nearest, and version. Unlike
+    /// <see cref="PublishedAsync"/>, it does not filter by module switch, so a module-scope definition of a
+    /// module switched off for the project is listed though it governs nothing there.
     /// </summary>
     public async Task<IReadOnlyList<Definition>> GoverningAsync(string project, CancellationToken cancellationToken)
     {

@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Routing;
 namespace Coanda.Daemon.Api.Endpoints;
 
 /// <summary>
-/// The person's road to a project's definitions: list every one that can govern the project, show one
+/// The person's road to a project's definitions: list every one the project sees, show one
 /// with its content, draft one from a file in a module's shape, and publish or retire one by its full id.
 /// </summary>
 public static class DefinitionEndpoints
