@@ -22,10 +22,11 @@ namespace Coanda.Tests.Daemon.FlowRuns;
 /// The shipped discovery flow on the scripted executor, for an idea created on this build and moved into its
 /// discovery stage: a <c>derive</c> answer listing tasks pauses the flow run at its gate, where an answer of
 /// <c>pursue</c> ends it with the outcome <c>parcels-derived</c> and one task parcel per entry, each derived
-/// from the idea by that flow run, and an answer of <c>stop</c> ends it with the outcome <c>stopped</c> and
-/// none; a list the derive-parcels step refuses once pursued, a <c>derive</c> answer with no list among them, goes back
-/// to the discover step with the reason it was refused, and a <c>carry-forward</c> answer ends the flow run with the
-/// outcome <c>carried-forward</c>, no gate, and no parcel.
+/// from the idea by that flow run, and closes the idea as split, and an answer of <c>stop</c> ends it with the
+/// outcome <c>stopped</c> and none, and closes the idea as concluded; a list the derive-parcels step refuses once
+/// pursued, a <c>derive</c> answer with no list among them, goes back to the discover step with the reason it was
+/// refused, and a <c>carry-forward</c> answer ends the flow run with the outcome <c>carried-forward</c>, no gate,
+/// and no parcel, and leaves the idea open.
 /// </summary>
 public sealed class DiscoveryFlowRunTests
 {
@@ -126,6 +127,14 @@ public sealed class DiscoveryFlowRunTests
         idea.TypeName,
         idea.Title);
 
+    /// <summary>The resolution <paramref name="idea"/> holds in the node's record now, or null while it is open.</summary>
+    private static async Task<string?> ResolutionOfAsync(RunningDaemon daemon, Parcel idea)
+    {
+        Parcel read = await daemon.Services.GetRequiredService<ParcelService>().ShowAsync(Principal.LocalOwner, Project, idea.Id, None)
+            ?? throw new InvalidOperationException("The idea is gone.");
+        return read.Resolution;
+    }
+
     private static void AssertAnswered(FlowRunStepView gate, string answer)
     {
         Assert.Equal("gate", gate.Step);
@@ -157,7 +166,7 @@ public sealed class DiscoveryFlowRunTests
     }
 
     [Fact]
-    public async Task A_derive_answer_listing_two_tasks_waits_at_the_gate_and_an_answer_of_pursue_ends_the_flow_run_with_parcels_derived_and_two_task_parcels_derived_from_the_idea()
+    public async Task A_derive_answer_listing_two_tasks_waits_at_the_gate_and_an_answer_of_pursue_ends_the_flow_run_with_parcels_derived_two_task_parcels_derived_from_the_idea_and_the_idea_closed_as_split()
     {
         using var temp = new TemporaryHome();
         (RunningDaemon daemon, DaemonClient client, Parcel idea, Guid flowRunId) = await DiscoveringAsync(temp, TwoTasks);
@@ -170,6 +179,7 @@ public sealed class DiscoveryFlowRunTests
             FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
 
             Assert.Equal("parcels-derived", ended.Outcome);
+            Assert.Equal("split", await ResolutionOfAsync(daemon, idea));
             Assert.Equal(["checkout", "discover", "gate", "derive-parcels"], ended.Steps.Select(s => s.Step));
             AssertAnswered(ended.Steps[2], "pursue");
             JsonElement result = ended.Steps[^1].Result ?? throw new InvalidOperationException("The derive-parcels step recorded no result.");
@@ -211,7 +221,7 @@ public sealed class DiscoveryFlowRunTests
     }
 
     [Fact]
-    public async Task A_derive_answer_listing_two_tasks_waits_at_the_gate_and_an_answer_of_stop_ends_the_flow_run_with_stopped_and_nothing_derived()
+    public async Task A_derive_answer_listing_two_tasks_waits_at_the_gate_and_an_answer_of_stop_ends_the_flow_run_with_stopped_nothing_derived_and_the_idea_closed_as_concluded()
     {
         using var temp = new TemporaryHome();
         (RunningDaemon daemon, DaemonClient client, Parcel idea, Guid flowRunId) = await DiscoveringAsync(temp, TwoTasks);
@@ -224,6 +234,7 @@ public sealed class DiscoveryFlowRunTests
             FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
 
             Assert.Equal("stopped", ended.Outcome);
+            Assert.Equal("concluded", await ResolutionOfAsync(daemon, idea));
             Assert.Contains($"{"Outcome",-8}stopped", FlowRunRendering.Show(ended));
             Assert.Equal(["checkout", "discover", "gate"], ended.Steps.Select(s => s.Step));
             AssertAnswered(ended.Steps[2], "stop");
@@ -353,6 +364,7 @@ public sealed class DiscoveryFlowRunTests
             FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
 
             Assert.Equal("parcels-derived", ended.Outcome);
+            Assert.Equal("split", await ResolutionOfAsync(daemon, idea));
             Assert.Equal(["checkout", "discover", "gate", "derive-parcels", "discover", "gate", "derive-parcels"], ended.Steps.Select(s => s.Step));
             List<Guid> ids = DerivedIds(ended.Steps[^1].Result);
             List<Parcel> tasks = [.. (await parcels.ListAsync(Principal.LocalOwner, Project, None)).Where(p => p.Id != idea.Id)];
@@ -386,6 +398,7 @@ public sealed class DiscoveryFlowRunTests
             // the derive step answered failed rather than pausing, and the flow run went back to the discover step
             Assert.Equal(["checkout", "discover", "gate", "derive-parcels", "discover"], ended.Steps.Select(s => s.Step));
             Assert.Equal("carried-forward", ended.Outcome);
+            Assert.Null(await ResolutionOfAsync(daemon, idea));
             const string reason = "Step 'derive-parcels' could not derive parcels: the answer of step 'discover' has no 'parcels' array.";
             JsonElement result = ended.Steps[3].Result ?? throw new InvalidOperationException("The derive-parcels step recorded no result.");
             Assert.Equal(SystemStepAnswer.FailedVerdict, result.GetProperty(SystemStepAnswer.Verdict).GetString());
@@ -400,7 +413,7 @@ public sealed class DiscoveryFlowRunTests
     }
 
     [Fact]
-    public async Task A_carry_forward_answer_ends_the_flow_run_with_carried_forward_without_visiting_derive_parcels_or_creating_a_parcel()
+    public async Task A_carry_forward_answer_ends_the_flow_run_with_carried_forward_without_visiting_derive_parcels_or_creating_a_parcel_and_leaves_the_idea_open()
     {
         using var temp = new TemporaryHome();
         (RunningDaemon daemon, DaemonClient client, Parcel idea, Guid flowRunId) = await DiscoveringAsync(
@@ -411,6 +424,7 @@ public sealed class DiscoveryFlowRunTests
             FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
 
             Assert.Equal("carried-forward", ended.Outcome);
+            Assert.Null(await ResolutionOfAsync(daemon, idea));
             Assert.Contains($"{"Outcome",-8}carried-forward", FlowRunRendering.Show(ended));
             Assert.Equal(["checkout", "discover"], ended.Steps.Select(s => s.Step));
             Parcel only = Assert.Single(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None));

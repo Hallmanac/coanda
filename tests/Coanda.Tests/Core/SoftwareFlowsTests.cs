@@ -187,8 +187,8 @@ public sealed class SoftwareFlowsTests
         Assert.Equal(["lever"], gate.Arguments.Keys);
         Assert.Equal(SoftwareFlows.DiscoveryGateLever, gate.Arguments["lever"].GetString());
         Assert.Equal(
-            [("answer", "pursue", "derive-parcels", null), ("answer", "stop", Flow.End, "stopped")],
-            gate.Transitions.Select(t => (t.Field, t.Value.GetString(), t.Target, t.Outcome)));
+            [("answer", "pursue", "derive-parcels", null, null), ("answer", "stop", Flow.End, "stopped", "concluded")],
+            gate.Transitions.Select(t => (t.Field, t.Value.GetString(), t.Target, t.Outcome, t.Closes)));
 
         string derive = "derive-parcels";
         FlowStep deriveStep = discovery.Step(derive)!;
@@ -196,16 +196,24 @@ public sealed class SoftwareFlowsTests
         Assert.Equal(["from"], deriveStep.Arguments.Keys);
         Assert.Equal(agentStep.Name, deriveStep.Arguments["from"].GetString());
         Assert.Equal(Flow.End, Next(discovery, derive, "done"));
-        Assert.Null(deriveStep.Transitions.Single(t => t.Value.GetString() == "done").Outcome);
+        FlowTransition derived = deriveStep.Transitions.Single(t => t.Value.GetString() == "done");
+        Assert.Null(derived.Outcome);
+        Assert.Equal("split", derived.Closes);
         // a list the derive step refuses goes back to the discover step, which reads the reason and the refused list
         FlowTransition refused = deriveStep.Transitions.Single(t => t.Value.GetString() == "failed");
-        Assert.Equal(("verdict", agentStep.Name, 5, null), (refused.Field, refused.Target, refused.VisitCap, refused.Outcome));
+        Assert.Equal(("verdict", agentStep.Name, 5, null, null), (refused.Field, refused.Target, refused.VisitCap, refused.Outcome, refused.Closes));
         Assert.Equal(2, deriveStep.Transitions.Count);
         Assert.Equal(
             [new FlowSource { Step = derive }, new FlowSource { Flow = discovery.Name, Step = agentStep.Name }],
             agentStep.Sources);
         Assert.Equal(Flow.End, Next(discovery, agentStep.Name, "carry-forward"));
-        Assert.Equal("carried-forward", agentStep.Transitions.Single(t => t.Value.GetString() == "carry-forward").Outcome);
+        FlowTransition carried = agentStep.Transitions.Single(t => t.Value.GetString() == "carry-forward");
+        Assert.Equal("carried-forward", carried.Outcome);
+        // carrying the idea forward leaves it open, since the flow names no closing resolution of its own
+        Assert.Null(carried.Closes);
+        Assert.Null(discovery.Closes);
+        Assert.Equal(["concluded", "split"], discovery.ClosingResolutions.Order(StringComparer.Ordinal));
+        Assert.All(discovery.ClosingResolutions, resolution => Assert.True(SoftwareTypes.Idea.IsResolution(resolution)));
         Assert.Equal("parcels-derived", discovery.Outcome);
         Assert.Equal(4, discovery.Steps.Count);
     }
@@ -363,7 +371,9 @@ public sealed class SoftwareFlowsTests
         Assert.Equal("96172170513f94b9", SoftwareFlows.Build.Hash);
         // the build flow as main shipped it before its review diff step
         Assert.Equal("728a81e81272ed5e", PreviousFlows.BuildBeforeReviewDiff.Hash);
-        Assert.Equal("bbd29ddf11661414", SoftwareFlows.Discovery.Hash);
+        Assert.Equal("99394fe8fe3dc80e", SoftwareFlows.Discovery.Hash);
+        // the discovery flow as main shipped it before its endings closed the idea
+        Assert.Equal("bbd29ddf11661414", PreviousFlows.DiscoveryBeforeCloses.Hash);
         // the discovery flow as main shipped it before a list its derive step refuses went back to the discover step
         Assert.Equal("f0e7d2556f20559e", PreviousFlows.DiscoveryBeforeRouteBack.Hash);
         // the discovery flow as main shipped it before its checkout step

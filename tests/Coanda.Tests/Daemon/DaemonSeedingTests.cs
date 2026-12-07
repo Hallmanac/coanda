@@ -22,6 +22,9 @@ public sealed class DaemonSeedingTests
     /// <summary>The shipped merge flow's hash, its hold included.</summary>
     private const string MergeHash = "daf95e36659622d6";
 
+    /// <summary>The shipped discovery flow's hash, which a start publishes as the newest discovery version.</summary>
+    private const string DiscoveryHash = "99394fe8fe3dc80e";
+
     private static async Task<List<TypeView>> TypesAsync(DaemonClient client, string project) =>
         await client.GetAsync<List<TypeView>>($"/types?project={Uri.EscapeDataString(project)}", CancellationToken.None);
 
@@ -301,7 +304,7 @@ public sealed class DaemonSeedingTests
             {
                 ("build", 1, "96172170513f94b9"),
                 ("rebase", 1, "fcea4a4c035a0144"),
-                ("discovery", 1, "bbd29ddf11661414"),
+                ("discovery", 1, DiscoveryHash),
                 ("review-on-assignment", 1, "fabaabb2eb82ff10"),
                 ("refine", 1, "234c40c4476b19d7"),
             },
@@ -332,7 +335,7 @@ public sealed class DaemonSeedingTests
             [
                 (1, PreviousFlows.DiscoveryBeforeDerive.Hash, DefinitionStatus.Published),
                 (2, "95e0c2cb2e8aeb43", DefinitionStatus.Published),
-                (3, "bbd29ddf11661414", DefinitionStatus.Published),
+                (3, DiscoveryHash, DefinitionStatus.Published),
             ],
             flows.Where(d => d.Name == "discovery").OrderBy(d => d.VersionNumber).Select(d => (d.VersionNumber, d.ContentHash, d.Status)));
         Assert.Equal(
@@ -377,12 +380,47 @@ public sealed class DaemonSeedingTests
                 (1, PreviousFlows.DiscoveryBeforeDerive.Hash, DefinitionStatus.Published),
                 (2, "95e0c2cb2e8aeb43", DefinitionStatus.Published),
                 (3, "f0e7d2556f20559e", DefinitionStatus.Published),
-                (4, "bbd29ddf11661414", DefinitionStatus.Published),
+                (4, DiscoveryHash, DefinitionStatus.Published),
             ],
             flows.Where(d => d.Name == "discovery").OrderBy(d => d.VersionNumber).Select(d => (d.VersionNumber, d.ContentHash, d.Status)));
         FlowStep derive = Flow.FromJson(flows.Single(d => d.Name == "discovery" && d.VersionNumber == 4).Content).Step("derive-parcels")
             ?? throw new InvalidOperationException("The published discovery flow has no derive-parcels step.");
         Assert.Equal([("done", Flow.End), ("failed", "discover")], derive.Transitions.Select(t => (t.Value.GetString(), t.Target)));
+    }
+
+    [Fact]
+    public async Task A_start_against_a_store_holding_the_discovery_flow_before_its_endings_closed_the_idea_as_its_latest_version_publishes_the_new_one_as_its_next_version()
+    {
+        using var temp = new TemporaryHome();
+        Flow[] others = [SoftwareFlows.Build, SoftwareFlows.Merge, SoftwareFlows.Rebase, SoftwareFlows.ReviewOnAssignment];
+        await using (IDocumentStore seeded = await SeededStore.OpenAsync(
+            temp.Home.DatabasePath,
+            [.. SoftwareDefinitions.ParcelTypes, ModuleDefinition.FromFlow(PreviousFlows.DiscoveryBeforeDerive), .. others.Select(ModuleDefinition.FromFlow)]))
+        {
+            // the discovery flow as a node that ran the build before its endings closed the idea holds it: before the
+            // checkout as version 2, with the checkout but no route back as version 3, and with the route back as version 4
+            var definitions = new DefinitionService(seeded, TimeProvider.System, systemSteps: PreviousFlows.SystemSteps);
+            await definitions.ImportAsync(SoftwareDefinitions.Artifact([ModuleDefinition.FromFlow(PreviousFlows.DiscoveryBeforeCheckout)]), CancellationToken.None);
+            await definitions.ImportAsync(SoftwareDefinitions.Artifact([ModuleDefinition.FromFlow(PreviousFlows.DiscoveryBeforeRouteBack)]), CancellationToken.None);
+            await definitions.ImportAsync(SoftwareDefinitions.Artifact([ModuleDefinition.FromFlow(PreviousFlows.DiscoveryBeforeCloses)]), CancellationToken.None);
+        }
+
+        await RunAndStopAsync(temp.Home, _ => Task.CompletedTask);
+
+        await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
+        await using IQuerySession session = store.QuerySession(Tenants.Node);
+        List<Definition> flows = [.. (await session.Query<Definition>().ToListAsync(CancellationToken.None)).Where(d => d.Kind == DefinitionKind.Flow)];
+        Assert.Equal(
+            [
+                (1, PreviousFlows.DiscoveryBeforeDerive.Hash, DefinitionStatus.Published),
+                (2, "95e0c2cb2e8aeb43", DefinitionStatus.Published),
+                (3, "f0e7d2556f20559e", DefinitionStatus.Published),
+                (4, "bbd29ddf11661414", DefinitionStatus.Published),
+                (5, DiscoveryHash, DefinitionStatus.Published),
+            ],
+            flows.Where(d => d.Name == "discovery").OrderBy(d => d.VersionNumber).Select(d => (d.VersionNumber, d.ContentHash, d.Status)));
+        Flow published = Flow.FromJson(flows.Single(d => d.Name == "discovery" && d.VersionNumber == 5).Content);
+        Assert.Equal(["concluded", "split"], published.ClosingResolutions.Order(StringComparer.Ordinal));
     }
 
     /// <summary>

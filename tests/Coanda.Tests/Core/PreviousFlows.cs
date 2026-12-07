@@ -50,16 +50,39 @@ public static class PreviousFlows
         }
     }
 
+    /// <summary>The lever the discovery flow's gate paused with before its endings closed the idea.</summary>
+    public const string DiscoveryGateLeverBeforeCloses =
+        "Read the discovery step's answer with coa flow-run show first. Then run coa flow-run resume with --answer pursue to derive the tasks that answer lists, or with --answer stop to end the flow run with nothing derived.";
+
     /// <summary>
-    /// The discovery flow as main shipped it before a list the derive-parcels step refuses went back to the
-    /// discover step, which a store seeded then holds as its latest discovery version: today's, with the derive
-    /// step's transition on failed taken out and the discover step reading no source.
+    /// The discovery flow as main shipped it before its endings closed the idea, which a store seeded then holds
+    /// as its latest discovery version: today's, with every transition's closing resolution taken out and the
+    /// gate's lever as it read before, saying nothing of closing the idea.
     /// </summary>
-    public static Flow DiscoveryBeforeRouteBack => SoftwareFlows.Discovery with
+    public static Flow DiscoveryBeforeCloses => SoftwareFlows.Discovery with
     {
         Steps =
         [
             .. SoftwareFlows.Discovery.Steps.Select(s => s with
+            {
+                Arguments = s.SystemStep == CoreSystemSteps.WaitForHuman
+                    ? new Dictionary<string, JsonElement> { ["lever"] = JsonSerializer.SerializeToElement(DiscoveryGateLeverBeforeCloses) }
+                    : s.Arguments,
+                Transitions = [.. s.Transitions.Select(t => t with { Closes = null })],
+            }),
+        ],
+    };
+
+    /// <summary>
+    /// The discovery flow as main shipped it before a list the derive-parcels step refuses went back to the
+    /// discover step: <see cref="DiscoveryBeforeCloses"/>, with the derive step's transition on failed taken out
+    /// and the discover step reading no source.
+    /// </summary>
+    public static Flow DiscoveryBeforeRouteBack => DiscoveryBeforeCloses with
+    {
+        Steps =
+        [
+            .. DiscoveryBeforeCloses.Steps.Select(s => s with
             {
                 Transitions = [.. s.Transitions.Where(t => !(s.SystemStep == CoreSystemSteps.DeriveParcels && t.Value.GetString() == "failed"))],
                 Sources = [],
