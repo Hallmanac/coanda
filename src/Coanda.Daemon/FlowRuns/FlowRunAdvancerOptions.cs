@@ -1,4 +1,20 @@
 namespace Coanda.Daemon.FlowRuns;
 
-/// <summary>What the runner is given when the daemon starts: the wall-clock limit on one agent step, its retry included.</summary>
-public sealed record FlowRunAdvancerOptions(TimeSpan AgentStepLimit);
+/// <summary>
+/// What the runner is given when the daemon starts: the wall-clock limit on one agent step, its retry included, and
+/// how often it advances again the flow runs whose advance failed on this node since its start.
+/// </summary>
+public sealed record FlowRunAdvancerOptions(TimeSpan AgentStepLimit, TimeSpan CheckInterval)
+{
+    /// <summary>
+    /// What the runner awaits at the start of each pass over a flow run, given its id, before it reads the flow run;
+    /// null awaits nothing. Only a test supplies it, to fail or hold open an advance.
+    /// </summary>
+    internal Func<Guid, CancellationToken, Task>? Advancing { get; init; }
+
+    /// <summary>
+    /// What the runner awaits just before it records a pause of a flow run that carries no agent step's usage, given its
+    /// id; null awaits nothing. Only a test supplies it, to fail or refuse that pause.
+    /// </summary>
+    internal Func<Guid, CancellationToken, Task>? Pausing { get; init; }
+}

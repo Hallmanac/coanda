@@ -73,6 +73,12 @@ namespace Coanda.Daemon.FlowRuns;
 /// know it. A person's pause leaves such a dispatch held, and the resume stops it before the step
 /// is dispatched again under a new id; a person's stop of a flow run holding one with no call in
 /// progress stops it, on the worker the stop starts, and records nothing for the step.
+/// An advance that fails outside a daemon stop, by throwing or by leaving the flow run running and unpaused
+/// because the pause it tried after a refused step was refused too, marks the flow run in memory. Once the
+/// start has requested every live flow run, a check advances each marked flow run again every check interval
+/// (<see cref="FlowRunAdvancerOptions.CheckInterval"/>). An advance that returns normally clears the mark; one
+/// that fails after the check advanced the flow run again pauses it, with the failure as its reason, so it shows
+/// in attention. The mark is not kept across a restart, since the start advances every live flow run anyway.
 /// </remarks>
 public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposable
 {
@@ -93,6 +99,9 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
     private readonly SessionTokens sessionTokens;
     private readonly TimeProvider clock;
     private readonly TimeSpan agentStepLimit;
+    private readonly TimeSpan checkInterval;
+    private readonly Func<Guid, CancellationToken, Task>? advancing;
+    private readonly Func<Guid, CancellationToken, Task>? pausing;
     private readonly ILogger<FlowRunAdvancer> logger;
     private readonly CancellationTokenSource stopping = new();
     private readonly Lock gate = new();
@@ -107,6 +116,11 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
     /// so a reattach of one is not across a daemon restart.
     /// </summary>
     private readonly HashSet<Guid> launchedHere = [];
+
+    /// <summary>The flow runs whose last advance on this node failed, which the check advances again.</summary>
+    private readonly Dictionary<Guid, FailedAdvance> failed = [];
+
+    private Task checking = Task.CompletedTask;
 
     private bool stopRequested;
 
@@ -143,6 +157,9 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
         this.sessionTokens = sessionTokens;
         this.clock = clock;
         agentStepLimit = options.AgentStepLimit;
+        checkInterval = options.CheckInterval;
+        advancing = options.Advancing;
+        pausing = options.Pausing;
         this.flowRunWorkers = flowRunWorkers;
         this.logger = logger;
     }
@@ -356,6 +373,62 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
         }
     }
 
+    /// <summary>
+    /// Begins the check that, every check interval until the daemon stops, requests an advance of each flow run
+    /// whose last advance on this node failed. The start calls it once it has requested the advance of every live
+    /// flow run.
+    /// </summary>
+    public void BeginAdvancingFailed()
+    {
+        lock (gate)
+        {
+            if (!stopRequested)
+            {
+                checking = Task.Run(() => AdvanceFailedLoopAsync(stopping.Token));
+            }
+        }
+    }
+
+    private async Task AdvanceFailedLoopAsync(CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(checkInterval, clock);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                AdvanceFailedAgain();
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The daemon is stopping, and its start advances every live flow run anyway.
+        }
+    }
+
+    /// <summary>
+    /// Requests an advance of each flow run whose last advance failed, marking it advanced again by the check
+    /// first, so a failure of a pass that begins from now on pauses it. A flow run a worker is advancing is passed
+    /// over: that worker's pass settles its mark, and a failure it ends in is advanced again at the next check.
+    /// </summary>
+    private void AdvanceFailedAgain()
+    {
+        List<(string Project, Guid FlowRunId)> due = [];
+        lock (gate)
+        {
+            foreach ((Guid flowRunId, FailedAdvance mark) in failed.Where(f => !workers.ContainsKey(f.Key)))
+            {
+                mark.AdvancedAgain = true;
+                due.Add((mark.Project, flowRunId));
+            }
+        }
+
+        foreach ((string project, Guid flowRunId) in due)
+        {
+            logger.LogInformation("Advancing flow run {FlowRun} in project {Project} again, since its last advance failed.", Ids.Short(flowRunId), project);
+            _ = RequestAdvance(project, flowRunId);
+        }
+    }
+
     public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     /// <summary>Cancels every step in progress and waits for the workers to give up, recording no answer, result, or pause for those steps.</summary>
@@ -365,7 +438,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
         lock (gate)
         {
             stopRequested = true;
-            running = [.. workers.Values.Select(w => w.Idle)];
+            running = [.. workers.Values.Select(w => w.Idle), checking];
         }
 
         await stopping.CancelAsync();
@@ -385,6 +458,17 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
     {
         while (true)
         {
+            // Only a pass that begins after the check advanced the flow run again pauses it when it fails: the
+            // worker's own pass for a request that arrived during a failed one follows that failure too closely
+            // for a brief failure of the store to clear.
+            bool afterCheck;
+            lock (gate)
+            {
+                worker.LeftUnpaused = null;
+                afterCheck = failed.TryGetValue(flowRunId, out FailedAdvance? mark) && mark.AdvancedAgain;
+            }
+
+            string? failure = null;
             try
             {
                 await AdvanceAsync(project, flowRunId, cancellationToken);
@@ -395,9 +479,20 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
                 // flow run live for the next start to carry on: it reattaches an agent step whose session the flow run
                 // names rather than performing it again, and routes a step recorded but not yet routed.
             }
-            catch (Exception failure)
+            catch (Exception thrown)
             {
-                logger.LogError(failure, "Advancing flow run {FlowRun} in project {Project} failed; it is left as it was recorded.", Ids.Short(flowRunId), project);
+                logger.LogError(thrown, "Advancing flow run {FlowRun} in project {Project} failed.", Ids.Short(flowRunId), project);
+                failure = thrown.Message;
+            }
+
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                lock (gate)
+                {
+                    failure ??= worker.LeftUnpaused;
+                }
+
+                await SettleAdvanceAsync(project, flowRunId, failure, afterCheck, cancellationToken);
             }
 
             lock (gate)
@@ -414,8 +509,96 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
         }
     }
 
+    /// <summary>
+    /// Settles the mark of a flow run whose pass just ended outside a daemon stop. A pass that did not fail clears
+    /// it. A failed pass marks the flow run for the check, unless the pass began after the check advanced the flow
+    /// run again: that one pauses the flow run, and clears the mark once the pause is recorded or the flow run
+    /// reads as no longer running.
+    /// </summary>
+    private async Task SettleAdvanceAsync(string project, Guid flowRunId, string? failure, bool afterCheck, CancellationToken cancellationToken)
+    {
+        bool settled = failure switch
+        {
+            null => true,
+            _ when afterCheck => await PauseFailedAsync(project, flowRunId, failure, cancellationToken),
+            _ => false,
+        };
+
+        lock (gate)
+        {
+            if (settled)
+            {
+                failed.Remove(flowRunId);
+            }
+            else if (failed.TryAdd(flowRunId, new FailedAdvance(project)))
+            {
+                logger.LogWarning(
+                    "Flow run {FlowRun} in project {Project} is advanced again within {Interval}, since its advance failed.",
+                    Ids.Short(flowRunId), project, checkInterval);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Pauses a flow run whose advance failed again after the check advanced it again, naming its current step
+    /// and the failure, with the lever to perform that step again. True once the pause is recorded, or when the
+    /// flow run reads as no longer running and nothing is recorded; false, logged, when the pause failed, so the
+    /// next check advances it again and, when that fails too, tries the pause again.
+    /// </summary>
+    private async Task<bool> PauseFailedAsync(string project, Guid flowRunId, string failure, CancellationToken cancellationToken)
+    {
+        Principal principal = PrincipalFor(flowRunId);
+        try
+        {
+            FlowRun? now = await flowRuns.ShowAsync(principal, project, flowRunId, cancellationToken);
+            if (now is not { Status: FlowRunStatus.Running })
+            {
+                logger.LogInformation("Flow run {FlowRun} is no longer running, so its failed advance records nothing: {Failure}", Ids.Short(flowRunId), failure);
+                return true;
+            }
+
+            await PauseAsync(
+                principal, project, flowRunId,
+                $"Advancing the flow run at step '{now.CurrentStep}' failed, and failed again when it was advanced again: {failure}",
+                FlowRunLevers.PerformAgain(now.CurrentStep),
+                cancellationToken);
+            return true;
+        }
+        catch (Exception) when (cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (Exception pauseFailed)
+        {
+            logger.LogError(
+                pauseFailed, "Flow run {FlowRun} in project {Project} could not be paused after its advance failed again, so it is advanced again: {Failure}",
+                Ids.Short(flowRunId), project, failure);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Counts the pass in progress over the flow run as a failed advance, though it returns normally: a refused step
+    /// whose pause was refused too left the flow run running with no worker and no pause.
+    /// </summary>
+    private void LeftUnpaused(Guid flowRunId, string failure)
+    {
+        lock (gate)
+        {
+            if (workers.TryGetValue(flowRunId, out Worker? worker))
+            {
+                worker.LeftUnpaused = failure;
+            }
+        }
+    }
+
     private async Task AdvanceAsync(string project, Guid flowRunId, CancellationToken cancellationToken)
     {
+        if (advancing is { } advance)
+        {
+            await advance(flowRunId, cancellationToken);
+        }
+
         Principal principal = PrincipalFor(flowRunId);
         bool claimed;
         lock (gate)
@@ -1325,6 +1508,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
             catch (DomainException pauseRefused)
             {
                 logger.LogError(pauseRefused, "Flow run {FlowRun} could neither record its agent step nor pause: {Rule}", Ids.Short(flowRunId), refused.Message);
+                LeftUnpaused(flowRunId, refused.Message);
             }
         }
         else
@@ -1762,8 +1946,15 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
         }
     }
 
-    private Task PauseAsync(Principal principal, string project, Guid flowRunId, string reason, string lever, CancellationToken cancellationToken) =>
-        flowRuns.PauseAsync(principal, project, flowRunId, reason, lever, cancellationToken);
+    private async Task PauseAsync(Principal principal, string project, Guid flowRunId, string reason, string lever, CancellationToken cancellationToken)
+    {
+        if (pausing is { } pause)
+        {
+            await pause(flowRunId, cancellationToken);
+        }
+
+        await flowRuns.PauseAsync(principal, project, flowRunId, reason, lever, cancellationToken);
+    }
 
     /// <summary>
     /// A recording the flow run's rules refused. When the flow run is no longer running (stopped while
@@ -1790,6 +1981,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
         catch (DomainException pauseRefused)
         {
             logger.LogError(pauseRefused, "Flow run {FlowRun} could neither record its step nor pause: {Rule}", Ids.Short(flowRun.Id), refused.Message);
+            LeftUnpaused(flowRun.Id, refused.Message);
         }
     }
 
@@ -1842,5 +2034,19 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
         /// as the worker does.
         /// </summary>
         public Guid? StoppedDispatch { get; set; }
+
+        /// <summary>
+        /// The refusal that left the flow run running and unpaused on this pass, because its pause was refused too,
+        /// which counts the pass as a failed advance; null while none did.
+        /// </summary>
+        public string? LeftUnpaused { get; set; }
+    }
+
+    /// <summary>A flow run whose last advance failed: its project, and whether the check has advanced it again since its first failure.</summary>
+    private sealed class FailedAdvance(string project)
+    {
+        public string Project { get; } = project;
+
+        public bool AdvancedAgain { get; set; }
     }
 }

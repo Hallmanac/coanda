@@ -23,6 +23,8 @@ public sealed record DaemonOptions
 
     public static readonly TimeSpan DefaultWatchCallLimit = TimeSpan.FromMinutes(2);
 
+    public static readonly TimeSpan DefaultFlowRunCheckInterval = TimeSpan.FromMinutes(1);
+
     /// <summary>The executor agent steps run through; null runs them through a scripted executor with no entries, so every agent step pauses.</summary>
     public IAgentExecutor? Executor { get; init; }
 
@@ -121,6 +123,25 @@ public sealed record DaemonOptions
 
     /// <summary>How long one agent step, its retry included, may run before its session is stopped and the flow run pauses.</summary>
     public TimeSpan AgentStepLimit { get; init; } = DefaultAgentStepLimit;
+
+    /// <summary>
+    /// How often the daemon advances again each flow run whose advance failed on this node since its start, and pauses
+    /// one whose advance fails again after that (<see cref="FlowRuns.FlowRunAdvancer"/>); a minute by default. No node
+    /// configuration key sets it, and <c>coa daemon run</c> leaves it as it is.
+    /// </summary>
+    public TimeSpan FlowRunCheckInterval { get; init; } = DefaultFlowRunCheckInterval;
+
+    /// <summary>
+    /// What the flow run advancer awaits at the start of each pass over a flow run, given its id; null, as
+    /// <c>coa daemon run</c> leaves it, awaits nothing. Only a test supplies it, to fail or hold open an advance.
+    /// </summary>
+    internal Func<Guid, CancellationToken, Task>? FlowRunAdvancing { get; init; }
+
+    /// <summary>
+    /// What the flow run advancer awaits just before it records a pause of a flow run that carries no agent step's usage,
+    /// given its id; null, as <c>coa daemon run</c> leaves it, awaits nothing. Only a test supplies it, to fail or refuse that pause.
+    /// </summary>
+    internal Func<Guid, CancellationToken, Task>? FlowRunPausing { get; init; }
 
     /// <summary>
     /// How long a hosted module's watch call may run before the daemon treats it as failed, cancels its token,
