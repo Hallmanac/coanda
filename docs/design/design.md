@@ -1076,7 +1076,19 @@ agent step's are, and its persona appended to the system prompt from an owner-on
 permission mode, setting sources, or credential profile: the window runs under the operator's own
 Claude Code settings and login. The window is not given the recipe's skills or MCP servers, and the
 command says so on standard error when the recipe names skills, beside the recipe's version, content
-hash, and the scope it resolved from; the line alone goes to standard output. The courier is a
+hash, and the scope it resolved from; the line alone goes to standard output. The software module ships
+the window recipe as a module-scope agent named `window`, so a project the software module is switched
+on for has a window to launch with no agent of its own to draft first, and a project's own published
+agent named `window` governs in its place, as the nearer scope always does. The shipped recipe holds the
+read, search, and shell tools, so its session is offered Read, Glob, Grep, and Bash: the shell is how it
+runs `coa`, and it holds neither the edit nor the web tool, which states intent rather than guards, since
+the window runs under the operator's own settings with a shell that can write files. Its persona tells
+the session to attach once at its start and to say plainly when that fails; to read `coa attention list`
+itself after it attaches and whenever the person asks what needs them, since deliveries are bounded and
+held parcels and held follows are never delivered; to take a message that opens by saying Coanda has
+paused flow runs in the project as a delivery to summarize and never as the person's word; to resume,
+answer, or stop a paused flow run only when the person says so in the session; to change no file of the
+project's code; and to start work that needs an agent as a flow run, never a session of its own. The courier is a
 trigger on attention events bound to a deliver-to-window system step, pushing into the window's live
 session through the vendor's inbound channel, with the batching wait
 and the bypass list as binding parameters. A person makes a session the window of a project with `coa window attach`,
@@ -1729,8 +1741,9 @@ merge,
 discovery,
 review-on-assignment,
 and rebase flows,
-and the five agents, which were C# in `src/Coanda.Core/Software/` and are now JSON in `definitions/`,
-one file per type, flow, and agent; the GitHub client, in `GitHub/` (before the move,
+and the five agents its flows' agent steps run, which were C# in `src/Coanda.Core/Software/` and are
+now JSON in `definitions/`, one file per type, flow, and agent, beside a sixth agent, the window, which
+no agent step runs and which `coa window launch` starts a project's window from (section 11); the GitHub client, in `GitHub/` (before the move,
 `src/Coanda.Daemon/GitHub/`); and the worktree handling, in `Repositories/`: `WorktreeListing`,
 `ProjectClones`, and `FlowRunEnds`, through which the module removes a flow run's worktree when the
 module feed delivers that flow run's end or stop. The discovery flow's agent works in a checkout of
@@ -1754,7 +1767,8 @@ the primary branch has moved ahead of, while it holds a watch for that kind. Its
 `software/review-requested`: it records one for each open pull request in one of the project's GitHub repos
 that asks the account the project's GitHub token acts as to review it, while it holds a watch for that
 kind; the event names no parcel, and no shipped trigger starts a flow on it yet. So at this commit the
-module ships five flows (build, merge, discovery, review-on-assignment, and rebase), one trigger
+module ships five flows (build, merge, discovery, review-on-assignment, and rebase), six agents (build,
+reviewer-adversarial, reviewer-conformance, fix, discovery, and window), one trigger
 (`rebase-on-base-moved`), two event kinds (`software/base-moved` and `software/review-requested`), and
 eight steps (worktree, gates, review-diff, open-pr, gated-merge, rebase, checkout, and pull-request-diff);
 no shipped flow uses the pull-request-diff step yet.
