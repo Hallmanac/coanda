@@ -13,8 +13,10 @@ using Coanda.Daemon.Definitions;
 using Coanda.Daemon.Executors;
 using Coanda.Daemon.FlowRuns;
 using Coanda.Daemon.Projects;
+using Coanda.Daemon.Windows;
 using Coanda.Modules.Software;
 using Coanda.Tests.Daemon.FlowRuns;
+using Fisher;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Coanda.Tests.Daemon.Modules;
@@ -95,6 +97,51 @@ public sealed class ModuleScopeResolutionTests
             (await TypesAsync(client)).Select(t => t.Name));
         Assert.Equal([.. SoftwareFlows.All.Select(f => f.Name).Order(StringComparer.Ordinal)], (await FlowsAsync(client)).Select(f => f.Name));
         Assert.Equal([.. SoftwareAgents.All.Select(a => a.Name).Order(StringComparer.Ordinal)], (await AgentsAsync(client)).Select(a => a.Name));
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task The_shipped_window_recipe_resolves_where_the_software_module_is_on_and_a_projects_own_window_governs_in_its_place()
+    {
+        const string Off = "beta";
+        const string Own = "gamma";
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, None);
+        ProjectService projects = daemon.Services.GetRequiredService<ProjectService>();
+        foreach (string project in new[] { Project, Off, Own })
+        {
+            await RegisteredProjects.AddAsync(daemon, project, None);
+            await projects.SetModulesAsync(Principal.LocalOwner, project, project == Off ? [] : [SoftwareSteps.Module], None);
+        }
+
+        AgentDefinition own = SoftwareAgents.Window with { Persona = SoftwareAgents.Window.Persona with { Role = "The project's own window." } };
+        DefinitionService definitions = daemon.Services.GetRequiredService<DefinitionService>();
+        Definition draft = await definitions.DraftAsync(
+            Principal.LocalOwner, DefinitionKind.Agent, DefinitionScope.Project, Own, own.Name, AgentDefinition.CanonicalJson(own), own.Hash, null, None);
+        await definitions.PublishAsync(Principal.LocalOwner, Own, draft.Id, None);
+        var resolver = new DefinitionResolver(daemon.Services.GetRequiredService<IDocumentStore>());
+
+        Definition shipped = await resolver.ResolveAsync(Project, DefinitionKind.Agent, WindowLaunch.AgentName, None)
+            ?? throw new InvalidOperationException("The shipped window does not resolve where the software module is on.");
+        Assert.Equal(
+            (DefinitionScope.Module, SoftwareSteps.Module, DefinitionStatus.Published, SoftwareAgents.Window.Hash),
+            (shipped.Scope, shipped.Module, shipped.Status, shipped.ContentHash));
+        Assert.Equal(SoftwareAgents.Window.Hash, AgentDefinition.FromJson(SoftwareDefinitions.Read("agents", WindowLaunch.AgentName)).Hash);
+
+        Assert.Null(await resolver.ResolveAsync(Off, DefinitionKind.Agent, WindowLaunch.AgentName, None));
+
+        Definition governing = await resolver.ResolveAsync(Own, DefinitionKind.Agent, WindowLaunch.AgentName, None)
+            ?? throw new InvalidOperationException("The project's own window does not resolve.");
+        Assert.Equal((DefinitionScope.Project, own.Hash), (governing.Scope, governing.ContentHash));
+        Assert.NotEqual(SoftwareAgents.Window.Hash, governing.ContentHash);
+
+        // and the launch reads its recipe as the resolver does
+        WindowService windows = daemon.Services.GetRequiredService<WindowService>();
+        Assert.Equal(SoftwareAgents.Window.Hash, (await windows.RecipeAsync(Principal.LocalOwner, Project, definitions, None)).Agent.ContentHash);
+        Assert.Equal(own.Hash, (await windows.RecipeAsync(Principal.LocalOwner, Own, definitions, None)).Agent.ContentHash);
+        DomainException refused = await Assert.ThrowsAsync<DomainException>(() => windows.RecipeAsync(Principal.LocalOwner, Off, definitions, None));
+        Assert.Equal(WindowLaunch.NoRecipe(Off), refused.Message);
 
         await daemon.StopAsync(None);
     }
