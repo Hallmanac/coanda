@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Coanda.Core;
+using Coanda.Core.Definitions;
 using Coanda.Core.Registry;
+using Coanda.Daemon.Definitions;
 using Coanda.Daemon.Executors;
 using Coanda.Daemon.Projects;
 using Coanda.Daemon.Store;
@@ -61,6 +63,22 @@ public sealed class WindowService(IDocumentStore store, TimeProvider clock)
         return window is null
             ? new WindowState(name, null, null, null, null)
             : new WindowState(name, window.AttachedAt, window.LastDeliveredAt, window.LastFailedAt, window.LastFailure);
+    }
+
+    /// <summary>
+    /// The published agent named <see cref="WindowLaunch.AgentName"/> that <paramref name="project"/>, which must
+    /// be registered on the node, resolves, as a flow's agent step resolves its agent: the recipe the project's
+    /// window is launched from. Refused with a sentence saying how one comes to govern the project when it
+    /// resolves none, whether none exists, only a draft does, or the published one was retired.
+    /// </summary>
+    public async Task<WindowRecipe> RecipeAsync(Principal principal, string project, DefinitionService definitions, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(definitions);
+        CommandRegistry.Require("window.launch", principal);
+        string name = await RequireRegisteredAsync(project, cancellationToken);
+        Definition agent = await definitions.ResolveAgentAsync(principal, name, WindowLaunch.AgentName, cancellationToken)
+            ?? throw new DomainException(WindowLaunch.NoRecipe(name));
+        return new WindowRecipe(name, agent);
     }
 
     /// <summary>The window attached to <paramref name="project"/>, or null when none is.</summary>
@@ -147,6 +165,9 @@ public sealed class WindowService(IDocumentStore store, TimeProvider clock)
 
 /// <summary>A window just attached to <paramref name="Project"/>, and when the window it replaced was attached, if it replaced one.</summary>
 public sealed record WindowAttachment(string Project, DateTimeOffset AttachedAt, DateTimeOffset? ReplacedAttachedAt);
+
+/// <summary>The recipe <paramref name="Project"/>'s window is launched from: the published agent named <see cref="WindowLaunch.AgentName"/> it resolves.</summary>
+public sealed record WindowRecipe(string Project, Definition Agent);
 
 /// <summary>
 /// A project's window as a person sees it: when it was attached, or null when none is, the latest successful

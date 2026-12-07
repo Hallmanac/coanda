@@ -92,6 +92,23 @@ public sealed record NodeHome(string Path)
             ? FlowRunWorkPath(project, flowRunId)
             : null;
 
+    /// <summary>
+    /// Where <c>coa window launch</c> writes the persona of the project's window recipe, which the launch line
+    /// it prints names: <c>windows/&lt;project&gt;/persona.md</c> under the home. Each project has its own, so
+    /// a launch for one project never changes the file another project's line names. The project must be a
+    /// plain directory name, so the path never leaves <c>windows/</c>.
+    /// </summary>
+    public string WindowPersonaPath(string project)
+    {
+        string directory = RepoLayout.IsPlain(project)
+            ? project
+            : throw new DomainException($"Project '{project}' is not a plain directory name, so it has no window directory under the node home.");
+        return System.IO.Path.Combine(WindowsPath, directory, "persona.md");
+    }
+
+    /// <summary>The directory holding one directory per project of what <c>coa window launch</c> writes for it.</summary>
+    public string WindowsPath => System.IO.Path.Combine(Path, "windows");
+
     /// <summary>The directory holding one directory per project of its flow runs' work paths.</summary>
     public string WorkPath => System.IO.Path.Combine(Path, "work");
 

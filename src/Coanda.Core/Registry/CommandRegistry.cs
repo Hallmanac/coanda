@@ -43,6 +43,7 @@ public static class CommandRegistry
         new("attention.list", EntryKind.Query, "List the paused flow runs this node started and the parcels held on it, and apart from them the follows held in a parcel's follow queue after a failed start, in every project the node holds or in one.", EveryoneAndModules),
         new("window.attach", EntryKind.Command, "Make a live session the window of a project, replacing any window attached before.", People),
         new("window.show", EntryKind.Query, "Show whether a project has a window attached, since when, and how its latest deliveries went.", People),
+        new("window.launch", EntryKind.Query, "Show the published agent named window that a project resolves, the recipe its window is launched from, with the claude executable this node runs.", People),
         new("flow-run.start", EntryKind.Command, "Start a flow run of a flow on a parcel.", Everyone),
         new("flow-run.step", EntryKind.Command, "Record a flow run entering a step.", Everyone),
         new("flow-run.respawn", EntryKind.Command, "Record a resumed agent step spawning its agent again on the same visit.", Everyone),
