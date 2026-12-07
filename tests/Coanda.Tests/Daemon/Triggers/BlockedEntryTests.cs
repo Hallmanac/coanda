@@ -608,8 +608,9 @@ public sealed class BlockedEntryTests
         int length = (await EventsOfAsync(store, held)).Count;
 
         await parcels.CloseAsync(Owner, Project, abandons, "abandoned", "Dropped", None);
-        await FlowRunDriver.UntilAsync(async () => await HeldAsync(store, held) is not null, "the parcel is held");
-        Assert.Null(await WaitingAsync(store, held));
+        // the hold is saved before the entry stops waiting, so wait for both
+        await FlowRunDriver.UntilAsync(
+            async () => await HeldAsync(store, held) is not null && await WaitingAsync(store, held) is null, "the parcel is held");
         HeldParcelEntry listed = Assert.Single(await AttentionAsync(daemon), e => e.ParcelId == held);
         Assert.Equal([abandons], listed.Refusing.Select(r => r.Id));
         Assert.Equal([open], listed.StillOpen);
@@ -697,7 +698,9 @@ public sealed class BlockedEntryTests
         Guid held = await TaskAsync(parcels, title);
         await BlockAsync(parcels, held, blocker);
         await MoveAsync(parcels, store, held, "build");
-        await FlowRunDriver.UntilAsync(async () => await HeldAsync(store, held) is not null, "the parcel is held");
+        // the hold is saved before the entry stops waiting, so wait for both
+        await FlowRunDriver.UntilAsync(
+            async () => await HeldAsync(store, held) is not null && await WaitingAsync(store, held) is null, "the parcel is held");
         return held;
     }
 
