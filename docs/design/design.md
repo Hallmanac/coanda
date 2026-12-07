@@ -620,11 +620,16 @@ and may also name event fields whose values the parcel is created with: its targ
 the parcel's type declares, spelled exactly as the type spells them, to event fields, and each value fills
 its field as the field's kind takes it, a text field with the text itself, a text-list field with a list
 holding that one value, never split, and a reference field with a reference whose identifier is the value
-and which has no URL. The values are recorded in the save that creates the parcel, so no reader finds it
+and which has no URL. It may also give declared fields fixed values: its target's `FixedValues` maps fields
+the type declares to text written in the trigger's definition, as it is and never composed from the event,
+and each fixed value fills its field as an event field's value does. A field takes its value either from
+the event or as a fixed value, never both, so drafting refuses a trigger that names one field in both
+members, the names compared exactly as written, and refuses a fixed value that is empty or only white
+space. The values are recorded in the save that creates the parcel, so no reader finds it
 without them, and are held to the rules any field value is held to: a field the type does not declare, a
 field a module owns, an event field the event does not carry, or a value that is empty or over its kind's
-cap refuses the event, which creates nothing and counts toward no cap. A target without `Fields`, or with
-an empty one, writes and hashes as it did before the member existed. A trigger that creates parcels
+cap refuses the event, which creates nothing and counts toward no cap. A target without `Fields` or
+`FixedValues`, or with an empty one, writes and hashes as it did before the member existed. A trigger that creates parcels
 carries an hourly cap, the most parcels it creates in a project in any sliding hour, and the engine creates no parcel for it past that cap. The count is by the
 trigger's name, without regard to case and whatever its scope, so a project's trigger that shadows a
 module's trigger of the same name shares its count, and republishing a trigger neither resets it nor counts
