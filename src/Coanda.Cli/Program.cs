@@ -150,6 +150,15 @@ app.Configure(config =>
             .WithExample("attention", "list", "--project", "coanda");
     });
 
+    config.AddBranch("portal", portal =>
+    {
+        portal.SetDescription("The owner's browser view of this node, a page the daemon serves on the loopback under /portal/; a browser reaches it only through a short-lived session that coa portal open hands it.");
+        portal.AddCommand<PortalOpenCommand>("open").WithDescription("Open the portal in the default browser with a one-time code that it exchanges, within a minute, for a portal session of the node's owner lasting at most twelve hours.")
+            .WithExample("portal", "open");
+        portal.AddCommand<PortalCloseCommand>("close").WithDescription("End every live portal session, so each is refused on its next call.")
+            .WithExample("portal", "close");
+    });
+
     config.AddBranch("window", window =>
     {
         window.SetDescription("The live session a person keeps open for a project, into which the deliver-to-window step sends the project's paused flow runs and held parcels; a follow held after a failed start is never sent.");

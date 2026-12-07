@@ -48,15 +48,21 @@ public sealed class DaemonRunCommand : AsyncCommand<DaemonRunSettings>
         // Read after the redirect, so a refusal lands in the log, and before anything binds a port.
         // The daemon a person runs starts real processes, hosts the modules the executable composes,
         // whose steps reach the network, and exports and pushes its ledger unless the node
-        // configuration turns that off.
+        // configuration turns that off. It serves the portal from the fixed directory beside the executable.
         DaemonOptions options = ModuleComposition.Compose(
-            NodeConfiguration.Load(home) with { CommandRunner = new ProcessCommandRunner() },
+            NodeConfiguration.Load(home) with { CommandRunner = new ProcessCommandRunner(), PortalPath = PortalPath },
             SoftwareHosting.Networked);
         await using RunningDaemon daemon = await DaemonHost.StartAsync(home, settings.Port, options, cancellationToken);
         Console.WriteLine($"coanda daemon {daemon.Info.Version} listening on {daemon.Info.BaseAddress} (pid {daemon.Info.Pid}), home {home.Path}");
         await daemon.WaitForShutdownAsync(cancellationToken);
         return 0;
     }
+
+    /// <summary>
+    /// The directory <c>coa daemon run</c> serves under <c>/portal/</c>: <c>portal/</c> beside the executable's assembly. When
+    /// it is absent the daemon answers there that the portal is not installed.
+    /// </summary>
+    internal static string PortalPath => Path.Combine(AppContext.BaseDirectory, "portal");
 
     /// <summary>
     /// A console writing to <paramref name="writer"/> with no colors, styles, or links. Its profile is not
