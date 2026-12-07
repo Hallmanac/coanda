@@ -14,7 +14,11 @@ namespace Coanda.Core.Flows;
 /// many it lists, <c>{"Type": "&lt;type&gt;", "Limit": &lt;n&gt;}</c>, from 1 to <see cref="LimitCeiling"/>,
 /// and <see cref="DefaultLimit"/> when it declares none;</item>
 /// <item>the parcel's origin, <c>{"Origin": true}</c>: the parcel it was derived from and the flow run
-/// that caused it.</item>
+/// that caused it;</item>
+/// <item>the kept session of an agent step that two of the parcel's fields name,
+/// <c>{"Session": {"FlowRunField": "&lt;field&gt;", "StepField": "&lt;field&gt;"}}</c>: the prompt and the
+/// transcript that the latest answered visit of the named step on the named flow run kept on this node,
+/// each given as a file when it matches the hash its answer recorded (<see cref="SessionSource"/>).</item>
 /// </list>
 /// Each kind's property is nullable and left out of the content when unset, so a step source writes
 /// and hashes as it did before the other kinds existed, and a type source declaring no limit writes and
@@ -39,6 +43,10 @@ public sealed record FlowSource
     /// <summary>True when this source reads the parcel's origin; null otherwise. False names no kind and is refused.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Origin { get; init; }
+
+    /// <summary>The parcel fields naming the flow run and the step whose kept session this source gives, or null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SessionSource? Session { get; init; }
 
     /// <summary>The most open parcels a type source lists when it declares no <see cref="Limit"/>.</summary>
     public const int DefaultLimit = 50;

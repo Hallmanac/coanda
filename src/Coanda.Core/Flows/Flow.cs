@@ -298,8 +298,14 @@ public sealed record Flow
             {
                 null => throw new DomainException($"{at} as null; each source is an object naming the step it reads."),
                 { Type: not null, Flow: not null } or { Type: not null, Step: not null } or { Type: not null, Origin: not null }
-                    or { Origin: not null, Flow: not null } or { Origin: not null, Step: not null } => throw new DomainException(
-                        $"{at}, which names more than one kind; a source names one of a step, a flow and its step, a type, or the origin."),
+                    or { Origin: not null, Flow: not null } or { Origin: not null, Step: not null }
+                    or { Session: not null, Flow: not null } or { Session: not null, Step: not null }
+                    or { Session: not null, Type: not null } or { Session: not null, Origin: not null } => throw new DomainException(
+                        $"{at}, which names more than one kind; a source names one of a step, a flow and its step, a type, the origin, or a session."),
+                { Session: { } session } => (
+                    "session",
+                    PlainSourceName(at, "flow run field", session.FlowRunField ?? string.Empty),
+                    PlainSourceName(at, "step field", session.StepField ?? string.Empty)),
                 { Type: { } type } => ("type", PlainSourceName(at, "type", type), string.Empty),
                 { Origin: true } => ("origin", string.Empty, string.Empty),
                 { Flow: { } flow, Step: null } => throw new DomainException(
@@ -307,7 +313,7 @@ public sealed record Flow
                 { Flow: { } flow, Step: { } flowStep } => ("flow", PlainSourceName(at, "flow", flow), PlainSourceName(at, "step", flowStep)),
                 { Step: { } name } when !string.IsNullOrWhiteSpace(name) => ("step", name, string.Empty),
                 _ => throw new DomainException(
-                    $"{at}, which names no kind; a source names a step of the flow (Step), a step of a named flow (Flow and Step), the open parcels of a type (Type), or the parcel's origin (Origin true)."),
+                    $"{at}, which names no kind; a source names a step of the flow (Step), a step of a named flow (Flow and Step), the open parcels of a type (Type), the parcel's origin (Origin true), or the kept session of an agent step two of the parcel's fields name (Session with FlowRunField and StepField)."),
             };
 
             ValidateLimit(at, key.Kind, source.Limit);
@@ -570,8 +576,8 @@ public sealed record Flow
 
     /// <summary>
     /// A source's hashed shape: <c>{ step }</c> as a step source always hashed, with the flow, the type,
-    /// the origin, and the limit joining it only when set, so a flow whose sources name only steps, or
-    /// whose type sources declare no limit, hashes as before.
+    /// the origin, the limit, and the session joining it only when set, so a flow whose sources name only
+    /// steps, or whose type sources declare no limit, or whose sources name no session, hashes as before.
     /// </summary>
     private static JsonNode? SourceNode(FlowSource? source)
     {
@@ -600,6 +606,15 @@ public sealed record Flow
         if (source.Limit is { } limit)
         {
             node["limit"] = limit;
+        }
+
+        if (source.Session is { } session)
+        {
+            node["session"] = new JsonObject
+            {
+                ["flowRunField"] = session.FlowRunField,
+                ["stepField"] = session.StepField,
+            };
         }
 
         return node;
