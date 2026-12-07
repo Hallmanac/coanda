@@ -44,7 +44,8 @@ public sealed class ModuleImportTests
     /// they had before are pinned in
     /// <see cref="Coanda.Tests.Core.ParcelTypeFieldTests"/>, <see cref="Coanda.Tests.Core.SoftwareFlowsTests"/>,
     /// and <see cref="Coanda.Tests.Core.SoftwareAgentsTests"/>). The rebase flow, which main did not
-    /// have, carries the hash it first shipped with, and so does the trigger on a moved base that starts it.
+    /// have, carries the hash it first shipped with, and so do the trigger on a moved base that starts it and the
+    /// window, the recipe a project's window is launched from.
     /// </summary>
     public static TheoryData<DefinitionKind, string, string> HashesOnMain() => new()
     {
@@ -60,6 +61,7 @@ public sealed class ModuleImportTests
         { DefinitionKind.Agent, "reviewer-conformance", "8a5e994ba08f9e6f" },
         { DefinitionKind.Agent, "fix", "6052573ca3d9be35" },
         { DefinitionKind.Agent, "discovery", "10b228acb4a3fd65" },
+        { DefinitionKind.Agent, "window", "655daeac6344c1ff" },
         { DefinitionKind.Trigger, "rebase-on-base-moved", "a206f63bacc89ce3" },
     };
 
@@ -121,7 +123,7 @@ public sealed class ModuleImportTests
     }
 
     [Fact]
-    public async Task The_software_module_brings_exactly_the_thirteen_definitions_the_record_module_its_two_types_and_nothing_else_is_imported()
+    public async Task The_software_module_brings_exactly_the_fourteen_definitions_the_record_module_its_two_types_and_nothing_else_is_imported()
     {
         using var temp = new TemporaryHome();
         await StartAndStopAsync(temp.Home);

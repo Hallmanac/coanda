@@ -47,7 +47,7 @@ public sealed class SoftwareModuleDefinitionsTests
     }
 
     [Fact]
-    public async Task The_definitions_folder_holds_the_two_types_five_flows_five_agents_and_one_trigger_one_per_file_named_for_it()
+    public async Task The_definitions_folder_holds_the_two_types_five_flows_six_agents_and_one_trigger_one_per_file_named_for_it()
     {
         ModuleArtifact artifact = await ModuleArtifact.ReadAsync(SoftwareDefinitions.ProjectPath, CancellationToken.None);
 
@@ -57,7 +57,7 @@ public sealed class SoftwareModuleDefinitionsTests
                 (DefinitionKind.ParcelType, "idea"), (DefinitionKind.ParcelType, "task"),
                 (DefinitionKind.Flow, "build"), (DefinitionKind.Flow, "discovery"), (DefinitionKind.Flow, "merge"), (DefinitionKind.Flow, "rebase"), (DefinitionKind.Flow, "review-on-assignment"),
                 (DefinitionKind.Agent, "build"), (DefinitionKind.Agent, "discovery"), (DefinitionKind.Agent, "fix"),
-                (DefinitionKind.Agent, "reviewer-adversarial"), (DefinitionKind.Agent, "reviewer-conformance"),
+                (DefinitionKind.Agent, "reviewer-adversarial"), (DefinitionKind.Agent, "reviewer-conformance"), (DefinitionKind.Agent, "window"),
                 (DefinitionKind.Trigger, "rebase-on-base-moved"),
             ],
             artifact.Definitions.Select(d => (d.Definition.Kind, d.Definition.Name)));

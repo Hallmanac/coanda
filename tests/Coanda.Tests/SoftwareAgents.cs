@@ -3,8 +3,9 @@ using Coanda.Core.Agents;
 namespace Coanda.Tests;
 
 /// <summary>
-/// The software module's five agents, build, reviewer-adversarial, reviewer-conformance, fix, and
-/// discovery, read from its definitions folder.
+/// The software module's six agents, read from its definitions folder: the five a flow's agent steps run,
+/// build, reviewer-adversarial, reviewer-conformance, fix, and discovery, and the window, the recipe
+/// <c>coa window launch</c> starts a project's window from, which no agent step runs.
 /// </summary>
 public static class SoftwareAgents
 {
@@ -18,7 +19,13 @@ public static class SoftwareAgents
 
     public static readonly AgentDefinition Discovery = AgentDefinition.FromJson(SoftwareDefinitions.Read("agents", "discovery"));
 
-    public static readonly IReadOnlyList<AgentDefinition> All = [Build, ReviewerAdversarial, ReviewerConformance, Fix, Discovery];
+    public static readonly AgentDefinition Window = AgentDefinition.FromJson(SoftwareDefinitions.Read("agents", "window"));
+
+    /// <summary>The five agents a flow's agent steps run, each answering with one JSON document its answer schema reads.</summary>
+    public static readonly IReadOnlyList<AgentDefinition> Steps = [Build, ReviewerAdversarial, ReviewerConformance, Fix, Discovery];
+
+    /// <summary>Every agent the module ships: <see cref="Steps"/>, then <see cref="Window"/>.</summary>
+    public static readonly IReadOnlyList<AgentDefinition> All = [.. Steps, Window];
 
     /// <summary>The vendor the build agent's model names.</summary>
     public static string Vendor => Build.Model.Vendor;

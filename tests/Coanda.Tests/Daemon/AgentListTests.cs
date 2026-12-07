@@ -60,19 +60,19 @@ public sealed class AgentListTests
     }
 
     [Fact]
-    public async Task A_fresh_node_home_holds_the_five_shipped_agents_published_and_a_second_start_appends_nothing()
+    public async Task A_fresh_node_home_holds_the_six_shipped_agents_published_and_a_second_start_appends_nothing()
     {
         using var temp = new TemporaryHome();
 
         await RunAndStopAsync(temp.Home, _ => Task.CompletedTask, newHome: true);
 
         List<Definition> held = await AgentsInStoreAsync(temp.Home);
-        Assert.Equal(5, held.Count);
+        Assert.Equal(SoftwareAgents.All.Count, held.Count);
         Assert.All(held, d => Assert.True(d.Scope == DefinitionScope.Module && d.Status == DefinitionStatus.Published && d.VersionNumber == 1));
         Assert.Equal(SoftwareAgents.All.OrderBy(a => a.Name, StringComparer.Ordinal).Select(a => (a.Name, a.Hash)), held.OrderBy(d => d.Name, StringComparer.Ordinal).Select(d => (d.Name, d.ContentHash)));
         Assert.All(held, d => Assert.True(AgentDefinition.FromJson(d.Content).Hash == d.ContentHash));
         int events = await AgentEventCountAsync(temp.Home);
-        Assert.Equal(10, events);
+        Assert.Equal(2 * SoftwareAgents.All.Count, events);
 
         await RunAndStopAsync(temp.Home, _ => Task.CompletedTask);
 
@@ -80,7 +80,7 @@ public sealed class AgentListTests
     }
 
     [Fact]
-    public async Task The_agent_list_endpoint_shows_exactly_the_five_shipped_agents_on_a_fresh_node_home()
+    public async Task The_agent_list_endpoint_shows_exactly_the_six_shipped_agents_on_a_fresh_node_home()
     {
         using var temp = new TemporaryHome();
 
@@ -89,7 +89,7 @@ public sealed class AgentListTests
             List<AgentView> agents = await client.GetAsync<List<AgentView>>("/agents?project=alpha", CancellationToken.None);
 
             Assert.Equivalent(SoftwareAgents.All.Select(a => (a.Name, 1, a.Model, a.Hash)), agents.Select(a => (a.Name, a.Version, a.Model, a.Hash)), strict: true);
-            Assert.Equal(5, agents.Count);
+            Assert.Equal(6, agents.Count);
         },
         newHome: true,
         projects: ["alpha"]);
@@ -116,7 +116,7 @@ public sealed class AgentListTests
             List<AgentView> alpha = await client.GetAsync<List<AgentView>>("/agents?project=alpha", CancellationToken.None);
             List<AgentView> beta = await client.GetAsync<List<AgentView>>("/agents?project=beta", CancellationToken.None);
 
-            Assert.Equal(5, alpha.Count);
+            Assert.Equal(6, alpha.Count);
             Assert.Equal(custom.Hash, alpha.Single(a => a.Name == "fix").Hash);
             Assert.Equal(SoftwareAgents.Fix.Hash, beta.Single(a => a.Name == "fix").Hash);
         });

@@ -437,6 +437,8 @@ public sealed class DaemonSeedingTests
                 ("reviewer-adversarial", 1, "282d8d44b1c51255"),
                 ("reviewer-conformance", 1, "8a5e994ba08f9e6f"),
                 ("fix", 1, "6052573ca3d9be35"),
+                // the window, which the store did not hold, as its first version
+                ("window", 1, "655daeac6344c1ff"),
             },
             agents.Where(d => d.Name != "discovery").Select(d => (d.Name, d.VersionNumber, d.ContentHash)),
             strict: true);
