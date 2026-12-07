@@ -99,6 +99,33 @@ trigger's.
   trigger's to decide. A merge flow run waiting on its checks already rebases on its own lap, so
   nothing is lost; the next move of the base records a new event once the parcel is free.
 
+## Review requests
+
+The module also reports when the project's own GitHub account is asked to review a pull request. The
+account is the one the project's GitHub token acts as (`GET /user`), the token the steps read through
+the project's credential profile, since the core holds no GitHub account for any person. While a
+project's watches hold one for `software/review-requested`, the module checks that project every five
+minutes (`SoftwareModuleOptions.ReviewRequestInterval`). Each check lists the open pull requests of
+each of the project's repos whose remote is on github.com, and asks GitHub about no other repository.
+A pull request qualifies when it is open, based in that repository, and lists the token's account
+among its requested reviewers by numeric account id, so a request made only to a team, or only to
+another account, qualifies nothing, and neither does a renamed login.
+
+Each qualifying pull request records one `software/review-requested` event. The event names no parcel
+and carries exactly five fields: `repo`, the repo's name as the project registers it; `pull-request`,
+the number; `requester`, a login; `requester-id`, that account's numeric id; and `reference`,
+`<repo>#<number>`, which a trigger can title a parcel with because the module composed it from the
+project's own repo name. The requester is read from the pull request's issue events, every page of
+them: of the `review_requested` events whose requested reviewer is the token's account, the one with
+the highest id names it. The external id is built from the repo, the number, and that issue event's
+id, so a request still standing records nothing new, and a request made again after it was answered
+or withdrawn records a new event. A qualifying pull request with no such issue event records nothing
+and is logged as a warning, and a requester whose login is not in GitHub's login form is logged as a
+failure. No title, body, branch, or other text of the pull request is recorded.
+
+The kind declares no field watchable, and nothing the module ships acts on it yet. Deciding whose
+requests may start a review is not this check's to make.
+
 ## The project guidance sentence
 
 Every agent persona's rules in `definitions/agents/` open with the same sentence:
