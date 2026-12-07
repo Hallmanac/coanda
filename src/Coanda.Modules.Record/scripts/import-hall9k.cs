@@ -120,7 +120,7 @@ internal static class Importer
             Parcel? target = Stopped(parcels, type, entry.Title);
             if (target is null)
             {
-                await coa.RunAsync(cancellationToken, "parcel", "add", "--type", type, "--stage", "recorded", $"--title={entry.Title}");
+                await coa.RunAsync(["parcel", "add", "--type", type, "--stage", "recorded", $"--title={entry.Title}"], cancellationToken);
                 parcels.Clear();
                 parcels.AddRange(await coa.ListAsync(cancellationToken));
                 target = Stopped(parcels, type, entry.Title)
@@ -134,7 +134,7 @@ internal static class Importer
 
             foreach ((string field, string value) in file.Kind.Fields(entry))
             {
-                await coa.RunAsync(cancellationToken, "parcel", "set", target.Id, field, $"--text={value}");
+                await coa.RunAsync(["parcel", "set", target.Id, field, $"--text={value}"], cancellationToken);
             }
 
             parcels[parcels.IndexOf(target)] = target with { OriginalId = entry.Id };
@@ -200,7 +200,15 @@ internal sealed record RecordKind(string Type, string TextField)
 internal sealed partial class RecordFile
 {
     private const int TitleLength = 100;
-    private const int TextLength = 65_536;
+
+    /// <summary>
+    /// The most a value may weigh, in UTF-8 bytes with each double quote and backslash counted twice. Each value
+    /// reaches <c>coa</c> as one command-line argument, which is held to 32,767 UTF-16 code units for the whole
+    /// command line on Windows, where a double quote or backslash may be escaped with a second character, and to
+    /// 128 KiB per argument on Linux; this cap keeps every value inside both with room for the rest of the line,
+    /// and well under the daemon's 65,536-character cap on a text field.
+    /// </summary>
+    private const int ArgumentWeight = 30_000;
 
     private RecordFile(RecordKind kind, List<Entry> entries, List<string> problems)
     {
@@ -228,24 +236,30 @@ internal sealed partial class RecordFile
 
         string[] lines = File.ReadAllText(path, Encoding.UTF8).ReplaceLineEndings("\n").Split('\n');
         var seen = new Dictionary<string, int>(StringComparer.Ordinal);
-        int index = Array.FindIndex(lines, IsHeading);
-        while (index >= 0 && index < lines.Length)
+
+        // The entries end at the section naming ended entries, which lists citations and holds no entry.
+        int ended = Array.FindIndex(lines, l => l.StartsWith(EndedHeading, StringComparison.Ordinal));
+        int last = ended < 0 ? lines.Length : ended;
+        int index = Array.FindIndex(lines, 0, last, IsHeading);
+        while (index >= 0)
         {
-            int next = Array.FindIndex(lines, index + 1, IsHeading);
-            int end = next < 0 ? lines.Length : next;
+            int next = index + 1 < last ? Array.FindIndex(lines, index + 1, last - index - 1, IsHeading) : -1;
+            int end = next < 0 ? last : next;
             int lineNumber = index + 1;
             void Problem(string message) => problems.Add($"{path}:{lineNumber}: {message}");
 
-            string id = lines[index][3..].Trim();
+            Match heading = EntryHeading().Match(lines[index]);
+            string id = heading.Groups["id"].Value;
+            string citation = heading.Groups["citation"].Value;
             string[] body = lines[(index + 1)..end];
             int firstBullet = Array.FindIndex(body, IsBullet);
             string text = string.Join('\n', firstBullet < 0 ? body : body[..firstBullet]).Trim();
             string[] bullets = firstBullet < 0 ? [] : [.. body[firstBullet..].Where(IsBullet)];
             int before = problems.Count;
 
-            if (!EntryId().IsMatch(id))
+            if (!heading.Success)
             {
-                Problem($"the heading '{lines[index]}' does not name an id of eight hexadecimal characters.");
+                Problem($"the heading '{lines[index]}' does not name an id of eight hexadecimal characters, optionally followed by a citation in parentheses.");
             }
             else if (seen.TryGetValue(id, out int earlier))
             {
@@ -289,6 +303,11 @@ internal sealed partial class RecordFile
                 Problem("a lesson has an Origin incident line, and the lesson type has no field to hold it.");
             }
 
+            if (citation.Length > 0)
+            {
+                provenance = $"{provenance}\nCited as: {citation}";
+            }
+
             if (supersedes is not null)
             {
                 provenance = $"{provenance}\nSupersedes: {supersedes}";
@@ -296,9 +315,12 @@ internal sealed partial class RecordFile
 
             foreach ((string field, string value) in new[] { (kind.TextField, text), ("provenance", provenance), ("origin-incident", originIncident ?? string.Empty) })
             {
-                if (value.Length > TextLength)
+                int weight = Encoding.UTF8.GetByteCount(value) + value.Count(c => c is '"' or '\\');
+                if (weight > ArgumentWeight)
                 {
-                    Problem($"its {field} is {value.Length} characters long, and a text field holds at most {TextLength}.");
+                    Problem(
+                        $"its {field} weighs {weight} (UTF-8 bytes, with each double quote and backslash counted twice), "
+                        + $"and a value passed to coa as one command-line argument weighs at most {ArgumentWeight}.");
                 }
             }
 
@@ -314,13 +336,13 @@ internal sealed partial class RecordFile
     }
 
     /// <summary>
-    /// The entry's title: its first paragraph, on one line, when that is at most 100 UTF-16 code units, and
+    /// The entry's title: its first paragraph, with each line break and the spaces and tabs around it made one space, when that is at most 100 UTF-16 code units, and
     /// otherwise the first 100 cut back to the last white space, never through a surrogate pair, trimmed and
     /// followed by three periods; then, in both cases, a space and the id in parentheses, so every title is unique.
     /// </summary>
     public static string Title(string id, string text)
     {
-        string paragraph = Whitespace().Replace(ParagraphBreak().Split(text)[0], " ").Trim();
+        string paragraph = LineBreak().Replace(ParagraphBreak().Split(text)[0], " ").Trim();
         if (paragraph.Length > TitleLength)
         {
             string cut = paragraph[..(char.IsHighSurrogate(paragraph[TitleLength - 1]) ? TitleLength - 1 : TitleLength)];
@@ -359,8 +381,12 @@ internal sealed partial class RecordFile
 
     private static bool IsBullet(string line) => line.StartsWith("- ", StringComparison.Ordinal);
 
-    [GeneratedRegex("^[0-9a-fA-F]{8}$")]
-    private static partial Regex EntryId();
+    /// <summary>The heading of the section a rendered decisions file closes with, naming ended entries by citation.</summary>
+    private const string EndedHeading = "## Ended";
+
+    /// <summary>An entry's heading: its id, and the citation in parentheses an entry older than the store kept.</summary>
+    [GeneratedRegex(@"^## [ \t]*(?<id>[0-9a-fA-F]{8})(?: \((?<citation>[^()]*\S[^()]*)\))?[ \t]*$")]
+    private static partial Regex EntryHeading();
 
     [GeneratedRegex(@"^- Recorded (?<at>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})Z, ?(?<provenance>.*)$")]
     private static partial Regex Recorded();
@@ -368,8 +394,8 @@ internal sealed partial class RecordFile
     [GeneratedRegex(@"\n[ \t]*\n")]
     private static partial Regex ParagraphBreak();
 
-    [GeneratedRegex(@"\s+")]
-    private static partial Regex Whitespace();
+    [GeneratedRegex(@"[ \t]*\n[ \t]*")]
+    private static partial Regex LineBreak();
 }
 
 /// <summary>A <c>coa</c> run that exited non-zero, with what it printed.</summary>
@@ -381,13 +407,13 @@ internal sealed class Coa(string path, string project)
     /// <summary>Every parcel the project holds, open or closed, oldest first.</summary>
     public async Task<List<Parcel>> ListAsync(CancellationToken cancellationToken)
     {
-        string json = await RunAsync(cancellationToken, "parcel", "list", "--json", "--all");
+        string json = await RunAsync(["parcel", "list", "--json", "--all"], cancellationToken);
         using JsonDocument document = JsonDocument.Parse(json);
         return [.. document.RootElement.EnumerateArray().Select(Parcel)];
     }
 
     /// <summary>Runs <c>coa</c> with <paramref name="arguments"/> and the project, and returns what it wrote, or throws when it exits non-zero.</summary>
-    public async Task<string> RunAsync(CancellationToken cancellationToken, params string[] arguments)
+    public async Task<string> RunAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken)
     {
         var start = new ProcessStartInfo(path)
         {
