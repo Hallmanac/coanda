@@ -79,6 +79,9 @@ public sealed record FlowRunView(
 /// <summary>
 /// One step a flow run entered, with its answer and measurement (an agent step) or its result (a system
 /// step) once recorded, and the answer a person gave on a resume that landed on it (<see cref="ResumeAnswer"/>).
+/// <see cref="PromptHash"/> and <see cref="TranscriptHash"/> are the <see cref="FileHash"/> values of the
+/// prompt and transcript the session that answered the visit kept, as its answer recorded them, and null
+/// for a system step, an agent step that has not answered, and an answer recorded without them.
 /// </summary>
 public sealed record FlowRunStepView(
     string Step,
@@ -91,11 +94,13 @@ public sealed record FlowRunStepView(
     Measurement? Measurement,
     JsonElement? Result,
     DateTimeOffset? RecordedAt,
-    string? ResumeAnswer)
+    string? ResumeAnswer,
+    string? PromptHash,
+    string? TranscriptHash)
 {
     public static FlowRunStepView From(FlowRunStepEntry entry) => new(
         entry.Step,
         entry.Kind == StepKind.AgentStep ? "agent-step" : "system-step",
         entry.Performer, entry.StartedAt, entry.AgentHash, entry.Model, entry.Answer, entry.Measurement, entry.Result, entry.RecordedAt,
-        entry.ResumeAnswer);
+        entry.ResumeAnswer, entry.PromptHash, entry.TranscriptHash);
 }

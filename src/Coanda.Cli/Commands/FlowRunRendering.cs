@@ -58,6 +58,7 @@ internal static class FlowRunRendering
         {
             lines.Add(Step(step));
             lines.AddRange(Entries(step));
+            lines.AddRange(Hashes(step));
         }
 
         // An answer or a result is an agent's or a module's text, member names included, so every line is
@@ -97,6 +98,24 @@ internal static class FlowRunRendering
                 .SelectMany(field => field.Value.EnumerateArray().Select((entry, index) =>
                     "    " + string.Join("  ", [$"{field.Name}[{index + 1}]", .. Entry(entry)])))
             : [];
+
+    /// <summary>
+    /// The hashes of the prompt and transcript the session that answered the step kept, one line each and in
+    /// full, after the step's entries so a reader of those entries still finds them directly under the step line.
+    /// A step with no recorded hashes prints neither.
+    /// </summary>
+    public static IEnumerable<string> Hashes(FlowRunStepView step)
+    {
+        if (step.PromptHash is string prompt)
+        {
+            yield return $"    prompt {prompt}";
+        }
+
+        if (step.TranscriptHash is string transcript)
+        {
+            yield return $"    transcript {transcript}";
+        }
+    }
 
     /// <summary>The top-level string, number, and boolean fields of a document, as name=value.</summary>
     public static IEnumerable<string> Fields(JsonElement document) =>
