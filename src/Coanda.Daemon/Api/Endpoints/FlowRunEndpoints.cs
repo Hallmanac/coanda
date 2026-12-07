@@ -1,7 +1,10 @@
 using Coanda.Core;
 using Coanda.Core.FlowRuns;
+using Coanda.Core.Flows;
 using Coanda.Core.Registry;
 using Coanda.Daemon.FlowRuns;
+using Coanda.Daemon.SystemSteps;
+using Coanda.Sdk.Contract;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -68,6 +71,28 @@ public static class FlowRunEndpoints
                 return Results.Ok(FlowRunView.From(project, flowRun, workers, home));
             })
             .Produces<FlowRunView>();
+
+        group.MapPost("/{id:guid}/outcome", async (HttpContext context, FlowRunService flowRuns, FlowSystemSteps systemSteps, FlowRunWorkers workers, NodeHome home, Guid id, FlowRunOutcomeRequest request, CancellationToken cancellationToken) =>
+            {
+                // A done result is recorded as the same result answered at the dispatch would be: checked
+                // against the step's result schema, against the visit the service records it on. The
+                // service hands the flow run to the daemon's workers; the record answers without waiting.
+                string project = request.Project.Trim();
+                Func<FlowStep, SystemStepAnswer> outcomeOf = request.Outcome switch
+                {
+                    DispatchAnswer.Done { Result: { } result } => step => systemSteps.RecordedDone(step, result),
+                    DispatchAnswer.Done => throw new DomainException(
+                        $"Dispatch {Ids.Short(request.DispatchId)} is recorded done with its result document; the request gives none."),
+                    DispatchAnswer.Paused paused => _ => new SystemStepAnswer.Paused(paused.Reason, paused.Lever),
+                    _ => throw new DomainException(
+                        $"Dispatch {Ids.Short(request.DispatchId)} is recorded with its outcome, a result or a pause; the request carries neither."),
+                };
+                FlowRun flowRun = await flowRuns.RecordOutcomeAsync(
+                    RequestPrincipal.PrincipalOf(context), project, id, request.DispatchId, outcomeOf, cancellationToken);
+                return Results.Ok(FlowRunView.From(project, flowRun, workers, home));
+            })
+            .Produces<FlowRunView>()
+            .Produces<ErrorView>(StatusCodes.Status422UnprocessableEntity);
 
         group.MapPost("/{id:guid}/resume", async (HttpContext context, FlowRunService flowRuns, FlowRunWorkers workers, NodeHome home, Guid id, FlowRunResumeRequest request, CancellationToken cancellationToken) =>
             {
