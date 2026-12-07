@@ -674,36 +674,40 @@ refused the same way, naming it, since a teammate's node counts a blocker it can
 
 The share command fetches and imports the fleet carrier before it records, as a claim fetches and imports
 its peers, so the state it carries holds the person's other nodes' events on the parcel as far as the
-carrier holds them. It then asks the export for the project at once, as a command that must publish
-before it answers does, and reads the positions only after that, so every event on the parcel this node
-has recorded is on a line of its fleet chain, whether or not the push that follows succeeds; an event of
-its own still waiting for the export's interval would otherwise fall past the position the share names
-for this node, though the state the share carries already holds it, and be folded again over the share on
-the person's other nodes. The share event names the fleet positions it covers: for each origin whose fleet
-chain holds an event of the parcel this node has stored, the sequence of the last such event. On the team
-chain those positions show how many fleet lines each of those nodes had written in the project up to its
-last event on the parcel, a lower bound on the person's private work before the share, and the ids of the
-nodes that worked on the parcel, though none of that work's content. A fleet node that stores a share
-while it holds events of its own on that parcel past the position the share names for it (or any, when the
-share names none for it) shows this in attention, naming the parcel and those events: they went on its
-fleet chain before it imported the share, and no teammate sees them. A fleet line a stored share covers
-is stored and not folded: fleet import keeps it, with its record, so its origin's chain still verifies
-through it, but the parcel's fold skips an event of its stream whose fleet line is at or below the
-position a stored share of that parcel names for that line's origin, since the share already carries its
-effect. So a person's other node that stores the share before those lines, because it named the fleet
-carrier later or its team fetch ran before its fleet fetch in a round, keeps the parcel as the share and
-the team events after it built it, and does not fold the covered moves over it or record the covered
-relations a second time. A fleet line on the parcel past the position the share names for its origin, or
-from an origin the share names none for, is private work no teammate sees until a later share covers it,
-and it keeps its effect whichever side of the share it arrived on. One stored after the share is folded
-over it in arrival order. A node that stores a share folds again, over the state the share carries and in
-arrival order, every fleet line of the parcel's stream it already holds that no stored share covers, so
-the share replaces the parcel's state without dropping private work it did not carry. A person's repeated
-share is the repair: a share recorded again on a shared parcel carries the state and the positions as they
-stand then. Because the node that shows the attention still holds its uncovered events' effect, a
-repeated share recorded there carries that effect in its state as well as naming those events in its
-positions, so a node that skips them as covered, or that folded them before and has its state replaced,
-loses none of that work.
+carrier holds them. One rule then decides where every event of the parcel stands at a share: a node
+asks the export for the project at once, as a command that must publish before it answers does, before
+it reads the state and the positions a share records and before it stores an imported share, and records
+no event of the parcel between that export and the share, so at the moment a share is recorded or stored
+every event of the parcel that node has recorded is on a line, whether or not a push that follows
+succeeds: before the parcel's first share, a line of its fleet chain. A repeated share is a share, and
+follows the same rule. An event recorded after the share in that node's store goes on the team chain
+(above), so no event of the parcel is ever left between the two: every event a node holds on the parcel
+is on a line, imported or its own, or recorded after the share. The share event names the fleet
+positions it covers: for each origin whose fleet chain holds an event of the parcel this node has stored, the sequence of the last such event. On the team chain those positions show
+how many fleet lines each of those nodes had written in the project up to its last event on the parcel, a
+lower bound on the person's private work before the share, and the ids of the nodes that worked on the
+parcel, though none of that work's content. A fleet node that stores a share while it holds fleet lines
+of its own on that parcel past the position the share names for it (or any, when the share names none
+for it) shows this in attention, naming the parcel and those lines: by the rule above they are on its
+fleet chain, since it exported them before it stored the share, and no teammate sees them. A fleet line
+a stored share covers is stored and not folded: fleet import keeps it, with its record, so its origin's
+chain still verifies through it, but the parcel's fold skips an event of its stream whose fleet line is
+at or below the position a stored share of that parcel names for that line's origin, since the share
+already carries its effect. So a person's other node that stores the share before those lines, because
+it named the fleet carrier later or its team fetch ran before its fleet fetch in a round, keeps the
+parcel as the share and the team events after it built it, and does not fold the covered moves over it
+or record the covered relations a second time. A fleet line on the parcel past the position the share
+names for its origin, or from an origin the share names none for, is private work no teammate sees until
+a later share covers it, and it keeps its effect whichever side of the share it arrived on. One stored
+after the share, which by the rule above is another origin's, is folded over it in arrival order. A node
+that stores a share folds again, over the state the share carries and in arrival order, every fleet line
+of the parcel's stream it already holds that no stored share covers, its own included, so the share
+replaces the parcel's state without dropping private work it did not carry. A person's repeated share is
+the repair: a share recorded again on a shared parcel carries the state and the positions as they stand
+then. Because the node that shows the attention still holds its uncovered lines' effect, a repeated share
+recorded there carries that effect in its state as well as naming those lines in its positions, so a node
+that skips them as covered, or that folded them before and has its state replaced, loses none of that
+work.
 A repeated share is applied in arrival order like any imported event, since Coanda has no order across
 origins. The cost is that two nodes that receive two shares, or a share and another origin's event on the
 parcel, in different orders can fold the parcel differently, and stay apart until a later share, recorded
