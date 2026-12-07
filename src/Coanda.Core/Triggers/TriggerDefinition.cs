@@ -119,6 +119,7 @@ public sealed record TriggerDefinition
                 }
 
                 RequireFields(create);
+                RequireFixedValues(create);
                 break;
             case { EventParcel: { } onEvent }:
                 RequireNamed(onEvent.Flow, "flow", "the flow it starts on the parcel the event names");
@@ -150,6 +151,35 @@ public sealed record TriggerDefinition
             {
                 throw new DomainException(
                     $"Trigger '{Name}' fills the field '{field}' of the parcel it creates from the event field '{eventField}'; an event field is a plain name (letters, digits, hyphens, and underscores).");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Each member of a create-parcel target's <see cref="CreateParcelTarget.FixedValues"/> names a parcel field, a plain
+    /// name that <see cref="CreateParcelTarget.Fields"/> does not also name, compared exactly as written, and gives it a value
+    /// that is not empty or only white space; the name is not resolved until the trigger fires.
+    /// </summary>
+    private void RequireFixedValues(CreateParcelTarget create)
+    {
+        foreach ((string field, string? value) in create.FixedValues ?? new Dictionary<string, string>())
+        {
+            if (!Flow.IsPlainName(field))
+            {
+                throw new DomainException(
+                    $"Trigger '{Name}' gives the field '{field}' of the parcel it creates a fixed value; a parcel's field is a plain name (letters, digits, hyphens, and underscores).");
+            }
+
+            if (create.Fields?.Keys.Contains(field, StringComparer.Ordinal) is true)
+            {
+                throw new DomainException(
+                    $"Trigger '{Name}' fills the field '{field}' of the parcel it creates both from an event field and with a fixed value; a field takes its value from the event or as a fixed value, never both.");
+            }
+
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                throw new DomainException(
+                    $"Trigger '{Name}' gives the field '{field}' of the parcel it creates a fixed value that is empty; a fixed value holds text.");
             }
         }
     }
@@ -202,17 +232,23 @@ public sealed record TriggerDefinition
     }
 
     /// <summary>
-    /// The trigger with its filters, and the fields a create-parcel target fills, in ordinal order of their names, and
-    /// with an empty map of fields left out as an absent one is, which is how it is written and hashed.
+    /// The trigger with its filters, and the fields a create-parcel target fills from the event and with fixed values, in
+    /// ordinal order of their names, and with an empty map of either left out as an absent one is, which is how it is
+    /// written and hashed.
     /// </summary>
     private static TriggerDefinition Canonical(TriggerDefinition trigger) =>
         trigger with
         {
             Filters = Sorted(trigger.Filters),
             Target = trigger.Target is { CreateParcel: { } create } target
-                ? target with { CreateParcel = create with { Fields = create.Fields is { Count: > 0 } fields ? Sorted(fields) : null } }
+                ? target with { CreateParcel = create with { Fields = SortedOrNone(create.Fields), FixedValues = SortedOrNone(create.FixedValues) } }
                 : trigger.Target,
         };
+
+    private static SortedDictionary<string, string>? SortedOrNone(IReadOnlyDictionary<string, string>? map) =>
+        map is { Count: > 0 }
+            ? Sorted(map)
+            : null;
 
     private static SortedDictionary<string, string> Sorted(IReadOnlyDictionary<string, string> map) =>
         new(map.ToDictionary(StringComparer.Ordinal), StringComparer.Ordinal);

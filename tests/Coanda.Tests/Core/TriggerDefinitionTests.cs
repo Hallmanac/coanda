@@ -439,4 +439,128 @@ public sealed class TriggerDefinitionTests
             "Trigger 'issue-opened' fills the field 'number' of the parcel it creates from no event field; each field it fills names the event field whose value fills it.",
             Refusal(TriggerDefinition.FromJson(content)));
     }
+
+    private static TriggerDefinition IssueOpenedFixing(
+        (string Field, string EventField)[] fields, params (string Field, string Value)[] fixedValues) =>
+        IssueOpenedFilling(fields) is { Target.CreateParcel: { } create } trigger
+            ? trigger with
+            {
+                Target = new TriggerTarget
+                {
+                    CreateParcel = create with { FixedValues = fixedValues.ToDictionary(f => f.Field, f => f.Value, StringComparer.Ordinal) },
+                },
+            }
+            : throw new InvalidOperationException("The trigger creates no parcel.");
+
+    [Fact]
+    public void A_trigger_with_no_fixed_values_or_an_empty_map_of_them_writes_and_hashes_as_one_without_the_member()
+    {
+        TriggerDefinition without = SampleTriggers.IssueOpened;
+        TriggerDefinition empty = IssueOpenedFixing([]);
+        TriggerDefinition filling = IssueOpenedFilling(("number", "number"));
+        TriggerDefinition fillingAndEmpty = IssueOpenedFixing([("number", "number")]);
+
+        Assert.Equal(TriggerDefinition.CanonicalJson(without), TriggerDefinition.CanonicalJson(empty));
+        Assert.Equal(without.Hash, empty.Hash);
+        Assert.Equal(TriggerDefinition.CanonicalJson(filling), TriggerDefinition.CanonicalJson(fillingAndEmpty));
+        Assert.Equal(filling.Hash, fillingAndEmpty.Hash);
+        Assert.DoesNotContain("FixedValues", TriggerDefinition.CanonicalJson(empty), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_trigger_that_fills_fields_and_gives_fixed_values_is_valid_and_reads_back_from_its_canonical_json_unchanged()
+    {
+        TriggerDefinition trigger = IssueOpenedFixing([("number", "number")], ("kind", "bug report"), ("step", "review"));
+        trigger.Validate();
+
+        string canonical = TriggerDefinition.CanonicalJson(trigger);
+        TriggerDefinition read = TriggerDefinition.FromJson(canonical);
+
+        Assert.Equal(trigger.Hash, read.Hash);
+        Assert.Equal(canonical, TriggerDefinition.CanonicalJson(read));
+        Assert.Equal("bug report", read.Target.CreateParcel?.FixedValues?["kind"]);
+        Assert.Equal("number", read.Target.CreateParcel?.Fields?["number"]);
+    }
+
+    [Fact]
+    public void The_order_of_a_trigger_s_fixed_values_changes_neither_its_canonical_form_nor_its_hash()
+    {
+        TriggerDefinition one = IssueOpenedFixing([], ("step", "review"), ("kind", "bug"));
+        TriggerDefinition other = IssueOpenedFixing([], ("kind", "bug"), ("step", "review"));
+
+        Assert.Equal(TriggerDefinition.CanonicalJson(one), TriggerDefinition.CanonicalJson(other));
+        Assert.Equal(one.Hash, other.Hash);
+        string canonical = TriggerDefinition.CanonicalJson(one);
+        Assert.True(canonical.IndexOf("\"kind\"", StringComparison.Ordinal) < canonical.IndexOf("\"step\"", StringComparison.Ordinal), canonical);
+    }
+
+    [Fact]
+    public void Changing_a_trigger_s_fixed_values_changes_its_hash()
+    {
+        TriggerDefinition[] triggers =
+        [
+            SampleTriggers.IssueOpened,
+            IssueOpenedFixing([], ("step", "review")),
+            IssueOpenedFixing([], ("step", "build")),
+            IssueOpenedFixing([], ("stage", "review")),
+            IssueOpenedFixing([], ("step", "review"), ("kind", "bug")),
+            IssueOpenedFilling(("step", "review")),
+        ];
+
+        Assert.Equal(triggers.Length, triggers.Select(t => t.Hash).Distinct(StringComparer.Ordinal).Count());
+    }
+
+    [Theory]
+    [InlineData("pull request")]
+    [InlineData("pr.number")]
+    [InlineData("")]
+    public void A_fixed_value_whose_field_name_is_not_plain_is_refused(string field)
+    {
+        Assert.Equal(
+            $"Trigger 'issue-opened' gives the field '{field}' of the parcel it creates a fixed value; a parcel's field is a plain name (letters, digits, hyphens, and underscores).",
+            Refusal(IssueOpenedFixing([], (field, "review"))));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData(" \t\n")]
+    public void A_fixed_value_that_is_empty_or_only_white_space_is_refused(string value)
+    {
+        Assert.Equal(
+            "Trigger 'issue-opened' gives the field 'step' of the parcel it creates a fixed value that is empty; a fixed value holds text.",
+            Refusal(IssueOpenedFixing([], ("step", value))));
+    }
+
+    [Fact]
+    public void A_null_fixed_value_is_refused()
+    {
+        const string content = """
+            {"Name":"issue-opened","EventKind":"tracker/issue-opened",
+             "Target":{"CreateParcel":{"ParcelType":"issue","TitleField":"title","Flow":"triage","FixedValues":{"step":null}}},"HourlyCap":10}
+            """;
+
+        Assert.Equal(
+            "Trigger 'issue-opened' gives the field 'step' of the parcel it creates a fixed value that is empty; a fixed value holds text.",
+            Refusal(TriggerDefinition.FromJson(content)));
+    }
+
+    [Fact]
+    public void A_field_named_both_as_filled_from_the_event_and_with_a_fixed_value_is_refused()
+    {
+        Assert.Equal(
+            "Trigger 'issue-opened' fills the field 'step' of the parcel it creates both from an event field and with a fixed value; a field takes its value from the event or as a fixed value, never both.",
+            Refusal(IssueOpenedFixing([("number", "number"), ("step", "step")], ("kind", "bug"), ("step", "review"))));
+    }
+
+    [Fact]
+    public void Names_differing_only_in_case_may_be_filled_one_from_the_event_and_one_with_a_fixed_value()
+    {
+        TriggerDefinition trigger = IssueOpenedFixing([("Step", "step")], ("step", "review"));
+
+        trigger.Validate();
+        TriggerDefinition read = TriggerDefinition.FromJson(TriggerDefinition.CanonicalJson(trigger));
+        Assert.Equal("step", read.Target.CreateParcel?.Fields?["Step"]);
+        Assert.Equal("review", read.Target.CreateParcel?.FixedValues?["step"]);
+    }
 }
