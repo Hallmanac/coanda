@@ -1,0 +1,42 @@
+{
+  "Name": "lesson",
+  "Stages": [
+    "recorded",
+    "paused",
+    "closed"
+  ],
+  "EntryStages": [
+    "recorded"
+  ],
+  "TerminalStage": "closed",
+  "Resolutions": [
+    "superseded",
+    "retired"
+  ],
+  "PausedStage": "paused",
+  "Moves": {},
+  "FlowBindings": [],
+  "GateBindings": [],
+  "Fields": [
+    {
+      "Name": "lesson",
+      "Kind": "text",
+      "RequiredToLeave": []
+    },
+    {
+      "Name": "provenance",
+      "Kind": "text",
+      "RequiredToLeave": []
+    },
+    {
+      "Name": "original-id",
+      "Kind": "text",
+      "RequiredToLeave": []
+    },
+    {
+      "Name": "original-date",
+      "Kind": "text",
+      "RequiredToLeave": []
+    }
+  ]
+}

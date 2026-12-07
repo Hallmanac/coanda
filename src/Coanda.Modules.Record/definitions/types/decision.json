@@ -1,0 +1,53 @@
+{
+  "Name": "decision",
+  "Stages": [
+    "proposed",
+    "recorded",
+    "paused",
+    "closed"
+  ],
+  "EntryStages": [
+    "proposed",
+    "recorded"
+  ],
+  "TerminalStage": "closed",
+  "Resolutions": [
+    "superseded",
+    "withdrawn"
+  ],
+  "PausedStage": "paused",
+  "Moves": {
+    "proposed": [
+      "recorded"
+    ]
+  },
+  "FlowBindings": [],
+  "GateBindings": [],
+  "Fields": [
+    {
+      "Name": "claim",
+      "Kind": "text",
+      "RequiredToLeave": []
+    },
+    {
+      "Name": "origin-incident",
+      "Kind": "text",
+      "RequiredToLeave": []
+    },
+    {
+      "Name": "provenance",
+      "Kind": "text",
+      "RequiredToLeave": []
+    },
+    {
+      "Name": "original-id",
+      "Kind": "text",
+      "RequiredToLeave": []
+    },
+    {
+      "Name": "original-date",
+      "Kind": "text",
+      "RequiredToLeave": []
+    }
+  ]
+}

@@ -82,7 +82,14 @@ public sealed class EngineVocabularyTests
             "The pr key of Claude Code's attribution setting, a name Coanda does not own."),
     ];
 
-    /// <summary>The name of every module whose module.json lies under src, read once.</summary>
+    /// <summary>
+    /// The one bundled module whose name the search does not look for, with its reason: a recorded exception,
+    /// since the module's name is ruled and the word was the engine's own before the module existed.
+    /// </summary>
+    private static readonly (string Name, string Reason) SkippedModuleName =
+        ("record", "The record module (src/Coanda.Modules.Record) is named record, and record is the engine's own word: the node's record, coa record export and rebuild, and the identifiers and messages that name them.");
+
+    /// <summary>The name of every module whose module.json lies under src, read once, less <see cref="SkippedModuleName"/>.</summary>
     private static readonly Lazy<string[]> ModuleNames = new(ReadModuleNames);
 
     [Fact]
@@ -206,13 +213,15 @@ public sealed class EngineVocabularyTests
     }
 
     /// <summary>
-    /// The name of every module whose module.json lies under src outside a project's build output, failing when
-    /// there is none, since a search for no module's name would pass whatever the engine names.
+    /// The name of every module whose module.json lies under src outside a project's build output, but for
+    /// <see cref="SkippedModuleName"/>, failing when there is none, since a search for no module's name would
+    /// pass whatever the engine names, and failing when no module.json names the skipped module any longer,
+    /// since the exception would then skip nothing.
     /// </summary>
     private static string[] ReadModuleNames()
     {
         string src = RepositoryFiles.PathOf("src");
-        string[] names =
+        string[] read =
         [
             .. Directory.EnumerateFiles(src, "module.json", SearchOption.AllDirectories)
                 .Where(file => !Path.GetRelativePath(src, file).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(part => part is "bin" or "obj"))
@@ -221,6 +230,10 @@ public sealed class EngineVocabularyTests
                 .Order(StringComparer.Ordinal),
         ];
 
+        Assert.True(
+            read.Contains(SkippedModuleName.Name, StringComparer.Ordinal),
+            $"No module.json under src names the module '{SkippedModuleName.Name}', so its exception skips nothing and should go.");
+        string[] names = [.. read.Where(name => name != SkippedModuleName.Name)];
         Assert.True(names.Length > 0, "No module.json under src names a module, so the search for a module's name would find nothing.");
         return names;
     }

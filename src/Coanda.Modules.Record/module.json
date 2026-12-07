@@ -1,0 +1,8 @@
+{
+  "name": "record",
+  "version": "0.1.0",
+  "moduleApiVersion": 1,
+  "start": ["Coanda.Modules.Record"],
+  "sourceUrl": "https://github.com/Hallmanac/coanda",
+  "sourceCommit": "unreleased"
+}
