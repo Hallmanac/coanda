@@ -134,7 +134,11 @@ public sealed class DaemonHost
         builder.Services.AddSingleton<ParcelService>();
         builder.Services.AddSingleton<FlowService>();
         builder.Services.AddSingleton<IAgentExecutor>(options.Executor ?? new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>()));
-        builder.Services.AddSingleton(new FlowRunAdvancerOptions(options.AgentStepLimit));
+        builder.Services.AddSingleton(new FlowRunAdvancerOptions(options.AgentStepLimit, options.FlowRunCheckInterval)
+        {
+            Advancing = options.FlowRunAdvancing,
+            Pausing = options.FlowRunPausing,
+        });
         builder.Services.AddSingleton<ICommandRunner>(options.CommandRunner ?? new NoCommandRunner());
         builder.Services.AddSingleton<FlowRunWorkers>();
 
@@ -325,8 +329,11 @@ public sealed class DaemonHost
             // fixed above, so the module is given it and removes the flow run's worktree.
             await app.Services.GetRequiredService<LostClaims>().YieldAllAsync(cancellationToken);
 
-            // Every live flow run that is not paused carries on from its current step.
-            await app.Services.GetRequiredService<FlowRunAdvancer>().AdvanceLiveAsync(cancellationToken);
+            // Every live flow run that is not paused carries on from its current step. Only once each has been
+            // requested does the check begin that advances again a flow run whose advance failed.
+            FlowRunAdvancer advancer = app.Services.GetRequiredService<FlowRunAdvancer>();
+            await advancer.AdvanceLiveAsync(cancellationToken);
+            advancer.BeginAdvancingFailed();
 
             // The trigger loop's position is fixed before the address is advertised, so nothing
             // recorded through the API can land before the point it reads from.
