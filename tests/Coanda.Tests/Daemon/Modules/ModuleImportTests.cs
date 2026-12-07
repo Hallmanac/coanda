@@ -40,7 +40,7 @@ public sealed class ModuleImportTests
     /// since come to derive tasks: the idea type declares the task type in its derive list, the discovery
     /// flow's derive-parcels step names the step it derives from and waits behind a gate where a person
     /// answers pursue or stop, and whose carry-forward and stop transitions name the outcomes
-    /// carried-forward and stopped, so its three endings record three outcomes, and which now checks the primary branch out read-only before its agent step, and the discovery agent, which is now confined, holds only the read and search tools, and is told of the checkout it reads, and whose answer lists the parcels it derives, each with the objective, criteria, and non-goals of its task (the hashes
+    /// carried-forward and stopped, so its three endings record three outcomes, and which now checks the primary branch out read-only before its agent step, and the discovery agent, which is now confined, holds only the read and search tools, and is told of the checkout it reads, and whose answer lists the parcels it derives, each with the objective, criteria, and non-goals of its task, and whose discover step, like the build flow's build, conformance-review, and fix steps, reads the project's decisions and lessons, which the personas of the agents those steps run are told how to read (the hashes
     /// they had before are pinned in
     /// <see cref="Coanda.Tests.Core.ParcelTypeFieldTests"/>, <see cref="Coanda.Tests.Core.SoftwareFlowsTests"/>,
     /// and <see cref="Coanda.Tests.Core.SoftwareAgentsTests"/>). The rebase flow, which main did not
@@ -53,18 +53,18 @@ public sealed class ModuleImportTests
         { DefinitionKind.ParcelType, "idea", "ba8ba31be0a921be" },
         { DefinitionKind.ParcelType, "task", "2a4ba0903f0321be" },
         { DefinitionKind.ParcelType, "window-delivery", "d12a452ded141b5b" },
-        { DefinitionKind.Flow, "build", "96172170513f94b9" },
+        { DefinitionKind.Flow, "build", "470c2ca9c1c0fe52" },
         { DefinitionKind.Flow, "merge", "daf95e36659622d6" },
         { DefinitionKind.Flow, "rebase", "fcea4a4c035a0144" },
-        { DefinitionKind.Flow, "discovery", "99394fe8fe3dc80e" },
+        { DefinitionKind.Flow, "discovery", "46c7a4f9dd04e1ca" },
         { DefinitionKind.Flow, "review-on-assignment", "fabaabb2eb82ff10" },
         { DefinitionKind.Flow, "refine", "234c40c4476b19d7" },
         { DefinitionKind.Flow, "courier", "f2c6797c8d7b1dcb" },
-        { DefinitionKind.Agent, "build", "039f9385559d36aa" },
+        { DefinitionKind.Agent, "build", "c90aa95f4f6553cc" },
         { DefinitionKind.Agent, "reviewer-adversarial", "282d8d44b1c51255" },
-        { DefinitionKind.Agent, "reviewer-conformance", "8a5e994ba08f9e6f" },
-        { DefinitionKind.Agent, "fix", "6052573ca3d9be35" },
-        { DefinitionKind.Agent, "discovery", "10b228acb4a3fd65" },
+        { DefinitionKind.Agent, "reviewer-conformance", "71a385135f95cdac" },
+        { DefinitionKind.Agent, "fix", "0baad9fa364f3d0a" },
+        { DefinitionKind.Agent, "discovery", "505c30ceb6b89752" },
         { DefinitionKind.Agent, "refine", "6d6d2cefd88acea0" },
         { DefinitionKind.Agent, "window", "c72aa8e2c6021fb7" },
         { DefinitionKind.Trigger, "rebase-on-base-moved", "a206f63bacc89ce3" },

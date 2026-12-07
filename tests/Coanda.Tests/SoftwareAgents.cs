@@ -34,4 +34,14 @@ public static class SoftwareAgents
 
     /// <summary>The sentence the build agent's rules open with, which sends the agent to the repository's AGENTS.md and CLAUDE.md.</summary>
     public static string ProjectGuidance => Build.Persona.Rules[..(Build.Persona.Rules.IndexOf(". ", StringComparison.Ordinal) + 1)];
+
+    /// <summary>
+    /// The sentences the build agent's rules close with, which say where the project's decisions and lessons are in
+    /// its context, that only one at stage recorded binds, and what a source line saying the type is not present means.
+    /// The discovery, fix, and conformance reviewer agents close their rules with the same sentences.
+    /// </summary>
+    public static string ProjectRecord => Build.Persona.Rules[Build.Persona.Rules.IndexOf(ProjectRecordOpening, StringComparison.Ordinal)..];
+
+    /// <summary>The words <see cref="ProjectRecord"/> opens with.</summary>
+    public const string ProjectRecordOpening = "Your context lists the project's decisions and lessons";
 }

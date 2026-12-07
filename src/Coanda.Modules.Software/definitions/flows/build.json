@@ -49,7 +49,15 @@
         "criteria",
         "non-goals"
       ],
-      "Sources": []
+      "Sources": [
+        {
+          "Type": "decision",
+          "Limit": 100
+        },
+        {
+          "Type": "lesson"
+        }
+      ]
     },
     {
       "Name": "gates",
@@ -143,7 +151,15 @@
         "criteria",
         "non-goals"
       ],
-      "Sources": []
+      "Sources": [
+        {
+          "Type": "decision",
+          "Limit": 100
+        },
+        {
+          "Type": "lesson"
+        }
+      ]
     },
     {
       "Name": "open-pr",
@@ -215,6 +231,13 @@
         },
         {
           "Step": "conformance-review"
+        },
+        {
+          "Type": "decision",
+          "Limit": 100
+        },
+        {
+          "Type": "lesson"
         }
       ]
     }

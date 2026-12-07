@@ -53,6 +53,13 @@
         {
           "Flow": "discovery",
           "Step": "discover"
+        },
+        {
+          "Type": "decision",
+          "Limit": 100
+        },
+        {
+          "Type": "lesson"
         }
       ]
     },

@@ -143,13 +143,20 @@ public sealed class FlowSourceKindTests
     }
 
     [Fact]
-    public void Every_source_of_the_shipped_build_flow_holds_the_one_member_step()
+    public void Every_step_source_of_the_shipped_build_flow_holds_the_one_member_step_and_every_type_source_its_type_and_any_limit()
     {
         JsonNode node = JsonNode.Parse(Flow.CanonicalJson(SoftwareFlows.Build)) ?? throw new InvalidOperationException("The flow wrote nothing.");
         JsonObject[] sources = [.. (node["Steps"]?.AsArray() ?? []).SelectMany(step => step?["Sources"]?.AsArray() ?? []).Select(source => source?.AsObject() ?? throw new InvalidOperationException("A null source."))];
+        JsonObject[] steps = [.. sources.Where(source => source.ContainsKey("Step"))];
+        JsonObject[] types = [.. sources.Where(source => !source.ContainsKey("Step"))];
 
-        Assert.NotEmpty(sources);
-        Assert.All(sources, source => Assert.Equal(["Step"], source.Select(member => member.Key)));
+        Assert.NotEmpty(steps);
+        Assert.All(steps, source => Assert.Equal(["Step"], source.Select(member => member.Key)));
+        // the decision sources declare their limit and the lesson sources none, so each writes only what it sets
+        Assert.NotEmpty(types);
+        Assert.All(types, source => Assert.Equal(
+            source["Type"]?.GetValue<string>() == "decision" ? ["Type", "Limit"] : ["Type"],
+            source.Select(member => member.Key)));
     }
 
     [Fact]

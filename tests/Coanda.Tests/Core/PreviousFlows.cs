@@ -26,7 +26,28 @@ public static class PreviousFlows
     public static Flow Build => Unprefixed(BuildBeforeReviewDiff);
 
     /// <summary>
-    /// The build flow as main shipped it before its review diff step: today's, with that step taken out
+    /// <paramref name="flow"/> as main shipped it before its steps read the project's decisions and lessons: with
+    /// every type source naming the <c>decision</c> or <c>lesson</c> type taken out.
+    /// </summary>
+    public static Flow BeforeRecord(Flow flow) => flow with
+    {
+        Steps =
+        [
+            .. flow.Steps.Select(s => s with
+            {
+                Sources = [.. s.Sources.Where(source => source.Type is not ("decision" or "lesson"))],
+            }),
+        ],
+    };
+
+    /// <summary>The build flow as main shipped it before its build, conformance-review, and fix steps read the project's decisions and lessons.</summary>
+    public static Flow BuildBeforeRecord => BeforeRecord(SoftwareFlows.Build);
+
+    /// <summary>The discovery flow as main shipped it before its discover step read the project's decisions and lessons.</summary>
+    public static Flow DiscoveryBeforeRecord => BeforeRecord(SoftwareFlows.Discovery);
+
+    /// <summary>
+    /// The build flow as main shipped it before its review diff step: <see cref="BuildBeforeRecord"/>, with that step taken out
     /// and gates' done transition going straight on to adversarial-review, the step the review diff
     /// step's own done transition targets.
     /// </summary>
@@ -34,7 +55,7 @@ public static class PreviousFlows
     {
         get
         {
-            Flow build = SoftwareFlows.Build;
+            Flow build = BuildBeforeRecord;
             FlowStep reviewDiff = build.Step("review-diff") ?? throw new InvalidOperationException("The build flow has no review-diff step.");
             string onward = reviewDiff.Transitions.Single().Target;
             return build with
@@ -56,14 +77,14 @@ public static class PreviousFlows
 
     /// <summary>
     /// The discovery flow as main shipped it before its endings closed the idea, which a store seeded then holds
-    /// as its latest discovery version: today's, with every transition's closing resolution taken out and the
+    /// as its latest discovery version: <see cref="DiscoveryBeforeRecord"/>, with every transition's closing resolution taken out and the
     /// gate's lever as it read before, saying nothing of closing the idea.
     /// </summary>
-    public static Flow DiscoveryBeforeCloses => SoftwareFlows.Discovery with
+    public static Flow DiscoveryBeforeCloses => DiscoveryBeforeRecord with
     {
         Steps =
         [
-            .. SoftwareFlows.Discovery.Steps.Select(s => s with
+            .. DiscoveryBeforeRecord.Steps.Select(s => s with
             {
                 Arguments = s.SystemStep == CoreSystemSteps.WaitForHuman
                     ? new Dictionary<string, JsonElement> { ["lever"] = JsonSerializer.SerializeToElement(DiscoveryGateLeverBeforeCloses) }

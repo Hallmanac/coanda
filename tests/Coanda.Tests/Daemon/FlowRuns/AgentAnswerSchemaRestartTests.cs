@@ -13,6 +13,7 @@ using Coanda.Daemon.Definitions;
 using Coanda.Daemon.Executors;
 using Coanda.Daemon.FlowRuns;
 using Coanda.Daemon.Store;
+using Coanda.Tests.Core;
 using Fisher;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -51,8 +52,11 @@ public sealed class AgentAnswerSchemaRestartTests
         ],
     };
 
-    /// <summary>The software module's build agent as the store held it before agents carried schema content.</summary>
-    private static readonly AgentDefinition StoredBuild = SoftwareAgents.Build with { AnswerSchemaContent = null };
+    /// <summary>
+    /// The software module's build agent as the store held it before agents carried schema content, which was also before
+    /// its rules pointed at the project's decisions and lessons in its context.
+    /// </summary>
+    private static readonly AgentDefinition StoredBuild = PreviousAgents.BeforeRecord(SoftwareAgents.Build) with { AnswerSchemaContent = null };
 
     private const string StoredBuildHash = "37dd84328f49ca25";
 

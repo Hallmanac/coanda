@@ -23,7 +23,7 @@ public sealed class DaemonSeedingTests
     private const string MergeHash = "daf95e36659622d6";
 
     /// <summary>The shipped discovery flow's hash, which a start publishes as the newest discovery version.</summary>
-    private const string DiscoveryHash = "99394fe8fe3dc80e";
+    private const string DiscoveryHash = "46c7a4f9dd04e1ca";
 
     private static async Task<List<TypeView>> TypesAsync(DaemonClient client, string project) =>
         await client.GetAsync<List<TypeView>>($"/types?project={Uri.EscapeDataString(project)}", CancellationToken.None);
@@ -302,7 +302,7 @@ public sealed class DaemonSeedingTests
         Assert.Equivalent(
             new[]
             {
-                ("build", 1, "96172170513f94b9"),
+                ("build", 1, "470c2ca9c1c0fe52"),
                 ("rebase", 1, "fcea4a4c035a0144"),
                 ("discovery", 1, DiscoveryHash),
                 ("review-on-assignment", 1, "fabaabb2eb82ff10"),
@@ -345,7 +345,7 @@ public sealed class DaemonSeedingTests
         Assert.Equivalent(
             new[]
             {
-                ("build", 1, "96172170513f94b9"),
+                ("build", 1, "470c2ca9c1c0fe52"),
                 ("merge", 1, MergeHash),
                 ("rebase", 1, "fcea4a4c035a0144"),
                 ("review-on-assignment", 1, "fabaabb2eb82ff10"),
@@ -425,6 +425,32 @@ public sealed class DaemonSeedingTests
         Assert.Equal(["concluded", "split"], published.ClosingResolutions.Order(StringComparer.Ordinal));
     }
 
+    [Fact]
+    public async Task A_start_against_a_store_holding_the_discovery_flow_before_its_discover_step_read_the_record_as_its_latest_version_publishes_the_new_one_as_its_next_version()
+    {
+        using var temp = new TemporaryHome();
+        Flow[] others = [SoftwareFlows.Build, SoftwareFlows.Merge, SoftwareFlows.Rebase, SoftwareFlows.ReviewOnAssignment];
+        // the discovery flow as a node that ran the build before its discover step read the record holds it
+        IDocumentStore seeded = await SeededStore.OpenAsync(
+            temp.Home.DatabasePath,
+            [.. SoftwareDefinitions.ParcelTypes, ModuleDefinition.FromFlow(PreviousFlows.DiscoveryBeforeRecord), .. others.Select(ModuleDefinition.FromFlow)]);
+        await seeded.DisposeAsync();
+
+        await RunAndStopAsync(temp.Home, _ => Task.CompletedTask);
+
+        await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
+        await using IQuerySession session = store.QuerySession(Tenants.Node);
+        List<Definition> flows = [.. (await session.Query<Definition>().ToListAsync(CancellationToken.None)).Where(d => d.Kind == DefinitionKind.Flow)];
+        Assert.Equal(
+            [
+                (1, "99394fe8fe3dc80e", DefinitionStatus.Published),
+                (2, DiscoveryHash, DefinitionStatus.Published),
+            ],
+            flows.Where(d => d.Name == "discovery").OrderBy(d => d.VersionNumber).Select(d => (d.VersionNumber, d.ContentHash, d.Status)));
+        Flow published = Flow.FromJson(flows.Single(d => d.Name == "discovery" && d.VersionNumber == 2).Content);
+        Assert.Equal(["decision", "lesson"], published.Step("discover")?.Sources.Select(source => source.Type).OfType<string>());
+    }
+
     /// <summary>
     /// A store that holds the discovery agent as main shipped it before its confinement, unconfined with the
     /// web tool, publishes the shipped one as its next version on the import a start performs, the other
@@ -476,10 +502,10 @@ public sealed class DaemonSeedingTests
         Assert.Equivalent(
             new[]
             {
-                ("build", 1, "039f9385559d36aa"),
+                ("build", 1, "c90aa95f4f6553cc"),
                 ("reviewer-adversarial", 1, "282d8d44b1c51255"),
-                ("reviewer-conformance", 1, "8a5e994ba08f9e6f"),
-                ("fix", 1, "6052573ca3d9be35"),
+                ("reviewer-conformance", 1, "71a385135f95cdac"),
+                ("fix", 1, "0baad9fa364f3d0a"),
                 // the refine agent and the window, which the store did not hold, as their first versions
                 ("refine", 1, "6d6d2cefd88acea0"),
                 ("window", 1, "c72aa8e2c6021fb7"),

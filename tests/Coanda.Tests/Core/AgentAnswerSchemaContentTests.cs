@@ -214,7 +214,7 @@ public sealed class AgentAnswerSchemaContentTests
     [Fact]
     public void Agent_content_stored_before_agents_carried_a_schema_reads_hashes_and_validates_as_it_did()
     {
-        AgentDefinition stored = AgentDefinition.FromJson(AgentDefinition.CanonicalJson(SoftwareAgents.Build with { AnswerSchemaContent = null }));
+        AgentDefinition stored = AgentDefinition.FromJson(AgentDefinition.CanonicalJson(PreviousAgents.BeforeRecord(SoftwareAgents.Build) with { AnswerSchemaContent = null }));
 
         Assert.Null(stored.AnswerSchemaContent);
         Assert.Equal(StoredBuild, stored.Hash);

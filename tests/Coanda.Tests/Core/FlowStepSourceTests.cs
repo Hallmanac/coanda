@@ -160,24 +160,39 @@ public sealed class FlowStepSourceTests
         Assert.Distinct(hashes);
     }
 
-    [Fact]
-    public void The_shipped_build_flows_fix_step_reads_the_gates_and_both_reviews_the_discovery_flows_discover_step_reads_the_derive_result_and_the_latest_discovery_answer_the_refine_step_reads_the_origin_and_no_other_shipped_step_declares_a_source()
-    {
-        Assert.Equal(["gates", "adversarial-review", "conformance-review"], SoftwareFlows.Build.Step("fix")?.Sources.Select(s => s.Step));
-        // the derive step's result comes first, so the reason a list was refused is kept by a context the cap cuts
-        Assert.Equal(
-            [new FlowSource { Step = "derive-parcels" }, new FlowSource { Flow = "discovery", Step = "discover" }],
-            SoftwareFlows.Discovery.Step("discover")?.Sources);
-        Assert.Equal([new FlowSource { Origin = true }], SoftwareFlows.Refine.Step("refine")?.Sources);
+    /// <summary>The type source for the project's decisions, at the ceiling, so a step is given up to a hundred live decisions.</summary>
+    private static readonly FlowSource Decisions = new() { Type = "decision", Limit = FlowSource.LimitCeiling };
 
-        Assert.All(
-            SoftwareFlows.All.SelectMany(c => c.Steps.Where(s =>
-                !(c == SoftwareFlows.Build && s.Name == "fix")
-                && !(c == SoftwareFlows.Discovery && s.Name == "discover")
-                && !(c == SoftwareFlows.Refine && s.Name == "refine"))),
-            s => Assert.True(s.Sources.Count == 0));
-        SoftwareFlows.Build.Validate(ShippedSystemSteps.Names);
-        SoftwareFlows.Discovery.Validate(ShippedSystemSteps.Names);
-        SoftwareFlows.Refine.Validate(ShippedSystemSteps.Names);
+    /// <summary>The type source for the project's lessons, at the default limit.</summary>
+    private static readonly FlowSource Lessons = new() { Type = "lesson" };
+
+    [Fact]
+    public void Every_shipped_step_declares_exactly_its_sources_in_order_and_every_other_shipped_step_declares_none()
+    {
+        Dictionary<(string Flow, string Step), FlowSource[]> declared = new()
+        {
+            [("build", "build")] = [Decisions, Lessons],
+            [("build", "conformance-review")] = [Decisions, Lessons],
+            // the review findings come before the record, so a context the cap cuts keeps them
+            [("build", "fix")] = [From("gates"), From("adversarial-review"), From("conformance-review"), Decisions, Lessons],
+            // the derive step's result comes first, so the reason a list was refused is kept by a context the cap cuts
+            [("discovery", "discover")] = [From("derive-parcels"), new FlowSource { Flow = "discovery", Step = "discover" }, Decisions, Lessons],
+            [("refine", "refine")] = [new FlowSource { Origin = true }],
+        };
+
+        foreach (Flow flow in SoftwareFlows.All)
+        {
+            foreach (FlowStep step in flow.Steps)
+            {
+                FlowSource[] expected = declared.GetValueOrDefault((flow.Name, step.Name), []);
+                // the check names the flow and the step as its reason
+                Assert.True(expected.SequenceEqual(step.Sources), $"{flow.Name}/{step.Name}");
+            }
+
+            flow.Validate(ShippedSystemSteps.Names);
+        }
+
+        Assert.All(declared.Keys, k => Assert.NotNull(SoftwareFlows.Find(k.Flow)?.Step(k.Step)));
+        Assert.Equal(100, FlowSource.LimitCeiling);
     }
 }
