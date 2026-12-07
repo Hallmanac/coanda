@@ -217,6 +217,79 @@ public sealed class FlowRunRestartTests
     }
 
     [Fact]
+    public async Task A_first_read_that_fails_keeps_the_sweeps_claim_so_a_pause_saved_before_the_next_pass_stops_the_session()
+    {
+        using var temp = new TemporaryHome();
+        var stalled = new GatedExecutor(Scripts.CleanBuildExecutor());
+        (Guid flowRunId, SessionHandle issued) = await StopWithSessionLeftAsync(temp, stalled, "Failed at its first read");
+
+        // The first pass fails after the sweep's claim is taken and before it reads the flow run; a person
+        // pauses the flow run before the pass the failed advance starts reads it.
+        int passes = 0;
+        var answering = new GatedExecutor(stalled.Inner);
+        answering.Open();
+        await using RunningDaemon second = await Daemons.StartAsync(
+            temp.Home,
+            new DaemonOptions
+            {
+                Executor = answering,
+                FlowRunCheckInterval = TimeSpan.FromMilliseconds(200),
+                FlowRunAdvancing = async (id, cancellationToken) =>
+                {
+                    if (id != flowRunId || Interlocked.Increment(ref passes) > 1)
+                    {
+                        return;
+                    }
+
+                    await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
+                    await new FlowRunService(store, TimeProvider.System).PauseAsync(
+                        Principal.LocalOwner, Project, flowRunId, "A person paused it.", FlowRunLevers.PerformAgain("build"), cancellationToken);
+                    throw new InvalidOperationException("The first read failed.");
+                },
+            },
+            None);
+        await FlowRunDriver.UntilAsync(() => answering.Inner.Stops.Contains(issued), "the session the sweep left is stopped");
+
+        Assert.Equal([issued], answering.Inner.Stops);
+        Assert.False(answering.Collecting.IsCompleted, "a paused flow run's session is not collected");
+        Assert.Single(answering.Inner.Spawns);
+        using var again = new DaemonClient(temp.Home);
+        FlowRunView paused = await FlowRunDriver.ShowAsync(again, Project, flowRunId);
+        Assert.Equal("paused", paused.Status);
+        Assert.Equal("A person paused it.", paused.PauseReason);
+
+        await second.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_stop_saved_after_the_start_up_sweep_and_before_the_flow_runs_first_read_ends_the_session_it_left_running()
+    {
+        using var temp = new TemporaryHome();
+        var stalled = new GatedExecutor(Scripts.CleanBuildExecutor());
+        (Guid flowRunId, SessionHandle issued) = await StopWithSessionLeftAsync(temp, stalled, "Stopped at the start");
+
+        var answering = new GatedExecutor(stalled.Inner)
+        {
+            BeforeList = async () =>
+            {
+                await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
+                await new FlowRunService(store, TimeProvider.System).StopAsync(Principal.LocalOwner, Project, flowRunId, "A person stopped it.", None);
+            },
+        };
+        answering.Open();
+        await using RunningDaemon second = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = answering }, None);
+        await FlowRunDriver.UntilAsync(() => answering.Inner.Stops.Contains(issued), "the session the sweep left is stopped");
+
+        Assert.Equal([issued], answering.Inner.Stops);
+        Assert.False(answering.Collecting.IsCompleted, "a stopped flow run's session is not collected");
+        Assert.Single(answering.Inner.Spawns);
+        using var again = new DaemonClient(temp.Home);
+        Assert.Equal("stopped", (await FlowRunDriver.ShowAsync(again, Project, flowRunId)).Status);
+
+        await second.StopAsync(None);
+    }
+
+    [Fact]
     public async Task A_pause_saved_before_the_reattach_is_watched_stops_the_reattached_session_before_it_is_collected()
     {
         using var temp = new TemporaryHome();
