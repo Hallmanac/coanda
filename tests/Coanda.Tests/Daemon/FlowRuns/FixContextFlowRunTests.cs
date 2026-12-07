@@ -132,9 +132,12 @@ public sealed class FixContextFlowRunTests
                 "gates", "review-diff", "reviews", "adversarial-review", "conformance-review", "open-pr", "move-to-review",
             ],
             flowRun.Steps.Select(s => s.Step));
+        // the reviews group's members spawn at the same time, so each pass's two may spawn in either order
+        string[] agents = [.. executor.Spawns.Select(s => s.Agent)];
+        Assert.Equal(6, agents.Length);
         Assert.Equal(
             ["build", "reviewer-adversarial", "reviewer-conformance", "fix", "reviewer-adversarial", "reviewer-conformance"],
-            executor.Spawns.Select(s => s.Agent));
+            [agents[0], .. agents[1..3].Order(StringComparer.Ordinal), agents[3], .. agents[4..].Order(StringComparer.Ordinal)]);
         Assert.Equal("pr-opened", flowRun.Outcome);
         Assert.Equal("move-to-review", flowRun.Steps[^1].Step);
         Assert.Single(flowRun.Steps, s => s.Step == "fix");

@@ -400,7 +400,7 @@ public sealed class FlowRunRestartTests
         Assert.Equal(CleanPath, ended.Steps.Select(s => s.Step));
         // the resume counts one more spawn for build
         Assert.Equal(4, ended.Spawns);
-        Assert.Equal(["build", "reviewer-adversarial", "reviewer-conformance"], fresh.Spawns.Select(s => s.Agent));
+        Assert.Equal(["build", "reviewer-adversarial", "reviewer-conformance"], fresh.Spawns.Select(s => s.Agent).Order(StringComparer.Ordinal));
 
         await second.StopAsync(None);
     }

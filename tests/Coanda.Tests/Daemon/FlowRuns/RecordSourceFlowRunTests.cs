@@ -138,7 +138,12 @@ public sealed class RecordSourceFlowRunTests
         Assert.Equal(BuildPath, build.Steps.Select(s => s.Step));
         Assert.Equal("pr-opened", build.Outcome);
 
-        Assert.Equal(["discovery", "build", "reviewer-adversarial", "reviewer-conformance", "fix", "reviewer-adversarial", "reviewer-conformance"], executor.Spawns.Select(s => s.Agent));
+        // the reviews group's members spawn at the same time, so each pass's two may spawn in either order
+        string[] agents = [.. executor.Spawns.Select(s => s.Agent)];
+        Assert.Equal(7, agents.Length);
+        Assert.Equal(
+            ["discovery", "build", "reviewer-adversarial", "reviewer-conformance", "fix", "reviewer-adversarial", "reviewer-conformance"],
+            [.. agents[..2], .. agents[2..4].Order(StringComparer.Ordinal), agents[4], .. agents[5..].Order(StringComparer.Ordinal)]);
     }
 
     /// <summary>

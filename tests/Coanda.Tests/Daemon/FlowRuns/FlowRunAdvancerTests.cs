@@ -797,7 +797,7 @@ public sealed class FlowRunAdvancerTests
 
         FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
         Assert.Equal(CleanPath, ended.Steps.Select(s => s.Step));
-        Assert.Equal(["reviewer-adversarial", "reviewer-conformance"], executor.Spawns.Select(s => s.Agent));
+        Assert.Equal(["reviewer-adversarial", "reviewer-conformance"], executor.Spawns.Select(s => s.Agent).Order(StringComparer.Ordinal));
 
         await daemon.StopAsync(None);
     }

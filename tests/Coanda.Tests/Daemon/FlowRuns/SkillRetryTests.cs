@@ -263,6 +263,77 @@ public sealed class SkillRetryTests : IDisposable
         await second.StopAsync(None);
     }
 
+    [Fact]
+    public async Task A_members_retry_onto_changed_skills_ends_that_member_alone_as_a_lone_step_would_and_its_sibling_runs_on_to_its_answer()
+    {
+        var scripted = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
+        {
+            ["checker"] = [new ScriptEntry(null, "/transcripts/0.jsonl", Scripts.Usage(4)), Scripts.Answer("clean", 1)],
+            ["reviewer-conformance"] = [Scripts.Answer("clean", 2)],
+        });
+        ScriptedHold checker = scripted.Hold("checker");
+        ScriptedHold sibling = scripted.Hold("reviewer-conformance");
+        await using RunningDaemon daemon = await StartAsync(scripted, docs, lint);
+        DefinitionService definitions = daemon.Services.GetRequiredService<DefinitionService>();
+        AgentDefinition checking = SoftwareAgents.ReviewerAdversarial with { Name = "checker", Skills = ["greet", "check"] };
+        Definition draft = await definitions.DraftAsync(
+            Principal.LocalOwner, DefinitionKind.Agent, DefinitionScope.Project, Project, checking.Name, AgentDefinition.CanonicalJson(checking), checking.Hash, null, None);
+        await definitions.PublishAsync(Principal.LocalOwner, Project, draft.Id, None);
+        await Publishing.FlowAsync(daemon, Project, new Flow
+        {
+            Name = "check",
+            Accepts = ["task"],
+            Outcome = "checked",
+            Budget = 10m,
+            SpawnCap = 4,
+            Steps =
+            [
+                new FlowStep
+                {
+                    Name = "reviews",
+                    Members = ["checker", "plain"],
+                    Join = "verdict",
+                    Transitions = [new FlowTransition { Field = "verdict", Value = FlowValue.Of("clean"), VisitCap = 1, Target = Flow.End }],
+                },
+                new FlowStep { Name = "checker", Agent = "checker", AnswerSchema = "review" },
+                new FlowStep { Name = "plain", Agent = "reviewer-conformance", AnswerSchema = "review" },
+            ],
+        });
+        using var client = new DaemonClient(temp.Home);
+        ParcelView parcel = await client.PostAsync<ParcelView>("/parcels", new ParcelAddRequest(Project, "task", "Changed skills in a group", null), None);
+        Guid flowRunId = (await FlowRunDriver.StartAsync(client, Project, parcel.Id, "check")).Id;
+        await Task.WhenAll(checker.WaitingAsync(1), sibling.WaitingAsync(1)).WaitAsync(TestPatience.Bound);
+
+        Change(greet, "edited", "scripts/run.sh");
+        checker.Release();
+        FlowRunService flowRuns = daemon.Services.GetRequiredService<FlowRunService>();
+        await FlowRunDriver.UntilAsync(
+            async () => (await flowRuns.ShowAsync(Principal.LocalOwner, Project, flowRunId, None))?.OpenMember("checker")?.UnansweredAt is not null,
+            "the member whose skills changed ends with no answer");
+
+        // its session was stopped and not resumed, and its sibling still runs, neither stopped nor answered for
+        SessionHandle ended = Assert.Single(scripted.Spawns, s => s.Agent == "checker").Handle;
+        SessionHandle running = Assert.Single(scripted.Spawns, s => s.Agent == "reviewer-conformance").Handle;
+        Assert.Equal([ended], scripted.Stops);
+        Assert.Empty(scripted.Resumes);
+        Assert.Equal(FlowRunStatus.Running, (await flowRuns.ShowAsync(Principal.LocalOwner, Project, flowRunId, None))?.Status);
+        Assert.Single(sibling.Waiting);
+
+        sibling.Release();
+        FlowRunView paused = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "paused");
+
+        string lone = $"Step 'checker' did not resume the session agent 'checker' was launched in (session {Ids.Short(ended.Id)}) to retry its missing or invalid answer, "
+            + "because the content of the skill 'greet' of module 'docs' no longer matches what the launch recorded; "
+            + "the session was stopped, and performing the step again gives a new session each skill's current content.";
+        Assert.Equal($"Group step 'reviews' has no answer from member 'checker' ({lone}).", paused.PauseReason);
+        Assert.Equal(lone, paused.Steps[1].Unanswered);
+        Assert.Equal(Scripts.Usage(4).CostUsd, paused.Steps[1].Cost);
+        Assert.Equal("clean", paused.Steps[2].Answer?.GetProperty("verdict").GetString());
+        Assert.Contains(running, scripted.Stops);
+
+        await daemon.StopAsync(None);
+    }
+
     /// <summary>The writer's first answer is missing; every answer after it is valid.</summary>
     private static Dictionary<string, IReadOnlyList<ScriptEntry>> Answers() => new()
     {
