@@ -18,33 +18,34 @@ public class ProjectNameSettings : CommandSettings
 public sealed class ProjectAddSettings : ProjectNameSettings
 {
     [CommandOption("--repo <URL>")]
-    [Description("The remote of the project's repo, recorded exactly as given. The repo is named after the remote's last path segment. Leaving it out registers the project with no repos, and a parcel of a project with no repos cannot be claimed.")]
-    public string? Repo { get; init; }
+    [Description("The remote of one of the project's repos, recorded exactly as given; repeat it for each repo. Each repo is named after its remote's last path segment, and two remotes naming the same repo are refused, as is a remote carrying credentials. Every repo's remote receives the project's whole ledger, so register repos together only when everyone who can read one of them may read all of it. Leaving it out registers the project with no repos, and a parcel of a project with no repos cannot be claimed.")]
+    public string[]? Repos { get; init; }
 
     [CommandOption("--setting <MODULE/NAME=VALUE>")]
     [Description("One of a switched-on module's replicated settings, recorded with the registration: the module's name, a slash, the setting's name as the module declares it, an equals sign, and the value, read as JSON when it is JSON and as text otherwise. Repeat it for each setting.")]
     public string[]? Settings { get; init; }
 
     /// <summary>
-    /// Refuses a <c>--repo</c> given with an empty or blank value, which is a mistake rather than a choice to
-    /// register a project with no repos (that is leaving <c>--repo</c> out), and any setting not in the
-    /// <c>&lt;module&gt;/&lt;name&gt;=&lt;value&gt;</c> form.
+    /// Refuses a <c>--repo</c> given with an empty or blank value, alone or among several, which is a mistake
+    /// rather than a choice to register a project with no repos (that is leaving <c>--repo</c> out), and any
+    /// setting not in the <c>&lt;module&gt;/&lt;name&gt;=&lt;value&gt;</c> form.
     /// </summary>
     public override ValidationResult Validate() =>
-        (Repo, (Settings ?? []).FirstOrDefault(s => ModuleSettingOption.Parse(s) is null)) switch
+        ((Repos ?? []).Any(string.IsNullOrWhiteSpace), (Settings ?? []).FirstOrDefault(s => ModuleSettingOption.Parse(s) is null)) switch
         {
-            ({ } repo, _) when string.IsNullOrWhiteSpace(repo) => ValidationResult.Error("--repo was given with no remote. Name the remote of the project's repo with --repo <url>, or leave --repo out to register the project with no repos."),
+            (true, _) => ValidationResult.Error("--repo was given with no remote. Name the remote of each of the project's repos with --repo <url>, or leave --repo out to register the project with no repos."),
             (_, { } malformed) => ValidationResult.Error($"Give each setting as --setting <module>/<name>=<value>; '{malformed}' is not in that form."),
             _ => ValidationResult.Success(),
         };
 
     /// <summary>
-    /// The request this registration sends: the project, its repo's remote, or none when <c>--repo</c> was left out, and each <c>--setting</c> as the
-    /// named module's setting. The daemon decides each against the settings the module's describe answer
-    /// declares, so a setting left out keeps the module's default.
+    /// The request this registration sends: the project, each of its repos' remotes in the order given, or none
+    /// when <c>--repo</c> was left out, and each <c>--setting</c> as the named module's setting. The daemon decides
+    /// each against the settings the module's describe answer declares, so a setting left out keeps the module's
+    /// default.
     /// </summary>
     public ProjectAddRequest ToRequest() =>
-        new(Name, Repo, [.. (Settings ?? []).Select(s => ModuleSettingOption.Parse(s)
+        new(Name, Repos, [.. (Settings ?? []).Select(s => ModuleSettingOption.Parse(s)
             ?? throw new InvalidOperationException($"The setting '{s}' was not checked before the request was built."))]);
 }
 
@@ -113,7 +114,7 @@ public sealed class ProjectAddCommand : AsyncCommand<ProjectAddSettings>
     {
         string registered = project.Repos.Count == 0
             ? $"Registered project {project.Name} with no repos"
-            : $"Registered project {project.Name} with repo {string.Join(", ", project.Repos.Select(r => $"{r.Name} ({r.Remote})"))}";
+            : $"Registered project {project.Name} with {(project.Repos.Count == 1 ? "repo" : "repos")} {string.Join(", ", project.Repos.Select(r => $"{r.Name} ({r.Remote})"))}";
         return project.Modules.Count == 0
             ? $"{registered}; no module is switched on for it."
             : $"{registered}; switched on for it: {string.Join("; ", project.Modules.Select(m => $"module {m}, whose settings coa project module show {project.Name} {m} shows"))}.";

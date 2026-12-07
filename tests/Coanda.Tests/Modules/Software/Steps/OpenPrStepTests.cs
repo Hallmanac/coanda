@@ -371,7 +371,7 @@ public sealed class OpenPrStepTests : IAsyncLifetime
     public async Task A_remote_that_is_no_github_repository_pauses_quoting_it_without_its_user_information_and_pushes_nothing()
     {
         const string Other = "beta";
-        await projects.AddAsync(Principal.LocalOwner, Other, "https://someone:s3cr3t-token@gitlab.example.com/team/repo.git", RegisteredProjects.Settings, None);
+        await node.RegisterEarlierAsync(Other, "https://someone:s3cr3t-token@gitlab.example.com/team/repo.git");
         runner.ForgetCommands();
         Parcel parcel = await TaskAsync(Other, "Elsewhere");
 
@@ -390,7 +390,7 @@ public sealed class OpenPrStepTests : IAsyncLifetime
     public async Task A_github_remote_carrying_a_credential_does_not_parse_and_the_pause_quotes_it_without_one()
     {
         const string Other = "gamma";
-        await projects.AddAsync(Principal.LocalOwner, Other, "https://x-access-token:ghp_inTheRemote@github.com/example/repo.git", RegisteredProjects.Settings, None);
+        await node.RegisterEarlierAsync(Other, "https://x-access-token:ghp_inTheRemote@github.com/example/repo.git");
         runner.ForgetCommands();
         Parcel parcel = await TaskAsync(Other, "Credential in the remote");
 

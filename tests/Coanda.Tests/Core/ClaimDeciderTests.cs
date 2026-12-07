@@ -17,7 +17,7 @@ public sealed class ClaimDeciderTests
     private static readonly DateTimeOffset Now = new(2026, 11, 5, 12, 0, 0, TimeSpan.Zero);
     private static readonly Guid Self = Guid.Parse("01a1ad07-0000-7000-8000-000000000001");
     private static readonly Guid Peer = Guid.Parse("01a1ad07-0000-7000-8000-000000000002");
-    private static readonly Project WithRepo = Project.Create(ProjectDecider.Register("coanda", "https://example.invalid/coanda.git", null, "brian", Now));
+    private static readonly Project WithRepo = Project.Create(ProjectDecider.Register("coanda", ["https://example.invalid/coanda.git"], null, "brian", Now));
 
     [Fact]
     public void The_winner_is_the_lowest_line_hash_as_unsigned_bytes_for_every_order_of_the_claims()

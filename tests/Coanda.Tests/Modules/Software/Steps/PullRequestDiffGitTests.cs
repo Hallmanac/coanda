@@ -299,7 +299,7 @@ public sealed class PullRequestDiffGitTests : IAsyncLifetime
     public async Task A_remote_that_is_no_github_repository_pauses_before_github_is_asked_or_anything_fetched()
     {
         const string other = "elsewhere";
-        await node.Projects.AddAsync(Principal.LocalOwner, other, "git@gitlab.example:team/repo.git", RegisteredProjects.Settings, None);
+        await node.Projects.AddAsync(Principal.LocalOwner, other, ["git@gitlab.example:team/repo.git"], RegisteredProjects.Settings, None);
         await Publishing.FlowAsync(node.Daemon, other, SoftwareNode.Steps);
         Parcel parcel = await node.TaskAsync("Review elsewhere", other);
         await node.Parcels.SetFieldAsync(Principal.LocalOwner, other, parcel.Id, TaskFields.PullRequest, FieldValue.OfReference("17", FakeGitHub.Url), None);

@@ -10,7 +10,7 @@ namespace Coanda.Core.Projects;
 /// if any, and the names of the projects already registered, so a name differing from one of them only
 /// in letter case is refused: the node home gives each project a directory named after it, and on a
 /// filesystem that ignores case the two would share one, and one clone of a repository. Nothing here
-/// parses the remote or contacts it, and nothing here knows a module's settings.
+/// contacts a remote, and nothing here knows a module's settings.
 /// </summary>
 public static class ProjectDecider
 {
@@ -19,14 +19,23 @@ public static class ProjectDecider
         $"Project '{project}' is not registered; register it with coa project add {project} [--repo <url>].";
 
     /// <summary>
-    /// Registers a project with one repo, at <paramref name="remote"/>, named by
-    /// <see cref="ProjectRepo.NameOf"/>, or with no repos when <paramref name="remote"/> is null, empty, or
-    /// only whitespace. A name is required. A project with no repos has no carrier for its ledger: its record
-    /// stays on the node, and its parcels cannot be claimed (<see cref="Parcels.ClaimDecider.Claim"/>).
+    /// Registers a project with one repo at each of <paramref name="remotes"/>, in the order given, each
+    /// recorded exactly as given and named by <see cref="ProjectRepo.NameOf"/>, or with no repos when
+    /// <paramref name="remotes"/> is null or empty. A name is required. A project with no repos has no carrier
+    /// for its ledger: its record stays on the node, and its parcels cannot be claimed
+    /// (<see cref="Parcels.ClaimDecider.Claim"/>).
     /// </summary>
+    /// <remarks>
+    /// The remotes are refused, in this order: one that is null, empty, or only whitespace, which is a mistake
+    /// rather than a choice of no repos; one that carries credentials (<see cref="RemoteCredentials.Carries"/>),
+    /// since every remote is recorded as given and replicated to every repo's remote, quoted without its user
+    /// information; and two whose names are the same, compared ordinally, since a repo's clone and its module
+    /// settings are keyed by its name. The credentials check comes before the collision check, so the collision
+    /// refusal, which quotes both remotes, never quotes credentials.
+    /// </remarks>
     public static ProjectRegistered Register(
         string name,
-        string? remote,
+        IReadOnlyList<string>? remotes,
         Project? existing,
         string registeredBy,
         DateTimeOffset now,
@@ -51,10 +60,42 @@ public static class ProjectDecider
                 $"Project '{trimmed}' differs from the registered project '{differingInCase}' only in letter case; the node keeps each project's clone and work in a directory named after it, and on a filesystem that ignores case the two would share them, so choose another name.");
         }
 
-        IReadOnlyList<ProjectRepo> repos = string.IsNullOrWhiteSpace(remote)
-            ? []
-            : [ProjectRepo.FromRemote(remote)];
-        return new ProjectRegistered(Ids.New(), trimmed, repos, registeredBy, now);
+        return new ProjectRegistered(Ids.New(), trimmed, Repos(trimmed, remotes ?? []), registeredBy, now);
+    }
+
+    /// <summary>The repos at <paramref name="remotes"/>, refused as <see cref="Register"/> says.</summary>
+    private static IReadOnlyList<ProjectRepo> Repos(string project, IReadOnlyList<string> remotes)
+    {
+        // A request read from the wire can carry a null element, whatever the annotations say.
+        if (remotes.Any(string.IsNullOrWhiteSpace))
+        {
+            throw new DomainException(
+                $"Project '{project}' was given a blank remote among its repos; name each repo's remote, or give none to register the project with no repos.");
+        }
+
+        if (remotes.FirstOrDefault(RemoteCredentials.Carries) is { } carrying)
+        {
+            throw new DomainException(
+                $"Project '{project}' was given the remote '{RemoteCredentials.WithoutUserInformation(carrying)}' (shown here without its user information) carrying credentials; a project's remotes are recorded exactly as given and replicated to every repo's remote, so give the remote without them and let git's credential helper supply them.");
+        }
+
+        List<ProjectRepo> repos = [];
+        foreach (string remote in remotes)
+        {
+            ProjectRepo repo = ProjectRepo.FromRemote(remote);
+            if (repos.FirstOrDefault(r => string.Equals(r.Name, repo.Name, StringComparison.Ordinal)) is { } earlier)
+            {
+                string given = string.Equals(earlier.Remote, remote, StringComparison.Ordinal)
+                    ? $"the remote '{remote}' twice, both naming the repo '{repo.Name}'"
+                    : $"the remotes '{earlier.Remote}' and '{remote}', which both name the repo '{repo.Name}'";
+                throw new DomainException(
+                    $"Project '{project}' was given {given}; a repo's clone and its settings are keyed by its name, so give each repository once, by one remote.");
+            }
+
+            repos.Add(repo);
+        }
+
+        return repos;
     }
 
     /// <summary>

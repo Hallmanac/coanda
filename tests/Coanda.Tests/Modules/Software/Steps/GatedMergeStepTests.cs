@@ -302,7 +302,7 @@ public sealed class GatedMergeStepTests : IAsyncLifetime
     [Fact]
     public async Task A_remote_that_is_no_github_repository_pauses()
     {
-        await projects.AddAsync(Principal.LocalOwner, "elsewhere", "git@gitlab.example:team/repo.git", RegisteredProjects.Settings, None);
+        await projects.AddAsync(Principal.LocalOwner, "elsewhere", ["git@gitlab.example:team/repo.git"], RegisteredProjects.Settings, None);
         Parcel parcel = await parcels.AddAsync(Principal.LocalOwner, "elsewhere", "task", "Merge me", null, None);
         await parcels.SetFieldAsync(Principal.LocalOwner, "elsewhere", parcel.Id, TaskFields.PullRequest, FieldValue.OfReference("17", FakeGitHub.Url), None);
 
@@ -650,7 +650,7 @@ public sealed class GatedMergeStepTests : IAsyncLifetime
     /// </summary>
     private async Task<(Guid Parcel, Guid FlowRun)> ArrangeUnnamedAsync(TimeSpan recordedAgo = default)
     {
-        await projects.AddAsync(Principal.LocalOwner, Unnamed, RegisteredProjects.Remote, RegisteredProjects.BranchOnly, None);
+        await projects.AddAsync(Principal.LocalOwner, Unnamed, [RegisteredProjects.Remote], RegisteredProjects.BranchOnly, None);
         Parcel parcel = await parcels.AddAsync(Principal.LocalOwner, Unnamed, "task", "Merge me", null, None);
         await parcels.SetFieldAsync(Principal.LocalOwner, Unnamed, parcel.Id, TaskFields.PullRequest, FieldValue.OfReference("17", FakeGitHub.Url), None);
         return (parcel.Id, await RecordedFlowRunAsync(Unnamed, parcel.Id, Head, new FlowRunService(node.Store, new Earlier(recordedAgo))));

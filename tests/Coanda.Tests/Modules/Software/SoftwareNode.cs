@@ -5,6 +5,8 @@ using Coanda.Core.FlowRuns;
 using Coanda.Core.Flows;
 using Coanda.Core.Parcels;
 using Coanda.Core.Parcels.Events;
+using Coanda.Core.Projects;
+using Coanda.Core.Projects.Events;
 using Coanda.Core.Registry;
 using Coanda.Daemon;
 using Coanda.Daemon.Api;
@@ -180,6 +182,30 @@ internal sealed class SoftwareNode : IAsyncDisposable
     public Task<ModuleSettingsShown> SetAsync(string project, string name, object value) =>
         Services.GetRequiredService<ModuleSettingsService>().SetAsync(
             Principal.LocalOwner, project, SoftwareSteps.Module, name, JsonSerializer.SerializeToElement(value), None);
+
+    /// <summary>
+    /// Registers <paramref name="project"/> with one repo at <paramref name="remote"/>, written straight to the
+    /// store as a build before the credentials rule recorded it, since registration now refuses a remote carrying
+    /// credentials; switches the software module on, gives it <see cref="RegisteredProjects.Settings"/>, and has the
+    /// core make the repo's clone, as the next start would.
+    /// </summary>
+    public async Task RegisterEarlierAsync(string project, string remote)
+    {
+        var registered = new ProjectRegistered(Ids.New(), project, [ProjectRepo.FromRemote(remote)], Principal.LocalOwner.Id, DateTimeOffset.UtcNow);
+        Coanda.Core.Projects.Project created = Coanda.Core.Projects.Project.Create(registered);
+        ProjectModulesSet on = ProjectDecider.SetModules(project, created, [SoftwareSteps.Module], Principal.LocalOwner.Id, registered.RegisteredAt);
+        await using (IDocumentSession session = Store.LightweightSession(project))
+        {
+            session.Events.StartStream<Coanda.Core.Projects.Project>(registered.ProjectId, registered, on);
+            await session.SaveChangesAsync(None);
+        }
+
+        await Services.GetRequiredService<RepoClones>().EnsureAsync(created, None);
+        foreach (ModuleSettingValue setting in RegisteredProjects.Settings)
+        {
+            await Services.GetRequiredService<ModuleSettingsService>().SetAsync(Principal.LocalOwner, project, setting.Module, setting.Name, setting.Value, None);
+        }
+    }
 
     public async Task<Parcel> TaskAsync(string title, string project = Project) =>
         await Parcels.AddAsync(Principal.LocalOwner, project, "task", title, null, None);

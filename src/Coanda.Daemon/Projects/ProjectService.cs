@@ -58,14 +58,15 @@ public sealed class ProjectService(
     public static readonly Principal UpgradePrincipal = new("coanda-upgrade", Role.Owner);
 
     /// <summary>
-    /// Registers a project with one repo, at <paramref name="remote"/>, or with no repos when it is null, empty,
-    /// or only whitespace (<see cref="ProjectDecider.Register"/>), switching on for it the modules
+    /// Registers a project with one repo at each of <paramref name="remotes"/>, or with no repos when it is null or
+    /// empty (<see cref="ProjectDecider.Register"/>, which refuses a blank remote, one carrying credentials, and
+    /// two naming the same repo, each before anything is saved), switching on for it the modules
     /// the host names as the node's defaults (<see cref="DefaultModules"/>), and records
     /// <paramref name="settings"/>, each a replicated setting of one of those modules, in the same save.
     /// Each setting is decided against its module's settings schema and the switch-on this registration
     /// records, so a setting its schema refuses, one naming a module the registration does not switch on,
     /// and one named twice each register nothing. Once the registration is saved, the core makes the
-    /// clone of the project's repo, if it has one (<see cref="RepoClones.EnsureAsync"/>), before this returns; a clone it
+    /// clone of each of the project's repos (<see cref="RepoClones.EnsureAsync"/>) before this returns; a clone it
     /// cannot make is logged and leaves the registration as it is. A node with no owner id record records
     /// the id that registered the project as its owner id (<see cref="NodeOwner"/>): registering is open to the
     /// Owner role alone, which a call reaches only as the node's owner, so that id is the owner's own, and the
@@ -75,7 +76,7 @@ public sealed class ProjectService(
     public async Task<Project> AddAsync(
         Principal principal,
         string name,
-        string? remote,
+        IReadOnlyList<string>? remotes,
         IReadOnlyList<ModuleSettingValue> settings,
         CancellationToken cancellationToken)
     {
@@ -94,7 +95,7 @@ public sealed class ProjectService(
 
             Project? existing = await FindAsync(store, tenant, cancellationToken);
             IReadOnlyList<string> registeredNames = existing is null ? await NamesAsync(store, cancellationToken) : [];
-            ProjectRegistered registered = ProjectDecider.Register(tenant, remote, existing, principal.Id, clock.GetUtcNow(), registeredNames);
+            ProjectRegistered registered = ProjectDecider.Register(tenant, remotes, existing, principal.Id, clock.GetUtcNow(), registeredNames);
 
             Project project = Project.Create(registered);
             ProjectModulesSet switchedOn = ProjectDecider.SetModules(tenant, project, defaults.Names, principal.Id, registered.RegisteredAt);

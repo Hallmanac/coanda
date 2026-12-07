@@ -14,6 +14,7 @@ using Coanda.Daemon.Parcels;
 using Coanda.Daemon.Projects;
 using Coanda.Daemon.Store;
 using Coanda.Modules.Software;
+using Coanda.Sdk.Commands;
 using Coanda.Sdk.Contract;
 using Coanda.Tests.Daemon.Commands;
 using Fisher;
@@ -35,7 +36,7 @@ public sealed class ProjectServiceTests
         using var temp = new TemporaryHome();
         await using (IDocumentStore store = await SeededStore.OpenAsync(temp.Home.DatabasePath))
         {
-            Project added = await ProjectServices.Software(store, TimeProvider.System).AddAsync(Owner, " coanda ", Remote, [], None);
+            Project added = await ProjectServices.Software(store, TimeProvider.System).AddAsync(Owner, " coanda ", [Remote], [], None);
             Assert.Equal("coanda", added.Name);
             Assert.Equal(Owner.Id, added.RegisteredBy);
         }
@@ -56,10 +57,9 @@ public sealed class ProjectServiceTests
     }
 
     [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("  ")]
-    public async Task A_project_added_with_no_remote_is_recorded_with_no_repos_and_the_default_modules_and_no_clone_is_made(string? remote)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_project_added_with_no_remote_is_recorded_with_no_repos_and_the_default_modules_and_no_clone_is_made(bool emptyList)
     {
         using var temp = new TemporaryHome();
         await using IDocumentStore store = await SeededStore.OpenAsync(temp.Home.DatabasePath);
@@ -72,7 +72,7 @@ public sealed class ProjectServiceTests
             ProjectServices.Defaults,
             new RepoClones(store, temp.Home, runner, NullLogger<RepoClones>.Instance));
 
-        Project added = await projects.AddAsync(Owner, "coanda", remote, [], None);
+        Project added = await projects.AddAsync(Owner, "coanda", emptyList ? [] : null, [], None);
 
         Assert.Empty(added.Repos);
         Assert.Equal(ProjectServices.Defaults.Names, added.Modules);
@@ -82,8 +82,67 @@ public sealed class ProjectServiceTests
         Assert.Empty(runner.Commands);
         Assert.False(Directory.Exists(Path.GetDirectoryName(temp.Home.RepoClonePath("coanda", "coanda"))));
 
-        DomainException again = await Assert.ThrowsAsync<DomainException>(() => projects.AddAsync(Owner, "coanda", Remote, [], None));
+        DomainException again = await Assert.ThrowsAsync<DomainException>(() => projects.AddAsync(Owner, "coanda", [Remote], [], None));
         Assert.Equal("Project 'coanda' is already registered, with no repos.", again.Message);
+    }
+
+    [Fact]
+    public async Task A_project_added_with_two_repos_records_both_and_has_a_bare_clone_of_each_before_the_add_returns()
+    {
+        using var temp = new TemporaryHome();
+        await using IDocumentStore store = await SeededStore.OpenAsync(temp.Home.DatabasePath);
+        ProjectService projects = Cloning(store, temp.Home, new ProcessCommandRunner());
+        string[] remotes = ["git@github.com:you/site.git", "https://example.invalid/team/API.git"];
+
+        Project added = await projects.AddAsync(Owner, "coanda", remotes, [], None);
+
+        Assert.Equal([new ProjectRepo("site", remotes[0]), new ProjectRepo("api", remotes[1])], added.Repos);
+        Project shown = await projects.ShowAsync(Owner, "coanda", None) ?? throw new InvalidOperationException("The project was not recorded.");
+        Assert.Equal(added.Repos, shown.Repos);
+        foreach (ProjectRepo repo in added.Repos)
+        {
+            string clone = temp.Home.RepoClonePath("coanda", repo.Name);
+            Assert.Equal("true", (await Transport.LedgerNode.GitAsync(clone, "rev-parse", "--is-bare-repository")).Trim());
+            Assert.Equal(repo.Remote, (await Transport.LedgerNode.GitAsync(clone, "remote", "get-url", "origin")).Trim());
+        }
+    }
+
+    public static TheoryData<string[], string> RefusedRemotes => new()
+    {
+        { ["git@github.com:one/site.git", "git@gitlab.example.com:two/site.git"], "which both name the repo 'site'" },
+        { ["git@github.com:you/site.git", "git@github.com:you/site.git"], "twice" },
+        { ["git@github.com:you/site.git", " "], "a blank remote" },
+        { ["git@github.com:you/site.git", "https://you:s3cr3t@github.com/you/api.git"], "carrying credentials" },
+    };
+
+    [Theory]
+    [MemberData(nameof(RefusedRemotes))]
+    public async Task A_refused_registration_leaves_no_record_module_setting_or_clone_and_the_name_registers_afterwards(string[] remotes, string rule)
+    {
+        using var temp = new TemporaryHome();
+        await using IDocumentStore store = await SeededStore.OpenAsync(temp.Home.DatabasePath);
+        var runner = new ScriptedCommandRunner();
+        ProjectService projects = Cloning(store, temp.Home, runner);
+        IReadOnlyList<ModuleSettingValue> settings = [RegisteredProjects.Setting(SoftwareSettings.Build, "make")];
+
+        DomainException refused = await Assert.ThrowsAsync<DomainException>(() => projects.AddAsync(Owner, "coanda", remotes, settings, None));
+
+        Assert.Contains(rule, refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("s3cr3t", refused.Message, StringComparison.Ordinal);
+        Assert.Empty(await projects.ListAsync(Owner, None));
+        await using (IQuerySession session = store.QuerySession("coanda"))
+        {
+            Assert.Empty(await session.Events.QueryEventsAsync(e => e.Sequence > 0, None));
+            Assert.Empty(await session.Query<ModuleSettings>().ToListAsync(None));
+        }
+
+        Assert.Empty(runner.Commands);
+        Assert.False(Directory.Exists(Path.Combine(temp.Home.Path, "projects", "coanda")));
+
+        Project added = await projects.AddAsync(Owner, "coanda", ["git@github.com:you/site.git", "git@github.com:you/api.git"], settings, None);
+        Assert.Equal(["site", "api"], added.Repos.Select(r => r.Name));
+        Assert.True(Directory.Exists(temp.Home.RepoClonePath("coanda", "site")));
+        Assert.True(Directory.Exists(temp.Home.RepoClonePath("coanda", "api")));
     }
 
     [Fact]
@@ -92,9 +151,9 @@ public sealed class ProjectServiceTests
         using var temp = new TemporaryHome();
         await using IDocumentStore store = await SeededStore.OpenAsync(temp.Home.DatabasePath);
         var projects = ProjectServices.Software(store, TimeProvider.System);
-        await projects.AddAsync(Owner, "coanda", "https://example.invalid/a.git", [], None);
+        await projects.AddAsync(Owner, "coanda", ["https://example.invalid/a.git"], [], None);
 
-        DomainException exception = await Assert.ThrowsAsync<DomainException>(() => projects.AddAsync(Owner, "Coanda", "https://example.invalid/b.git", [], None));
+        DomainException exception = await Assert.ThrowsAsync<DomainException>(() => projects.AddAsync(Owner, "Coanda", ["https://example.invalid/b.git"], [], None));
         Assert.StartsWith("Project 'Coanda' differs from the registered project 'coanda' only in letter case", exception.Message, StringComparison.Ordinal);
 
         Assert.Equal(["coanda"], (await projects.ListAsync(Owner, None)).Select(p => p.Name));
@@ -106,9 +165,9 @@ public sealed class ProjectServiceTests
         using var temp = new TemporaryHome();
         await using IDocumentStore store = await SeededStore.OpenAsync(temp.Home.DatabasePath);
         var projects = ProjectServices.Software(store, TimeProvider.System);
-        await projects.AddAsync(Owner, "beta", "https://example.invalid/beta.git", [], None);
-        await projects.AddAsync(Owner, "alpha", "https://example.invalid/alpha.git", [], None);
-        await projects.AddAsync(Owner, "Gamma", "https://example.invalid/gamma.git", [], None);
+        await projects.AddAsync(Owner, "beta", ["https://example.invalid/beta.git"], [], None);
+        await projects.AddAsync(Owner, "alpha", ["https://example.invalid/alpha.git"], [], None);
+        await projects.AddAsync(Owner, "Gamma", ["https://example.invalid/gamma.git"], [], None);
 
         IReadOnlyList<Project> listed = await projects.ListAsync(Owner, None);
 
@@ -122,9 +181,9 @@ public sealed class ProjectServiceTests
         using var temp = new TemporaryHome();
         await using IDocumentStore store = await SeededStore.OpenAsync(temp.Home.DatabasePath);
         var projects = ProjectServices.Software(store, TimeProvider.System);
-        await projects.AddAsync(Owner, "coanda", Remote, [], None);
+        await projects.AddAsync(Owner, "coanda", [Remote], [], None);
 
-        DomainException exception = await Assert.ThrowsAsync<DomainException>(() => projects.AddAsync(Owner, " coanda ", "https://example.invalid/other.git", [], None));
+        DomainException exception = await Assert.ThrowsAsync<DomainException>(() => projects.AddAsync(Owner, " coanda ", ["https://example.invalid/other.git"], [], None));
         Assert.StartsWith("Project 'coanda' is already registered", exception.Message, StringComparison.Ordinal);
 
         Assert.Equal(Remote, Assert.Single(Assert.Single(await projects.ListAsync(Owner, None)).Repos).Remote);
@@ -139,8 +198,8 @@ public sealed class ProjectServiceTests
 
         Task<Project>[] adds =
         [
-            projects.AddAsync(Owner, "coanda", "https://example.invalid/a.git", [], None),
-            projects.AddAsync(Owner, "coanda", "https://example.invalid/b.git", [], None),
+            projects.AddAsync(Owner, "coanda", ["https://example.invalid/a.git"], [], None),
+            projects.AddAsync(Owner, "coanda", ["https://example.invalid/b.git"], [], None),
         ];
         DomainException exception = await Assert.ThrowsAsync<DomainException>(() => Task.WhenAll(adds));
         Assert.Contains("already registered", exception.Message, StringComparison.Ordinal);
@@ -159,7 +218,7 @@ public sealed class ProjectServiceTests
         await using IDocumentStore store = await SeededStore.OpenAsync(temp.Home.DatabasePath);
         var projects = ProjectServices.Software(store, TimeProvider.System);
 
-        DomainException exception = await Assert.ThrowsAsync<DomainException>(() => projects.AddAsync(Owner, name, remote, [], None));
+        DomainException exception = await Assert.ThrowsAsync<DomainException>(() => projects.AddAsync(Owner, name, [remote], [], None));
         Assert.Matches(WildcardPattern.ToRegex(rule), exception.Message);
         Assert.Empty(await projects.ListAsync(Owner, None));
     }
@@ -174,7 +233,7 @@ public sealed class ProjectServiceTests
         Project added = await projects.AddAsync(
             Owner,
             "coanda",
-            Remote,
+            [Remote],
             [
                 RegisteredProjects.Setting(SoftwareSettings.PrimaryBranch, new Dictionary<string, string> { ["coanda"] = "trunk" }),
                 RegisteredProjects.Setting(SoftwareSettings.Build, "make"),
@@ -236,7 +295,7 @@ public sealed class ProjectServiceTests
         await using IDocumentStore store = await SeededStore.OpenAsync(temp.Home.DatabasePath);
         var projects = ProjectServices.Software(store, TimeProvider.System);
 
-        DomainException exception = await Assert.ThrowsAsync<DomainException>(() => projects.AddAsync(Owner, "coanda", Remote, settings, None));
+        DomainException exception = await Assert.ThrowsAsync<DomainException>(() => projects.AddAsync(Owner, "coanda", [Remote], settings, None));
 
         Assert.Equal(rule, exception.Message);
         Assert.Empty(await projects.ListAsync(Owner, None));
@@ -252,14 +311,14 @@ public sealed class ProjectServiceTests
         ProjectService projects = ProjectServices.Software(store, TimeProvider.System, DefaultModules.None);
 
         DomainException exception = await Assert.ThrowsAsync<DomainException>(
-            () => projects.AddAsync(Owner, "coanda", Remote, RegisteredProjects.BranchOnly, None));
+            () => projects.AddAsync(Owner, "coanda", [Remote], RegisteredProjects.BranchOnly, None));
 
         Assert.Equal(
             "Project 'coanda' was given a setting of module 'software', which its registration does not switch on; a registration records the settings of the modules it switches on, and this one switches on no module.",
             exception.Message);
         Assert.Empty(await projects.ListAsync(Owner, None));
 
-        Project added = await projects.AddAsync(Owner, "coanda", Remote, [], None);
+        Project added = await projects.AddAsync(Owner, "coanda", [Remote], [], None);
         Assert.Empty(added.Modules);
     }
 
@@ -272,12 +331,12 @@ public sealed class ProjectServiceTests
         var agent = new Principal("build-session", Role.Agent);
         var member = new Principal("teammate", Role.Member);
 
-        DomainException exception = await Assert.ThrowsAsync<DomainException>(() => projects.AddAsync(agent, "coanda", Remote, [], None));
+        DomainException exception = await Assert.ThrowsAsync<DomainException>(() => projects.AddAsync(agent, "coanda", [Remote], [], None));
         Assert.Equal("'project.add' is not open to the Agent role.", exception.Message);
-        DomainException exception2 = await Assert.ThrowsAsync<DomainException>(() => projects.AddAsync(member, "coanda", Remote, [], None));
+        DomainException exception2 = await Assert.ThrowsAsync<DomainException>(() => projects.AddAsync(member, "coanda", [Remote], [], None));
         Assert.Equal("'project.add' is not open to the Member role.", exception2.Message);
 
-        await projects.AddAsync(Owner, "coanda", Remote, [], None);
+        await projects.AddAsync(Owner, "coanda", [Remote], [], None);
         Assert.NotNull(await projects.ShowAsync(agent, "coanda", None));
         Assert.Single(await projects.ListAsync(agent, None));
     }
@@ -344,7 +403,7 @@ public sealed class ProjectServiceTests
         ProjectService projects = Owned(store, owner);
 
         DomainException refused = await Assert.ThrowsAsync<DomainException>(
-            () => projects.AddAsync(new Principal(ownerId, Role.Owner), "coanda", Remote, [], None));
+            () => projects.AddAsync(new Principal(ownerId, Role.Owner), "coanda", [Remote], [], None));
 
         Assert.Equal($"Project 'coanda' was not registered: {NodeOwnerTests.EdgedRefusal(ownerId)}", refused.Message);
         Assert.Empty(await projects.ListAsync(Owner, None));
@@ -361,7 +420,7 @@ public sealed class ProjectServiceTests
         var owner = new NodeOwner(" bob");
         ProjectService projects = Owned(store, owner);
 
-        await Assert.ThrowsAsync<DomainException>(() => projects.AddAsync(owner.Principal, "coanda", Remote, [], None));
+        await Assert.ThrowsAsync<DomainException>(() => projects.AddAsync(owner.Principal, "coanda", [Remote], [], None));
 
         Assert.Empty(await projects.ListAsync(Owner, None));
         Assert.False(owner.Recorded);
@@ -379,7 +438,7 @@ public sealed class ProjectServiceTests
         string written = File.ReadAllText(temp.Home.NodeOwnerPath);
         NodeOwner owner = NodeOwner.Of(temp.Home);
 
-        Project added = await Owned(store, owner).AddAsync(owner.Principal, "coanda", Remote, [], None);
+        Project added = await Owned(store, owner).AddAsync(owner.Principal, "coanda", [Remote], [], None);
 
         Assert.Equal(ownerId, added.RegisteredBy);
         Assert.Equal((ownerId, true), (owner.Id, owner.Recorded));
@@ -393,7 +452,7 @@ public sealed class ProjectServiceTests
         await using IDocumentStore store = await SeededStore.OpenAsync(temp.Home.DatabasePath);
         NodeOwner owner = NodeOwner.Of(temp.Home, "a b");
 
-        Project added = await Owned(store, owner).AddAsync(owner.Principal, "coanda", Remote, [], None);
+        Project added = await Owned(store, owner).AddAsync(owner.Principal, "coanda", [Remote], [], None);
 
         Assert.Equal("a b", added.RegisteredBy);
         Assert.Equal(("a b", true), (owner.Id, owner.Recorded));
@@ -409,7 +468,7 @@ public sealed class ProjectServiceTests
         using var temp = new TemporaryHome();
         await using IDocumentStore store = await SeededStore.OpenAsync(temp.Home.DatabasePath);
         // Registered by a service with no owner, as a node that registered before the record existed did.
-        await ProjectServices.Software(store, TimeProvider.System).AddAsync(new Principal(ownerId, Role.Owner), "coanda", Remote, [], None);
+        await ProjectServices.Software(store, TimeProvider.System).AddAsync(new Principal(ownerId, Role.Owner), "coanda", [Remote], [], None);
         NodeOwner owner = NodeOwner.Of(temp.Home, ownerId);
 
         await Owned(store, owner).RecordOwnerAsync(None);
@@ -423,7 +482,7 @@ public sealed class ProjectServiceTests
     {
         using var temp = new TemporaryHome();
         await using IDocumentStore store = await SeededStore.OpenAsync(temp.Home.DatabasePath);
-        await ProjectServices.Software(store, TimeProvider.System).AddAsync(Owner, "coanda", Remote, [], None);
+        await ProjectServices.Software(store, TimeProvider.System).AddAsync(Owner, "coanda", [Remote], [], None);
         NodeOwner owner = NodeOwner.Of(temp.Home, "a b");
 
         await Owned(store, owner).RecordOwnerAsync(None);
@@ -431,6 +490,16 @@ public sealed class ProjectServiceTests
         Assert.Equal(("a b", true), (owner.Id, owner.Recorded));
         Assert.Equal("a b", NodeOwnerRecord.Read(temp.Home));
     }
+
+    /// <summary>A project service with the software module's settings schema that makes each clone of a registration on <paramref name="runner"/>.</summary>
+    private static ProjectService Cloning(IDocumentStore store, NodeHome home, ICommandRunner runner) =>
+        new(
+            store,
+            TimeProvider.System,
+            new CredentialProfiles([]),
+            new ModuleSettingsSchemas(new Dictionary<string, SettingsSchema> { [SoftwareSteps.Module] = SoftwareDescribe.Settings }),
+            ProjectServices.Defaults,
+            new RepoClones(store, home, runner, NullLogger<RepoClones>.Instance));
 
     /// <summary>A project service that records <paramref name="owner"/>'s id as it registers, and makes no clone.</summary>
     private static ProjectService Owned(IDocumentStore store, NodeOwner owner) =>

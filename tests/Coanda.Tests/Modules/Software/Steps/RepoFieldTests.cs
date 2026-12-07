@@ -6,7 +6,6 @@ using Coanda.Core.Parcels.Events;
 using Coanda.Core.Projects;
 using Coanda.Core.Projects.Events;
 using Coanda.Core.Registry;
-using Coanda.Daemon.Projects;
 using Coanda.Daemon.SystemSteps;
 using Coanda.Modules.Software;
 using Coanda.Modules.Software.Repositories;
@@ -187,7 +186,7 @@ public sealed class RepoFieldTests : IAsyncLifetime
     [Fact]
     public async Task A_repo_with_no_primary_branch_on_a_remote_reporting_no_default_pauses_naming_the_setting_and_the_command_that_sets_it()
     {
-        await node.Projects.AddAsync(Principal.LocalOwner, "bare", RegisteredProjects.Remote, [], None);
+        await node.Projects.AddAsync(Principal.LocalOwner, "bare", [RegisteredProjects.Remote], [], None);
         await Publishing.FlowAsync(node.Daemon, "bare", SoftwareNode.Steps);
         runner.ForgetCommands();
         Parcel task = await node.TaskAsync("No branch", "bare");
@@ -209,7 +208,7 @@ public sealed class RepoFieldTests : IAsyncLifetime
     [Fact]
     public async Task The_worktree_gates_open_pr_and_rebase_steps_run_in_a_project_that_names_no_required_checks()
     {
-        await node.Projects.AddAsync(Principal.LocalOwner, "unchecked", RegisteredProjects.Remote, RegisteredProjects.BranchOnly, None);
+        await node.Projects.AddAsync(Principal.LocalOwner, "unchecked", [RegisteredProjects.Remote], RegisteredProjects.BranchOnly, None);
         await Publishing.FlowAsync(node.Daemon, "unchecked", SoftwareNode.Steps);
         Parcel task = await node.TaskAsync("Unchecked", "unchecked");
 
@@ -238,21 +237,12 @@ public sealed class RepoFieldTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// Registers <see cref="Multi"/> with a record holding two repos, written straight to the store, as no
-    /// command yet adds a second repo, and has the core make a clone of each, as the next start would.
+    /// Registers <see cref="Multi"/> with two repos, as <c>coa project add</c> given each as a <c>--repo</c> does,
+    /// which makes a clone of each before it returns.
     /// </summary>
     private async Task RegisterMultiAsync()
     {
-        var registered = new ProjectRegistered(Ids.New(), Multi, [new ProjectRepo("one", One), new ProjectRepo("two", Two)], Principal.LocalOwner.Id, DateTimeOffset.UtcNow);
-        Coanda.Core.Projects.Project project = Coanda.Core.Projects.Project.Create(registered);
-        ProjectModulesSet on = ProjectDecider.SetModules(Multi, project, [SoftwareSteps.Module], Principal.LocalOwner.Id, registered.RegisteredAt);
-        await using (IDocumentSession session = node.Store.LightweightSession(Multi))
-        {
-            session.Events.StartStream<Coanda.Core.Projects.Project>(registered.ProjectId, registered, on);
-            await session.SaveChangesAsync(None);
-        }
-
-        await node.Services.GetRequiredService<RepoClones>().EnsureAsync(project, None);
+        await node.Projects.AddAsync(Principal.LocalOwner, Multi, [One, Two], [], None);
         Assert.True(Directory.Exists(node.Home.ProjectClonePath(Multi, "one")));
         Assert.True(Directory.Exists(node.Home.ProjectClonePath(Multi, "two")));
         runner.ForgetCommands();

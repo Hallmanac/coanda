@@ -21,7 +21,7 @@ public sealed class ProjectApiTests
 
     /// <summary>The request <c>coa project add</c> sends for the project <paramref name="name"/> with its repo at <paramref name="remote"/>.</summary>
     private static ProjectAddRequest Add(string name, string remote) =>
-        new ProjectAddSettings { Name = name, Repo = remote }.ToRequest();
+        new ProjectAddSettings { Name = name, Repos = [remote] }.ToRequest();
 
     [Fact]
     public async Task The_cli_client_adds_shows_and_lists_projects_through_the_running_daemon()
@@ -67,7 +67,7 @@ public sealed class ProjectApiTests
         await client.PostAsync<ProjectView>(
             "/projects", new ProjectAddSettings
             {
-                Name = "coanda", Repo = "git@github.com:you/coanda.git",
+                Name = "coanda", Repos = ["git@github.com:you/coanda.git"],
                 Settings = ["software/primary-branch={\"coanda\":\"main\"}", "software/build=make", "software/test=make test"],
             }.ToRequest(), None);
 
@@ -91,28 +91,21 @@ public sealed class ProjectApiTests
     }
 
     [Fact]
-    public async Task A_registration_request_with_no_remote_member_a_null_one_or_a_blank_one_registers_the_project_with_no_repos()
+    public async Task A_registration_request_with_no_remotes_member_a_null_one_or_an_empty_list_registers_the_project_with_no_repos()
     {
         using var temp = new TemporaryHome();
         await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, None);
         using var client = new DaemonClient(temp.Home);
-        using var http = new HttpClient();
         (string Name, string Body)[] requests =
         [
             ("omitted", """{"name":"omitted"}"""),
-            ("nulled", """{"name":"nulled","remote":null}"""),
-            ("empty", """{"name":"empty","remote":""}"""),
-            ("spaces", """{"name":"spaces","remote":"   "}"""),
+            ("nulled", """{"name":"nulled","remotes":null}"""),
+            ("empty", """{"name":"empty","remotes":[]}"""),
         ];
 
         foreach ((string name, string body) in requests)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Post, $"{daemon.Info.BaseAddress}/projects")
-            {
-                Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json"),
-            };
-            request.Headers.Add(DaemonHost.TokenHeader, daemon.Info.Token);
-            using HttpResponseMessage response = await http.SendAsync(request, None);
+            using HttpResponseMessage response = await PostAsync(daemon, body);
             Assert.True(response.StatusCode == HttpStatusCode.Created, await response.Content.ReadAsStringAsync(None));
 
             ProjectView shown = await client.GetAsync<ProjectView>(ProjectEndpoints.PathOf(name), None);
@@ -121,6 +114,65 @@ public sealed class ProjectApiTests
         }
 
         await daemon.StopAsync(None);
+    }
+
+    [Theory]
+    [InlineData("""[""]""")]
+    [InlineData("""["   "]""")]
+    [InlineData("""[null]""")]
+    [InlineData("""["git@github.com:you/site.git", null]""")]
+    [InlineData("""["git@github.com:you/site.git", "", "git@github.com:you/api.git"]""")]
+    public async Task A_registration_request_whose_remotes_hold_an_empty_blank_or_null_entry_is_refused_and_registers_nothing(string remotes)
+    {
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, None);
+        using var client = new DaemonClient(temp.Home);
+
+        using HttpResponseMessage response = await PostAsync(daemon, $$"""{"name":"blank","remotes":{{remotes}}}""");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Contains("was given a blank remote among its repos", await response.Content.ReadAsStringAsync(None), StringComparison.Ordinal);
+        Assert.Empty(await client.GetAsync<List<ProjectView>>("/projects", None));
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_registration_with_several_remotes_shows_and_lists_every_repo_with_its_remote_in_the_order_given()
+    {
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, None);
+        using var client = new DaemonClient(temp.Home);
+        var settings = new ProjectAddSettings
+        {
+            Name = "multi", Repos = ["git@github.com:you/site.git", "git@github.com:you/api.git", "https://example.invalid/team/docs"],
+        };
+
+        ProjectView added = await client.PostAsync<ProjectView>("/projects", settings.ToRequest(), None);
+        ProjectView shown = await client.GetAsync<ProjectView>(ProjectEndpoints.PathOf("multi"), None);
+        List<ProjectView> listed = await client.GetAsync<List<ProjectView>>("/projects", None);
+
+        ProjectRepoView[] expected =
+        [
+            new("site", "git@github.com:you/site.git"), new("api", "git@github.com:you/api.git"), new("docs", "https://example.invalid/team/docs"),
+        ];
+        Assert.Equal(expected, added.Repos);
+        Assert.Equal(expected, shown.Repos);
+        Assert.Equal(expected, Assert.Single(listed).Repos);
+
+        await daemon.StopAsync(None);
+    }
+
+    /// <summary>Posts <paramref name="body"/> to the registration route as it stands, so a member the request type cannot express is sent.</summary>
+    private static async Task<HttpResponseMessage> PostAsync(RunningDaemon daemon, string body)
+    {
+        using var http = new HttpClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{daemon.Info.BaseAddress}/projects")
+        {
+            Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Add(DaemonHost.TokenHeader, daemon.Info.Token);
+        return await http.SendAsync(request, None);
     }
 
     [Fact]

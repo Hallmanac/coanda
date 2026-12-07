@@ -412,7 +412,7 @@ public sealed class LedgerExportTests
         TimeSpan interval = TimeSpan.FromMilliseconds(250);
         await using RunningDaemon daemon = await Daemons.StartAsync(
             temp.Home, new DaemonOptions { CommandRunner = new ProcessCommandRunner(), ExportInterval = interval }, None);
-        await daemon.Services.GetRequiredService<ProjectService>().AddAsync(Principal.LocalOwner, Alpha, remote, RegisteredProjects.Settings, None);
+        await daemon.Services.GetRequiredService<ProjectService>().AddAsync(Principal.LocalOwner, Alpha, [remote], RegisteredProjects.Settings, None);
         NodeIdentity identity = daemon.Services.GetRequiredService<NodeIdentity>();
         string refName = $"refs/coanda/nodes/{identity.NodeId:D}";
 
