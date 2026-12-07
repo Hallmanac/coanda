@@ -144,15 +144,15 @@ app.Configure(config =>
 
     config.AddBranch("attention", attention =>
     {
-        attention.SetDescription("What needs a person on this node: the paused flow runs this node started and the parcels held by a blocker that will not release them, with the lever that moves each.");
-        attention.AddCommand<AttentionListCommand>("list").WithDescription("List the paused flow runs this node started and the parcels held on it, in every project the node holds or in the one --project names, oldest pause or hold first.")
+        attention.SetDescription("What needs a person on this node: the paused flow runs this node started and the parcels held by a blocker that will not release them, with the lever that moves each, and beside them the follows held in a parcel's follow queue after a failed start.");
+        attention.AddCommand<AttentionListCommand>("list").WithDescription("List the paused flow runs this node started and the parcels held on it, oldest pause or hold first, then in a section of their own the follows held after a failed start, in every project the node holds or in the one --project names.")
             .WithExample("attention", "list")
             .WithExample("attention", "list", "--project", "coanda");
     });
 
     config.AddBranch("window", window =>
     {
-        window.SetDescription("The live session a person keeps open for a project, into which the deliver-to-window step sends the project's attention.");
+        window.SetDescription("The live session a person keeps open for a project, into which the deliver-to-window step sends the project's paused flow runs and held parcels; a follow held after a failed start is never sent.");
         window.AddCommand<WindowAttachCommand>("attach").WithDescription("Make the session this runs inside the window of the project, replacing any window attached before; run it from inside that session.")
             .WithExample("window", "attach")
             .WithExample("window", "attach", "--project", "coanda");
