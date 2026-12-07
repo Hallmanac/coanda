@@ -16,6 +16,15 @@
 
   <ItemGroup>
     <!--
+      The import script is a file-based app a person runs with dotnet run, not code of this module, so it is
+      neither compiled into the module nor copied to its output.
+    -->
+    <Compile Remove="scripts/**" />
+    <None Remove="scripts/**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
       The module's manifest and its definitions folder, one JSON file per type. They are copied to
       modules/record/ beside the assembly of whatever builds on this project, the daemon's among them,
       which reads them there at start and imports the definitions in module scope.

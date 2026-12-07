@@ -61,14 +61,24 @@ public sealed class RecordModuleDefinitionsTests
         Assert.Equal(source.Definitions.Select(d => d.Definition), copied.Definitions.Select(d => d.Definition));
     }
 
+    /// <summary>
+    /// The one C# file in the module's folder is the import script, a file-based app a person runs, which the
+    /// project file removes from its compilation and its output, so the module compiles no code and the build
+    /// copies no script beside <c>coa</c>.
+    /// </summary>
     [Fact]
     public void The_module_has_no_code_of_its_own()
     {
         string project = RecordDefinitions.ProjectPath;
+        string projectFile = File.ReadAllText(Path.Combine(project, "Coanda.Modules.Record.csproj"));
 
-        Assert.DoesNotContain(
-            Directory.EnumerateFiles(project, "*.cs", SearchOption.AllDirectories),
-            file => !Path.GetRelativePath(project, file).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(part => part is "bin" or "obj"));
+        Assert.Equal(
+            [Path.Combine("scripts", "import-hall9k.cs")],
+            Directory.EnumerateFiles(project, "*.cs", SearchOption.AllDirectories)
+                .Select(file => Path.GetRelativePath(project, file))
+                .Where(file => !file.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(part => part is "bin" or "obj")));
+        Assert.Contains("<Compile Remove=\"scripts/**\" />", projectFile, StringComparison.Ordinal);
+        Assert.Empty(Directory.EnumerateFiles(AppContext.BaseDirectory, "import-hall9k.cs", SearchOption.AllDirectories));
     }
 
     [Fact]
