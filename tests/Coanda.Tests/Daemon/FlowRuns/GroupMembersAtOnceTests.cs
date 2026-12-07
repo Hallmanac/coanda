@@ -499,14 +499,54 @@ public sealed class GroupMembersAtOnceTests
         await daemon.StopAsync(None);
     }
 
+    [Theory]
+    [InlineData("pause")]
+    [InlineData("stop")]
+    public async Task A_persons_pause_or_stop_before_a_failed_readying_is_advanced_again_ends_the_left_session(string how)
+    {
+        using var temp = new TemporaryHome();
+        var executor = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
+        {
+            ["reviewer-adversarial"] = [Review("clean", 1)],
+        });
+        using var person = new DaemonClient(temp.Home);
+        (RunningDaemon daemon, DaemonClient client, Guid flowRunId, SessionHandle left) = await LeftRunningAsync(
+            temp,
+            executor,
+            _ => true,
+            async (flowRunId, before) =>
+            {
+                // the person's pause or stop lands while the readying that fails is still running
+                if (before == 0)
+                {
+                    _ = how == "pause"
+                        ? await FlowRunDriver.PauseAsync(person, Project, flowRunId, "A person pauses it.")
+                        : await FlowRunDriver.StopAsync(person, Project, flowRunId, "A person stops it.");
+                }
+            });
+        await using RunningDaemon running = daemon;
+        using DaemonClient reading = client;
+
+        FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, how == "pause" ? "paused" : "stopped");
+        Assert.Equal(how == "pause" ? "A person pauses it." : "A person stops it.", how == "pause" ? ended.PauseReason : ended.StopReason);
+
+        // no pass of a paused or stopped flow run reattaches the session, so the pass after the failure ends it
+        await FlowRunDriver.UntilAsync(() => Task.FromResult(executor.Stops.Count > 0), "the left session is stopped");
+        Assert.Equal([left], executor.Stops);
+        Assert.Equal([left], executor.Spawns.Select(s => s.Handle));
+
+        await daemon.StopAsync(None);
+    }
+
     /// <summary>
     /// Starts a group of the two reviewers whose first pass waits while the adversarial member is recorded as launched
     /// with its session open and the conformance member not yet launched, as a daemon stop between their launches
     /// leaves them, then lets that pass go on. Each readying of the launches fails as a store failure would while
-    /// <paramref name="failing"/> says so, given how many readyings came before it.
+    /// <paramref name="failing"/> says so, given how many readyings came before it, once <paramref name="readying"/>,
+    /// when given, has run with the flow run and that same count.
     /// </summary>
     private static async Task<(RunningDaemon Daemon, DaemonClient Client, Guid FlowRunId, SessionHandle Left)> LeftRunningAsync(
-        TemporaryHome temp, ScriptedExecutor executor, Func<int, bool> failing)
+        TemporaryHome temp, ScriptedExecutor executor, Func<int, bool> failing, Func<Guid, int, Task>? readying = null)
     {
         var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         int advances = 0;
@@ -518,9 +558,19 @@ public sealed class GroupMembersAtOnceTests
                 Executor = executor,
                 FlowRunCheckInterval = TimeSpan.FromMilliseconds(200),
                 FlowRunAdvancing = (_, token) => Interlocked.Increment(ref advances) == 1 ? held.Task.WaitAsync(token) : Task.CompletedTask,
-                FlowRunLaunchesPreparing = (_, _) => failing(Interlocked.Increment(ref preparings) - 1)
-                    ? Task.FromException(new InvalidOperationException("the store failed"))
-                    : Task.CompletedTask,
+                FlowRunLaunchesPreparing = async (id, _) =>
+                {
+                    int before = Interlocked.Increment(ref preparings) - 1;
+                    if (readying is not null)
+                    {
+                        await readying(id, before);
+                    }
+
+                    if (failing(before))
+                    {
+                        throw new InvalidOperationException("the store failed");
+                    }
+                },
             },
             None);
         await RegisteredProjects.AddAsync(daemon, Project, None);
