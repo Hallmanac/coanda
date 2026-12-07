@@ -2042,7 +2042,9 @@ now JSON in `definitions/`, one file per type, flow, and agent, beside a sixth a
 no agent step runs and which `coa window launch` starts a project's window from (section 11); the GitHub client, in `GitHub/` (before the move,
 `src/Coanda.Daemon/GitHub/`); and the worktree handling, in `Repositories/`: `WorktreeListing`,
 `ProjectClones`, and `FlowRunEnds`, through which the module removes a flow run's worktree when the
-module feed delivers that flow run's end or stop. The discovery flow's agent works in a checkout of
+module feed delivers that flow run's end or stop. The shipped build flow's two reviews run as one group
+step, `reviews` (section 7), whose joined verdict routes to `open-pr` when both reviewers answer clean
+and to `fix` otherwise. The discovery flow's agent works in a checkout of
 the project's repository, the read-only checkout of the primary branch that the flow's checkout step
 makes when the project has a single repository to check out (otherwise the step makes none, the agent's
 work path holds only its `.coanda` folder, and its persona tells it to report that it could not read
