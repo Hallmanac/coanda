@@ -72,7 +72,10 @@ code, and `decisions.md` in its worktree carries the binding rules.
   `record` and a `definitions` folder holding the `decision` and `lesson` parcel types and no flow, agent,
   or trigger, copied to `modules/record/` beside `coa`. The executable composes it as the SDK's stock
   module (`StockModule`), and it stays off for a project until an owner switches it on. Its `README.md`
-  says why a recorded decision or lesson sits in a stage that is not terminal.
+  says why a recorded decision or lesson sits in a stage that is not terminal. Its `scripts/import-hall9k.cs`
+  is a file-based app a person runs with `dotnet run --file` to import a project's rendered hall9k decisions
+  and lessons through `coa`; the project file keeps it out of the module's compilation and output, and
+  `tests/Coanda.Tests/Modules/RecordModule/ImportScriptTests.cs` runs it.
 - `schemas/module/v1`: the module API's JSON schemas, with `index.json` naming each call's documents.
 - `src/Coanda.Cli`: the `coa` executable, thin; also hosts the daemon under `coa daemon`, and is the
   only project that references a module: `ModuleComposition.cs` builds the software module, gives it
