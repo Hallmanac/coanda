@@ -915,13 +915,16 @@ sealed once per recipient node, one sealed box each, with no group key: a fleet 
 recipient sealing needs no group key, no distribution of one, and no rotation on a change of membership.
 A box is RFC 9180 (HPKE) base mode with the suite DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, and
 ChaCha20-Poly1305, sealed to the recipient's agreement key. The box carries a header naming its format,
-the sender's node id, the recipient's node id, the recipient key's generation, what it holds (a transient
-message or a ledger line), and its expiry, and the header's exact bytes after a fixed context,
+the sender's node id, the recipient's node id, the recipient key's generation, what it holds (a heartbeat,
+another transient message, or a ledger line), and its expiry, and the header's exact bytes after a fixed context,
 `coanda-sealed-box-v1`, are HPKE's `info`, so a box whose header was changed does not open. A receiver that
 opens a box with its key of the named generation refuses a transient message inside it unless the
 message's `sender` is the header's sender and its `recipient` is the header's recipient and this node, and
-refuses a line inside it unless the line's origin is the header's sender, which is how the sender is bound
-into the box. A box's expiry is the expiry of the transient message it holds, or, for a line, a lifetime
+unless its `kind` is `heartbeat` exactly when the header says it holds a heartbeat, and refuses a line inside
+it unless the header says it holds a line and the line's origin is the header's sender, which is how the
+sender and what the box holds are bound into it. The header names no transient kind other than the
+heartbeat, so a module's kind never shows outside the box; it distinguishes the heartbeat only because the
+relay keeps heartbeats differently (the relay node, below). A box's expiry is the expiry of the transient message it holds, or, for a line, a lifetime
 the build sets, since git brings any line a relay drops. The pinned BouncyCastle has X25519, HKDF, and ChaCha20-Poly1305 and no HPKE type, so the build
 composes base mode from them and checks its sealing against the RFC's published test vectors for this
 suite.
@@ -940,8 +943,9 @@ The relay node (designed and not built; the message lane row's second increment)
 of the same binary, fixed when its home is set up, that runs no project, flow, agent, module, or credential
 profile, holds no one's agreement key, reads no ledger, and calls no node's loopback API. It keeps only
 undelivered sealed boxes until delivery or expiry within a per-key cap on what it holds for one recipient
-key, the admission list, and per-key counters for its caps, and of heartbeats it keeps only the latest box
-per sender and recipient. It writes no access log. This settles the question this section left open, pass-through
+key, the admission list, and per-key counters for its caps, and of boxes whose header says they hold a
+heartbeat it keeps only the latest per sender and recipient; every other box, a module's transient message
+among them, waits on its own until delivery or expiry. It writes no access log. This settles the question this section left open, pass-through
 or store-and-forward, as bounded store-and-forward of sealed boxes, since a request waiting on an
 offline node and a heartbeat's last arrival both need a box to wait. Nodes dial out to the relay and only the
 relay role listens, so an ordinary node opens nothing beyond the loopback. The connection runs over TLS
@@ -955,9 +959,12 @@ remove it from that list, and the removal is the person's, at the relay; until t
 connect and collect boxes sealed to it, though no sender seals to it once it stores the revocation. The
 first build serves one person's fleet. An observer on the path sees the node's and the relay's network
 addresses, when they connect, and the sizes and timing of what crosses, and not the node keys, which cross
-inside TLS, nor anything sealed. The relay itself sees the node key of the sender and the recipient of every
-box, its size, its times, and the network addresses of the nodes, which is the whole of its view, and which
-whoever hosts it sees.
+inside TLS, nor anything sealed. The relay itself sees every box's header in full (its format, the sender's
+and the recipient's node ids, the recipient key's generation, whether it holds a heartbeat, another transient
+message, or a ledger line, and its expiry), the node keys of the nodes that connect, each box's size and the
+times it arrived and was delivered, and the network addresses of the nodes. That is the whole of its view,
+and whoever hosts it sees the same; it never sees a module's transient kind, a line's chain or project, or
+anything else sealed.
 
 The relay as a carrier (designed and not built; the message lane row's third increment). The relay becomes
 a later kind of both the fleet carrier and the ledger home, always beside a git carrier and never the only
