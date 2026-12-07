@@ -58,7 +58,7 @@ public sealed class AttentionCommandTests
 
         Ran unregistered = await CoaProcess.RunAsync(temp.Home, None, "attention", "list", "--project", "gamma");
         Assert.Equal(2, unregistered.ExitCode);
-        Assert.Contains("Project 'gamma' is not registered", unregistered.Output, StringComparison.Ordinal);
+        Assert.Contains("Project 'gamma' is not registered", unregistered.Error, StringComparison.Ordinal);
 
         await daemon.StopAsync(None);
     }

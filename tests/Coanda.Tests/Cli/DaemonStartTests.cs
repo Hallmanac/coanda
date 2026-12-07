@@ -91,6 +91,7 @@ public sealed partial class DaemonStartTests
         Assert.Contains(Squashed($"It wrote this to its log at {temp.Home.LogPath}:"), text, StringComparison.Ordinal);
         Assert.Contains("EnsureDatabase", text, StringComparison.Ordinal);
         Assert.Contains(Squashed(temp.Home.DatabasePath), text, StringComparison.Ordinal);
+        Assert.DoesNotContain(@"\u001B", text, StringComparison.Ordinal);
         Assert.Null(DaemonInfo.Load(temp.Home));
     }
 
@@ -111,6 +112,7 @@ public sealed partial class DaemonStartTests
         Assert.Contains(Squashed($"It printed this outside its log, to {temp.Home.DaemonOutputPath}:"), text, StringComparison.Ordinal);
         Assert.Contains("OpenLog", text, StringComparison.Ordinal);
         Assert.Contains(Squashed(temp.Home.LogPath), text, StringComparison.Ordinal);
+        Assert.DoesNotContain(@"\u001B", text, StringComparison.Ordinal);
         Assert.True(File.Exists(temp.Home.DaemonOutputPath), "what the daemon printed outside its log is kept after the start");
     }
 
@@ -134,6 +136,9 @@ public sealed partial class DaemonStartTests
         start.Environment[NodeHome.EnvironmentVariable] = home.Path;
         start.Environment.Remove(SessionAccess.TokenVariable);
         start.Environment.Remove(SessionAccess.HomeVariable);
+
+        // As on a CI runner, whose profile enricher turns escape sequences on for a console that does not opt out.
+        start.Environment["GITHUB_ACTIONS"] = "true";
 
         var watch = Stopwatch.StartNew();
         using Process process = Process.Start(start) ?? throw new XunitException($"{Coa} did not start.");

@@ -148,14 +148,16 @@ public sealed partial class ParcelListCommandTests
     }
 
     [Fact]
-    public async Task With_json_a_refused_listing_exits_non_zero()
+    public async Task With_json_a_refused_listing_exits_non_zero_writing_its_refusal_to_standard_error_alone()
     {
         using var temp = new TemporaryHome();
         await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, None);
 
         Ran refused = await CoaProcess.RunUtf8Async(temp.Home, None, "parcel", "list", "--json", "--project", "_node");
 
-        Assert.NotEqual(0, refused.ExitCode);
+        Assert.Equal(2, refused.ExitCode);
+        Assert.Equal(string.Empty, refused.Output);
+        Assert.Contains("_node", refused.Error, StringComparison.Ordinal);
 
         await daemon.StopAsync(None);
     }

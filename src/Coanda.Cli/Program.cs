@@ -25,7 +25,7 @@ app.Configure(config =>
 {
     config.SetApplicationName("coa");
     config.SetApplicationVersion(Coanda.Daemon.Api.DaemonHost.Version);
-    config.SetExceptionHandler((exception, _) => Refusal.Write(AnsiConsole.Console, exception));
+    config.SetExceptionHandler((exception, _) => Refusal.Write(Refusal.Console, exception));
 
     config.AddBranch("daemon", daemon =>
     {
