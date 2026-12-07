@@ -920,7 +920,8 @@ another transient message, or a ledger line), and its expiry, and the header's e
 `coanda-sealed-box-v1`, are HPKE's `info`, so a box whose header was changed does not open. A receiver that
 opens a box with its key of the named generation refuses a transient message inside it unless the
 message's `sender` is the header's sender and its `recipient` is the header's recipient and this node, and
-unless its `kind` is `heartbeat` exactly when the header says it holds a heartbeat, and refuses a line inside
+unless the header says it holds a transient message and its `kind` is `heartbeat` exactly when the header
+says it holds a heartbeat, and refuses a line inside
 it unless the header says it holds a line and the line's origin is the header's sender, which is how the
 sender and what the box holds are bound into it. The header names no transient kind other than the
 heartbeat, so a module's kind never shows outside the box; it distinguishes the heartbeat only because the
