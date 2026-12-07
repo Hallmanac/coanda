@@ -2318,9 +2318,21 @@ project; it knows no branch, worktree, pull request, or GitHub. Those are the so
 module's (decision 269e586e). The git binary is the core's carrier for the ledger and is not a
 software concept.
 
-Each project has a set of repos, which may be empty, and no primary. A project may have no repos:
-`coa project add` given no `--repo` registers one, and makes no clone. Such a project has no carrier,
-so its record stays on the node, nothing of its ledger is pushed or fetched, and its parcels cannot be
+Each project has a set of repos, which may be empty, and no primary. `coa project add` registers a
+repo for each `--repo` it is given, all in the one registration, and makes a clone of each before it
+returns. Each repo is named by its remote (`ProjectRepo.NameOf`), and a repo's clone, the software
+module's `repos` field, and its `primary-branch` setting are all keyed by that name, so a registration
+whose remotes give two repos one name, whether two repositories on different hosts or owners, one
+remote in two spellings, or one remote given twice, is refused naming both remotes, and registers
+nothing. A remote is recorded exactly as given and replicated to every repo's remote, so a registration
+refuses a remote that carries credentials: a URL with a scheme whose user information holds a password,
+or an `http` or `https` URL with any user information. A user name alone, as in
+`ssh://git@host/owner/repo.git` or `git@host:owner/repo.git`, is not a credential. Every repo's remote
+receives the project's whole ledger (section 6), so repos should be registered together only when
+everyone who can read one of them may read all of it. Adding a repo to a project already registered
+waits for a replicated event of its own, and a repo's name is not chosen by hand. A project may have
+no repos: `coa project add` given no `--repo` registers one, and makes no clone. Such a project has no
+carrier, so its record stays on the node, nothing of its ledger is pushed or fetched, and its parcels cannot be
 claimed. Once the private scope is built (designed and not built; the private scope row of
 `prototype-plan.md` section 3), this holds for its team chain, and its fleet chain goes to the fleet
 carrier its node names, if any (section 6). A claim is held only once a push has carried it, so a claim on a parcel of such a project is
