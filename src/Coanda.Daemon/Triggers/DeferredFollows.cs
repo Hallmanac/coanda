@@ -5,7 +5,10 @@ namespace Coanda.Daemon.Triggers;
 /// most often another follower of the same end. One document per parcel in the parcel's project, so
 /// it survives a restart; each release of the parcel's live flow run starts the oldest pending follow,
 /// and a follow still waiting keeps its place until a later release. The daemon's start does the same for
-/// a parcel with no live flow run, so a queue no release is left to start does not wait forever.
+/// a parcel with no live flow run, so a queue no release is left to start does not wait forever. A follow
+/// whose start is refused leaves the queue, since a rule would refuse it again; one whose start fails for any
+/// other reason keeps its place, with every follow behind it held there, until a later release or start
+/// starts it.
 /// </summary>
 public sealed class DeferredFollows
 {
