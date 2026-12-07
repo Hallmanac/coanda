@@ -1694,7 +1694,7 @@ public sealed class TriggerLoop(
     /// created, the target's type must resolve in the project, its flow be a published flow of the project that accepts
     /// the type, and <paramref name="fields"/> carry the field the target titles the parcel with, within a parcel title's
     /// cap, and every event field the target fills a field of its parcel from (<see cref="FieldValues"/>); the value is
-    /// never shortened. The parcel holds those values from its creation, recorded in the same save. When the project
+    /// never shortened. The parcel holds those values and the target's fixed values from its creation, recorded in the same save. When the project
     /// already has a parcel recording that origin, from this node or another, nothing is created; when this node created it and it has no flow run, as after a stop between the
     /// creation and the start, the target's flow starts on it, whatever the trigger's hourly cap. Otherwise a trigger at its
     /// hourly cap in the project creates nothing (<see cref="WithinCapAsync"/>).
@@ -1752,31 +1752,36 @@ public sealed class TriggerLoop(
     }
 
     /// <summary>
-    /// The values <paramref name="target"/> fills the fields of its parcel with: for each field it names, the value of the
-    /// event field named for it in <paramref name="fields"/>, shaped as the field's kind on <paramref name="type"/> takes it:
-    /// the text itself, a list holding that one value, or a reference whose identifier is the value, with no URL. It refuses
-    /// a field the type does not declare, matched exactly as the type spells it, and an event field the event does not
-    /// carry. Every other rule a value is held to (no empty value, the caps, a field a module owns) is the creation's
+    /// The values <paramref name="target"/> fills the fields of its parcel with, in ordinal order of the fields' names: for
+    /// each field its <see cref="CreateParcelTarget.Fields"/> names, the value of the event field named for it in
+    /// <paramref name="fields"/>, and for each field its <see cref="CreateParcelTarget.FixedValues"/> names, the fixed value
+    /// given for it, each shaped as the field's kind on <paramref name="type"/> takes it: the text itself, a list holding
+    /// that one value, or a reference whose identifier is the value, with no URL. It refuses a field the type does not
+    /// declare, matched exactly as the type spells it, and an event field the event does not carry. Every other rule a
+    /// value is held to (no empty value, the caps, a field a module owns) is the creation's
     /// (<see cref="ParcelService.AddAsync(Principal, string, string, string, string?, string?, DerivedFrom?, IReadOnlyList{ValueTuple{string, FieldValue}}, IReadOnlyList{Guid}, CancellationToken)"/>),
     /// which refuses it before anything is saved.
     /// </summary>
     private static IReadOnlyList<(string Field, FieldValue Value)> FieldValues(
         CreateParcelTarget target, ParcelType type, IReadOnlyDictionary<string, string> fields, string cause)
     {
+        IEnumerable<(string Field, string? EventField, string? FixedValue)> named =
+        [
+            .. (target.Fields ?? new Dictionary<string, string>()).Select(f => (f.Key, (string?)f.Value, (string?)null)),
+            .. (target.FixedValues ?? new Dictionary<string, string>()).Select(f => (f.Key, (string?)null, (string?)f.Value)),
+        ];
         List<(string Field, FieldValue Value)> values = [];
-        foreach ((string field, string eventField) in (target.Fields ?? new Dictionary<string, string>()).OrderBy(f => f.Key, StringComparer.Ordinal))
+        foreach ((string field, string? eventField, string? fixedValue) in named.OrderBy(n => n.Field, StringComparer.Ordinal))
         {
             FieldDeclaration declared = type.Field(field)
-                ?? throw new DomainException(
-                    $"It fills the field '{field}' of its parcel, which parcel type '{type.Name}' does not declare, so no parcel was created.");
-            if (!fields.TryGetValue(eventField, out string? carried))
-            {
-                throw new DomainException(
-                    $"It fills the field '{field}' of its parcel from the event field '{eventField}', which {cause} does not carry, so no parcel was created.");
-            }
+                ?? throw new DomainException(eventField is null
+                    ? $"It gives the field '{field}' of its parcel a fixed value, and parcel type '{type.Name}' does not declare that field, so no parcel was created."
+                    : $"It fills the field '{field}' of its parcel, which parcel type '{type.Name}' does not declare, so no parcel was created.");
 
             // An event read from the wire can carry a field with no value at all; the creation refuses it as empty.
-            string value = carried ?? string.Empty;
+            string value = eventField is null
+                ? fixedValue ?? string.Empty
+                : EventValue(field, eventField, fields, cause) ?? string.Empty;
             values.Add((field, declared.Kind switch
             {
                 FieldKinds.TextList => FieldValue.OfItems(value),
@@ -1787,6 +1792,13 @@ public sealed class TriggerLoop(
 
         return values;
     }
+
+    /// <summary>The value of <paramref name="eventField"/> in <paramref name="fields"/>, which fills <paramref name="field"/>; an event that does not carry it is refused.</summary>
+    private static string? EventValue(string field, string eventField, IReadOnlyDictionary<string, string> fields, string cause) =>
+        fields.TryGetValue(eventField, out string? carried)
+            ? carried
+            : throw new DomainException(
+                $"It fills the field '{field}' of its parcel from the event field '{eventField}', which {cause} does not carry, so no parcel was created.");
 
     /// <summary>
     /// Whether <paramref name="trigger"/> may create a parcel in the project for <paramref name="cause"/> under the hourly
