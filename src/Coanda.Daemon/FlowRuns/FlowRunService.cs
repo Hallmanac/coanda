@@ -47,8 +47,11 @@ namespace Coanda.Daemon.FlowRuns;
 /// its save, and decides again from what it read, so it refuses only with the rule that the flow run
 /// as it now stands breaks. Beside the registry check, a principal resolved from a session token
 /// (<see cref="Principal.Session"/>) records only on the flow run it is bound to, in that flow run's project,
-/// while that flow run, as the write fetched it, still expects its launch, and starts no flow run; every
-/// other principal, the runner's and the trigger loop's among them, passes that check untouched.
+/// while that flow run, as the write fetched it, still expects its launch, and starts no flow run. Nor does it
+/// move, route, or end the flow run it is bound to: a step's entry, a group's members and join, a member's end
+/// without an answer, a system step's dispatch, result, and outcome, a resume on an awaited event or derived parcels,
+/// a yield, and a flow run's end are the daemon's own, and a session principal is refused each. Every other
+/// principal, the runner's and the trigger loop's among them, passes those checks untouched.
 /// Once events replicate, two more rules hold whoever asks, both read through the store: a start or a follow
 /// on a claimed parcel is refused unless this node holds it (<see cref="ClaimDecider.RequireMayStart"/>), and
 /// every write to a flow run another node started is refused naming that node, since its origin advances it
@@ -118,9 +121,14 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
         return FlowRun.Create(started);
     }
 
-    /// <summary>Records the flow run entering <paramref name="step"/>: as a step, or as a group when the flow makes it a group step.</summary>
-    public Task<FlowRun> StartStepAsync(Principal principal, string project, Guid flowRunId, string step, CancellationToken cancellationToken) =>
-        WriteAsync<object>(
+    /// <summary>
+    /// Records the flow run entering <paramref name="step"/>: as a step, or as a group when the flow makes it a group step.
+    /// The daemon's own; a session principal, which would move its flow run to a step of its choosing, records none.
+    /// </summary>
+    public Task<FlowRun> StartStepAsync(Principal principal, string project, Guid flowRunId, string step, CancellationToken cancellationToken)
+    {
+        RefuseSession(principal, "moves its flow run to no step");
+        return WriteAsync<object>(
             "flow-run.step", principal, project, flowRunId,
             (flow, flowRun) => flow.Step(step) is { IsGroup: true }
                 ? FlowRunDecider.StartGroup(flow, flowRun, step, clock.GetUtcNow())
@@ -140,6 +148,7 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
                 }
             },
             cancellationToken);
+    }
 
     /// <summary>
     /// Records the current group visit entering every one of its members at once, refused, entering none, when the
@@ -273,26 +282,34 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
     /// <summary>
     /// Records the result <paramref name="systemStep"/> returned for the step <paramref name="step"/>; one of
     /// the five steps an earlier flow version names unprefixed is recorded by its prefixed name
-    /// (<see cref="UnprefixedSoftwareSteps.CurrentName"/>), as the visit reads it.
+    /// (<see cref="UnprefixedSoftwareSteps.CurrentName"/>), as the visit reads it. The daemon's own; a session principal
+    /// records none, since a session is an agent step's and a result a system step's.
     /// </summary>
     public Task<FlowRun> RecordResultAsync(
-        Principal principal, string project, Guid flowRunId, string step, string systemStep, JsonElement result, CancellationToken cancellationToken) =>
-        WriteAsync(
+        Principal principal, string project, Guid flowRunId, string step, string systemStep, JsonElement result, CancellationToken cancellationToken)
+    {
+        RefuseSession(principal, "records no system step's result, since a session is an agent step's");
+        return WriteAsync(
             "flow-run.result", principal, project, flowRunId,
             (flow, flowRun) => FlowRunDecider.Complete(flow, flowRun, step, UnprefixedSoftwareSteps.CurrentName(systemStep), result, clock.GetUtcNow()),
             (flowRun, completed) => flowRun.Apply(completed),
             cancellationToken);
+    }
 
     /// <summary>
     /// Records the id the system step <paramref name="step"/> is dispatched under, minted for this
-    /// dispatch, before the step is called; the flow run it returns holds that id on its current visit.
+    /// dispatch, before the step is called; the flow run it returns holds that id on its current visit. The daemon's own; a
+    /// session principal records none, since a session is an agent step's and a dispatch a system step's.
     /// </summary>
-    public Task<FlowRun> DispatchedAsync(Principal principal, string project, Guid flowRunId, string step, CancellationToken cancellationToken) =>
-        WriteAsync(
+    public Task<FlowRun> DispatchedAsync(Principal principal, string project, Guid flowRunId, string step, CancellationToken cancellationToken)
+    {
+        RefuseSession(principal, "records no system step's dispatch, since a session is an agent step's");
+        return WriteAsync(
             "flow-run.dispatch", principal, project, flowRunId,
             (flow, flowRun) => FlowRunDecider.Dispatch(flow, flowRun, step, clock.GetUtcNow()),
             (flowRun, dispatched) => flowRun.Apply(dispatched),
             cancellationToken);
+    }
 
     /// <summary>
     /// Records the outcome of the dispatch <paramref name="dispatchId"/> of the flow run's current
@@ -467,6 +484,7 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
         Principal principal, string project, Guid flowRunId, Guid eventId, string kind, long sequence, CancellationToken cancellationToken)
     {
         CommandRegistry.Require("flow-run.resume-on-event", principal);
+        RefuseSession(principal, "resumes no flow run, its own included");
         string tenant = Tenants.RequireProject(project);
         RequireBoundFlowRun(principal, tenant, flowRunId);
 
@@ -556,6 +574,7 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
         Principal principal, string project, Guid flowRunId, CancellationToken cancellationToken)
     {
         CommandRegistry.Require("flow-run.resume-on-derived-parcels", principal);
+        RefuseSession(principal, "resumes no flow run, its own included");
         string tenant = Tenants.RequireProject(project);
         RequireBoundFlowRun(principal, tenant, flowRunId);
 
@@ -612,12 +631,14 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
     /// Ends a running flow run with <paramref name="outcome"/>, releases its parcel, and closes the
     /// parcel when the flow run may: with <paramref name="closes"/>, the resolution the transition it
     /// ended through names, or with its flow's declared closing resolution when that is null. The
-    /// end, the release, and the close are saved together or not at all.
+    /// end, the release, and the close are saved together or not at all. The daemon's own; a session
+    /// principal, which would end its flow run with an outcome of its choosing, ends none.
     /// </summary>
     public Task<FlowRun> EndAsync(
         Principal principal, string project, Guid flowRunId, string outcome, string? closes, CancellationToken cancellationToken)
     {
         CommandRegistry.Require("flow-run.end", principal);
+        RefuseSession(principal, "ends no flow run, its own included");
         string tenant = Tenants.RequireProject(project);
         RequireBoundFlowRun(principal, tenant, flowRunId);
 
@@ -671,10 +692,13 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
 
     /// <summary>
     /// The daemon's stop of a live flow run this node started on a parcel another node's claim wins, as a stop
-    /// is, with a reason naming the winning node. It is refused while no other node's claim wins the parcel.
+    /// is, with a reason naming the winning node. It is refused while no other node's claim wins the parcel, and
+    /// to a session principal, whose Agent role the entry is open to, since a session stops no flow run.
     /// </summary>
-    public Task<FlowRun> YieldAsync(Principal principal, string project, Guid flowRunId, CancellationToken cancellationToken) =>
-        StoppingAsync(
+    public Task<FlowRun> YieldAsync(Principal principal, string project, Guid flowRunId, CancellationToken cancellationToken)
+    {
+        RefuseSession(principal, "stops no flow run, its own included");
+        return StoppingAsync(
             "flow-run.yield", principal, project, flowRunId,
             async (session, flowRun, token) =>
             {
@@ -685,6 +709,7 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
                         $"Flow run {Ids.Short(flowRun.Id)} is stopped for a lost claim only when another node's claim wins parcel {Ids.Short(parcel.Id)}, and none does.");
             },
             cancellationToken);
+    }
 
     private async Task<FlowRun> StoppingAsync(
         string entry,

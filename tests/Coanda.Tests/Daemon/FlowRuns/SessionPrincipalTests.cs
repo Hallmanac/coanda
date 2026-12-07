@@ -121,28 +121,62 @@ public sealed class SessionPrincipalTests
         Assert.Matches(WildcardPattern.ToRegex(rule + "*a flow run it starts is never its own*"), exception3.Message);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, await StatusAsync(daemon, access.Token, HttpMethod.Post, $"/flow-runs/{sibling.Id}/pause", new FlowRunPauseRequest(Project, "Not mine.")));
 
-        // Every flow run recording entry refuses another flow run in the service, beside the registry check.
+        // Every flow run recording entry a session may write refuses another flow run in the service, beside the
+        // registry check; the entries a session may never write refuse it whatever flow run they name.
         FlowRunService flowRuns = daemon.Services.GetRequiredService<FlowRunService>();
-        Principal principal = Principal.ForSession(new SessionBinding(Project, own.Id, await LaunchOfAsync(daemon, Project, own.Id)));
+        Guid launch = await LaunchOfAsync(daemon, Project, own.Id);
+        Principal principal = Principal.ForSession(new SessionBinding(Project, own.Id, launch));
         JsonElement value = JsonDocument.Parse("""{"verdict":"done","summary":"no"}""").RootElement.Clone();
-        Func<Task>[] writes =
+        string notThatFlowRun = $"*; flow run {Ids.Short(sibling.Id)} in project '{Project}' is not that flow run.";
+        string notThatProject = $"*; flow run {Ids.Short(own.Id)} in project '{Other}' is not that flow run.";
+        (Func<Task> Write, string Refusal)[] writes =
         [
-            () => flowRuns.StartStepAsync(principal, Project, sibling.Id, "build", None),
-            () => flowRuns.RespawnAsync(principal, Project, sibling.Id, "build", None),
-            () => flowRuns.SpawnedAsync(principal, Project, sibling.Id, "build", SoftwareAgents.Build.Hash, SoftwareAgents.Build.Model, [], None),
-            () => flowRuns.SessionOpenedAsync(principal, Project, sibling.Id, "build", Ids.New(), None),
-            () => flowRuns.RecordAnswerAsync(principal, Project, sibling.Id, "build", "build", Ids.New(), SoftwareAgents.Build.Hash, SoftwareAgents.Build.Model, value, Scripts.Usage(1), null, null, None),
-            () => flowRuns.RecordResultAsync(principal, Project, sibling.Id, "build", "open-pr", value, None),
-            () => flowRuns.PauseAsync(principal, Project, sibling.Id, "Not mine.", FlowRunLevers.PerformAgain("build"), None),
-            () => flowRuns.EndAsync(principal, Project, sibling.Id, "built", null, None),
-            () => flowRuns.EndAsync(principal, Other, own.Id, "built", null, None),
-            () => flowRuns.FollowAsync(principal, Project, own.Id, Single, None),
+            (() => flowRuns.RespawnAsync(principal, Project, sibling.Id, "build", None), notThatFlowRun),
+            (() => flowRuns.SpawnedAsync(principal, Project, sibling.Id, "build", SoftwareAgents.Build.Hash, SoftwareAgents.Build.Model, [], None), notThatFlowRun),
+            (() => flowRuns.SessionOpenedAsync(principal, Project, sibling.Id, "build", Ids.New(), None), notThatFlowRun),
+            (() => flowRuns.RecordAnswerAsync(principal, Project, sibling.Id, "build", "build", Ids.New(), SoftwareAgents.Build.Hash, SoftwareAgents.Build.Model, value, Scripts.Usage(1), null, null, None), notThatFlowRun),
+            (() => flowRuns.RecordUsageAsync(principal, Project, sibling.Id, "build", "build", Ids.New(), Scripts.Usage(1), None), notThatFlowRun),
+            (() => flowRuns.PauseAsync(principal, Project, sibling.Id, "Not mine.", FlowRunLevers.PerformAgain("build"), None), notThatFlowRun),
+            (() => flowRuns.PauseAsync(principal, Other, own.Id, "Not here.", FlowRunLevers.PerformAgain("build"), None), notThatProject),
+            (() => flowRuns.FollowAsync(principal, Project, own.Id, Single, None), "*; a flow run it starts is never its own, so it starts none."),
         ];
-        foreach (Func<Task> write in writes)
+        foreach ((Func<Task> write, string refusal) in writes)
         {
             DomainException refused = await Assert.ThrowsAsync<DomainException>(write);
             Assert.StartsWith(rule, refused.Message, StringComparison.Ordinal);
+            Assert.Matches(WildcardPattern.ToRegex(refusal), refused.Message);
         }
+
+        string bound = SessionScope.BoundRule(new SessionBinding(Project, own.Id, launch));
+        (Func<Task> Write, string Refusal)[] daemonsOwn =
+        [
+            (() => flowRuns.StartStepAsync(principal, Project, own.Id, "build", None), "it moves its flow run to no step."),
+            (() => flowRuns.StartStepAsync(principal, Project, sibling.Id, "build", None), "it moves its flow run to no step."),
+            (() => flowRuns.EndAsync(principal, Project, own.Id, "built", null, None), "it ends no flow run, its own included."),
+            (() => flowRuns.EndAsync(principal, Other, own.Id, "built", null, None), "it ends no flow run, its own included."),
+            (() => flowRuns.RecordResultAsync(principal, Project, own.Id, "build", "open-pr", value, None),
+                "it records no system step's result, since a session is an agent step's."),
+            (() => flowRuns.DispatchedAsync(principal, Project, own.Id, "build", None),
+                "it records no system step's dispatch, since a session is an agent step's."),
+            (() => flowRuns.EnterMembersAsync(principal, Project, own.Id, None), "it enters no group's members."),
+            (() => flowRuns.JoinAsync(principal, Project, own.Id, None), "it joins no group's answers."),
+            (() => flowRuns.UnansweredAsync(principal, Project, own.Id, "build", "build", "Not answered.", null, null, null, null, None),
+                "it records no member's end without an answer."),
+            (() => flowRuns.YieldAsync(principal, Project, own.Id, None), "it stops no flow run, its own included."),
+            (() => flowRuns.ResumeOnEventAsync(principal, Project, own.Id, Ids.New(), "pull-request-merged", 1, None),
+                "it resumes no flow run, its own included."),
+            (() => flowRuns.ResumeOnDerivedParcelsAsync(principal, Project, own.Id, None), "it resumes no flow run, its own included."),
+        ];
+        await SettledAsync(daemon, Project, own.Id);
+        int ownEvents = (await EventsAsync(daemon, Project, own.Id)).Count;
+        foreach ((Func<Task> write, string refusal) in daemonsOwn)
+        {
+            DomainException refused = await Assert.ThrowsAsync<DomainException>(write);
+            Assert.Equal($"{bound}; {refusal}", refused.Message);
+        }
+
+        // a refused write appends nothing, to its own flow run either
+        Assert.Equal(ownEvents, (await EventsAsync(daemon, Project, own.Id)).Count);
 
         // a refused write appends nothing
         Assert.Equal(siblingEvents, (await EventsAsync(daemon, Project, sibling.Id)).Count);
@@ -302,7 +336,7 @@ public sealed class SessionPrincipalTests
         // A write whose token resolved before the launch ended is refused on the flow run as it now stands.
         FlowRunService flowRuns = daemon.Services.GetRequiredService<FlowRunService>();
         int recorded = (await EventsAsync(daemon, Project, flowRun.Id)).Count;
-        DomainException exception = await Assert.ThrowsAsync<DomainException>(() => flowRuns.StartStepAsync(early, Project, flowRun.Id, "build", None));
+        DomainException exception = await Assert.ThrowsAsync<DomainException>(() => flowRuns.RespawnAsync(early, Project, flowRun.Id, "build", None));
         Assert.Matches(
             WildcardPattern.ToRegex($"A session's principal records only on flow run {Ids.Short(flowRun.Id)} in project '{Project}'*; that launch has ended, so it records nothing more."),
             exception.Message);
