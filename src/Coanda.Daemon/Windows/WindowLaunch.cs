@@ -98,13 +98,29 @@ public static class WindowLaunch
     }
 
     /// <summary>
-    /// The one shell line that starts the window: in a subshell, <see cref="SessionAccess.TokenVariable"/> and
-    /// <see cref="SessionAccess.HomeVariable"/> cleared, so <c>coa</c> inside the window never presents a session token
-    /// the shell it was run in carried, then <see cref="SessionAccess.ProjectVariable"/> set to
+    /// The variables the line clears before it starts the window: <see cref="SessionAccess.TokenVariable"/> and
+    /// <see cref="SessionAccess.HomeVariable"/>, so <c>coa</c> inside the window never presents a session token the
+    /// shell it was run in carried; <see cref="ClaudeCodeInvocation.EnvironmentFileVariable"/>, so the window's claude
+    /// does not source an agent step's script that removes the inbox variables it exports for itself; and
+    /// <see cref="ClaudeCodeInvocation.EnclosingSessionVariables"/>, so the window is not taken for a child of the
+    /// session it was launched from. <see cref="ClaudeCodeInvocation.ConfigDirectoryVariable"/> is left alone, since an
+    /// operator may set it on purpose to choose the login and settings their own sessions run under.
+    /// </summary>
+    public static IReadOnlyList<string> ClearedVariables { get; } =
+    [
+        SessionAccess.TokenVariable,
+        SessionAccess.HomeVariable,
+        ClaudeCodeInvocation.EnvironmentFileVariable,
+        .. ClaudeCodeInvocation.EnclosingSessionVariables,
+    ];
+
+    /// <summary>
+    /// The one shell line that starts the window: in a subshell, every one of <see cref="ClearedVariables"/> cleared,
+    /// then <see cref="SessionAccess.ProjectVariable"/> set to
     /// <paramref name="project"/> and <see cref="NodeHome.EnvironmentVariable"/> to <paramref name="home"/>, then
     /// <paramref name="executable"/> as an interactive session (not print mode) with the persona file appended to its
     /// system prompt, the recipe's model and effort, and its tools. The subshell leaves the shell the line is run in
-    /// with both variables as they were. Every path and value is quoted for a POSIX shell (<see cref="Quoted"/>).
+    /// with those variables as they were. Every path and value is quoted for a POSIX shell (<see cref="Quoted"/>).
     /// </summary>
     public static string Line(string executable, AgentDefinition agent, string personaPath, string home, string project)
     {
@@ -115,7 +131,7 @@ public static class WindowLaunch
         ArgumentException.ThrowIfNullOrWhiteSpace(project);
         string[] words =
         [
-            "(", "unset", SessionAccess.TokenVariable, $"{SessionAccess.HomeVariable};",
+            "(", "unset", .. ClearedVariables.SkipLast(1), $"{ClearedVariables[^1]};",
             $"{SessionAccess.ProjectVariable}={Quoted(project)}",
             $"{NodeHome.EnvironmentVariable}={Quoted(home)}",
             Quoted(executable),

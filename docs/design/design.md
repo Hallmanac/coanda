@@ -1019,7 +1019,12 @@ since the guard that makes confinement hold is installed only for an agent step'
 The line runs in a subshell that first clears `COANDA_SESSION_TOKEN` and `COANDA_SESSION_HOME`, then
 sets `COANDA_PROJECT` to the project and `COANDA_HOME` to the node home, so `coa` inside the window
 reaches the same daemon and project as the node's owner even when the shell that runs the line carries
-an agent step's session token; the subshell leaves that shell's own variables as they were. It starts
+an agent step's session token. The same subshell clears `CLAUDE_ENV_FILE`, whose script would remove
+the inbox variables the window's claude exports for itself and leave `coa window attach` nothing to
+find, and the variables an enclosing Claude Code session sets for itself (such as `CLAUDECODE` and
+`CLAUDE_CODE_SESSION_ID`), so the window is not taken for that session's child. It leaves
+`CLAUDE_CONFIG_DIR` alone, since an operator may set it on purpose. The subshell leaves the shell that
+runs the line with its own variables as they were. It starts
 the node's claude executable (the node configuration's `claudeExecutable` as the daemon resolves it,
 or `claude`) as an interactive session with the recipe's model and effort, its tools mapped as an
 agent step's are, and its persona appended to the system prompt from an owner-only file under

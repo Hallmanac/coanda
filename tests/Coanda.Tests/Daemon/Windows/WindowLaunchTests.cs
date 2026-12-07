@@ -216,7 +216,9 @@ public sealed class WindowLaunchTests : IAsyncLifetime
         string line = WindowLaunch.Line("/opt/it's here/claude", Recipe, "/h o'me/windows/alpha/persona.md", "/h o'me", Alpha);
 
         Assert.Equal(
-            "( unset COANDA_SESSION_TOKEN COANDA_SESSION_HOME; "
+            "( unset COANDA_SESSION_TOKEN COANDA_SESSION_HOME CLAUDE_ENV_FILE CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID "
+            + "CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN CLAUDE_EFFORT CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_SESSION_ATTENDED "
+            + "CLAUDE_CODE_EXECPATH CLAUDE_PID AI_AGENT; "
             + "COANDA_PROJECT='alpha' COANDA_HOME='/h o'\\''me' '/opt/it'\\''s here/claude' --append-system-prompt-file '/h o'\\''me/windows/alpha/persona.md' "
             + "--model 'opus[1m]' --effort 'high' --tools 'Read,Glob,Grep' )",
             line);

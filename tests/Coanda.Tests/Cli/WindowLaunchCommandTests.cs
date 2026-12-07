@@ -6,6 +6,7 @@ using Coanda.Daemon;
 using Coanda.Daemon.Api;
 using Coanda.Daemon.Definitions;
 using Coanda.Daemon.Executors;
+using Coanda.Daemon.Executors.ClaudeCode;
 using Coanda.Daemon.Windows;
 using Coanda.Tests.Daemon;
 using Coanda.Tests.Daemon.Windows;
@@ -71,6 +72,9 @@ public sealed class WindowLaunchCommandTests
                         $"home={home.Path}",
                         "token=unset",
                         "session-home=unset",
+                        "environment-file=unset",
+                        "enclosing-session=unset",
+                        "config-directory=/a/config/directory",
                     ],
                     recorded);
             }
@@ -128,10 +132,12 @@ public sealed class WindowLaunchCommandTests
 
     /// <summary>
     /// Runs <paramref name="line"/> through <c>eval</c> in a POSIX shell whose environment holds a session token and
-    /// names <paramref name="sessionHome"/> as its session home, as an agent step's session does, after writing at
+    /// names <paramref name="sessionHome"/> as its session home, and which also names an environment file, carries an
+    /// enclosing session's id, and names a config directory, as an agent step's session does, after writing at
     /// <paramref name="executable"/> a script that records its arguments, then the project, home, session token,
-    /// and session home it was started with, one per line, to <paramref name="record"/>. The shell then prints its own
-    /// session token and session home, which the line must leave as they were.
+    /// session home, environment file, enclosing session id, and config directory it was started with, one per line,
+    /// to <paramref name="record"/>. The shell then prints its own session token, session home, and environment file,
+    /// which the line must leave as they were.
     /// </summary>
     [UnsupportedOSPlatform("windows")]
     private static async Task<IReadOnlyList<string>> RunLineAsync(string executable, string line, string sessionHome, string record)
@@ -141,15 +147,16 @@ public sealed class WindowLaunchCommandTests
             executable,
             $$"""
             #!/bin/sh
-            { printf '%s\n' "$@"; printf 'project=%s\n' "$COANDA_PROJECT"; printf 'home=%s\n' "$COANDA_HOME"; printf 'token=%s\n' "${{{SessionAccess.TokenVariable}}-unset}"; printf 'session-home=%s\n' "${{{SessionAccess.HomeVariable}}-unset}"; } > {{WindowLaunch.Quoted(record)}}
+            { printf '%s\n' "$@"; printf 'project=%s\n' "$COANDA_PROJECT"; printf 'home=%s\n' "$COANDA_HOME"; printf 'token=%s\n' "${{{SessionAccess.TokenVariable}}-unset}"; printf 'session-home=%s\n' "${{{SessionAccess.HomeVariable}}-unset}"; printf 'environment-file=%s\n' "${{{ClaudeCodeInvocation.EnvironmentFileVariable}}-unset}"; printf 'enclosing-session=%s\n' "${CLAUDE_CODE_SESSION_ID-unset}"; printf 'config-directory=%s\n' "${{{ClaudeCodeInvocation.ConfigDirectoryVariable}}-unset}"; } > {{WindowLaunch.Quoted(record)}}
 
             """,
             None);
         File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
         const string Token = "a-session-token";
+        const string EnvironmentFile = "/an/inbox-variables.sh";
         var start = new ProcessStartInfo("/bin/sh") { UseShellExecute = false, RedirectStandardOutput = true };
-        string after = $"printf '%s\\n' \"${{{SessionAccess.TokenVariable}}}\" \"${{{SessionAccess.HomeVariable}}}\"";
+        string after = $"printf '%s\\n' \"${{{SessionAccess.TokenVariable}}}\" \"${{{SessionAccess.HomeVariable}}}\" \"${{{ClaudeCodeInvocation.EnvironmentFileVariable}}}\"";
         foreach (string argument in new[] { "-c", $"eval \"$1\" && {after}", "sh", line })
         {
             start.ArgumentList.Add(argument);
@@ -157,13 +164,16 @@ public sealed class WindowLaunchCommandTests
 
         start.Environment[SessionAccess.TokenVariable] = Token;
         start.Environment[SessionAccess.HomeVariable] = sessionHome;
+        start.Environment[ClaudeCodeInvocation.EnvironmentFileVariable] = EnvironmentFile;
+        start.Environment["CLAUDE_CODE_SESSION_ID"] = "an-enclosing-session";
+        start.Environment[ClaudeCodeInvocation.ConfigDirectoryVariable] = "/a/config/directory";
         start.Environment.Remove(SessionAccess.ProjectVariable);
         start.Environment.Remove(NodeHome.EnvironmentVariable);
         using Process shell = Process.Start(start) ?? throw new InvalidOperationException("The shell did not start.");
         string printed = await shell.StandardOutput.ReadToEndAsync(None);
         await shell.WaitForExitAsync(None);
         Assert.Equal(0, shell.ExitCode);
-        Assert.Equal($"{Token}\n{sessionHome}\n", printed);
+        Assert.Equal($"{Token}\n{sessionHome}\n{EnvironmentFile}\n", printed);
         return [.. (await File.ReadAllTextAsync(record, None)).Split('\n', StringSplitOptions.RemoveEmptyEntries)];
     }
 }
