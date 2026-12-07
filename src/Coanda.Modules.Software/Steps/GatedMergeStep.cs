@@ -9,7 +9,7 @@ using Coanda.Sdk.Contract;
 namespace Coanda.Modules.Software.Steps;
 
 /// <summary>
-/// The module's pre-approved merge: it inspects the pull request the task's <c>pull-request</c>
+/// The module's gated merge, which the shipped merge flow runs once a person answers its hold: it inspects the pull request the task's <c>pull-request</c>
 /// field names and merges exactly the head it inspected. A pull request already merged answers
 /// <see cref="MergedVerdict"/> with GitHub's commit before anything read from its state or from the
 /// recorded head is checked, so a step performed again after a merge that was not recorded makes no

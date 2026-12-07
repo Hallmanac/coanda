@@ -54,7 +54,7 @@ not built. Replication has two scopes: a project's tenant replicates to the proj
 tenant never leaves the node. Owner-scope and module-scope definitions are held in the node tenant
 only, and fleet replication of owner scope to the owner's other nodes is not built (sections 6 and 9).
 Kept in the software engineering module rather than the kernel (section 14.10): worktree per build,
-two-lens fresh-context review as the build flow's two reviewer agents, and the pre-approved gated merge with the head-commit guard. Decisions and lessons
+two-lens fresh-context review as the build flow's two reviewer agents, and the gated merge with the head-commit guard, which runs after a person's go. Decisions and lessons
 are kept too, but not as kernel behaviour: each is a parcel of its own type, the decision type and
 the lesson type, which the bundled record module ships, and recording, superseding, and distilling
 them are flows (decision 833d8902).
@@ -795,8 +795,14 @@ complete, while a flow bound to refine, the stage it is created at, would not be
 objective and criteria to leave refine, a PR to leave build. The build flow ends when its pull
 request opens: it opens the PR,
 moves the task to review, and ends with the outcome pr-opened. The merge is its own flow that
-follows, performing the gated merge with the head-commit guard and closing the task as completed as
-its ending act. QA is a flow that follows the build flow's pr-opened outcome on the same
+follows. It first waits for a person, at a wait-for-human step whose lever says where to read the pull
+request, and goes on only when that person resumes it with the answer `merge`; it then performs the
+gated merge with the head-commit guard and closes the task as completed as its ending act. A person who
+does not want the merge stops its flow run there (`coa flow-run stop`), which leaves the task open in
+review and its pull request unmerged. A stopped flow run cannot be resumed, so a later merge through
+Coanda takes moving the task back to build, which runs a new build flow run that a new merge follows.
+The hold takes no answer that ends the flow run, because every end of the merge flow closes the task.
+QA is a flow that follows the build flow's pr-opened outcome on the same
 parcel, with its own depth cap and the chain's budget, and the merge flow follows QA's passing
 outcome where a project runs QA, or pr-opened where it does not, so the PR waits on QA by chaining.
 A flow bound to review starts only when a person moves the parcel there, never when the build
@@ -1131,8 +1137,8 @@ reach Coanda through a module, in both directions: inbound, the module reports e
 stage-to-status mapping is one of the module's replicated per-project settings (decision 30327d72),
 not a field of the parcel type. Coanda is the truth in both directions.
 
-The pre-approved merge is Coanda's own, the software engineering module's gated-merge step (section
-14.10): inspect the PR, then merge with the head-commit guard
+The merge is Coanda's own, the software engineering module's gated-merge step (section 14.10), which
+the shipped merge flow runs after a person's go (section 8): inspect the PR, then merge with the head-commit guard
 and the skew check. GitHub's auto-merge feature is not used, because it would merge a head pushed
 after the last inspection.
 
