@@ -6,14 +6,21 @@ namespace Coanda.Cli.Commands;
 
 /// <summary>
 /// What <c>coa attention list</c> asks the daemon and prints, as plain text built from the daemon's views
-/// alone, so a test over the endpoint can read exactly what a person would: the paused flow runs and held parcels in
-/// one table, then, under a heading of their own, the follows held after a failed start in another. Every row and
+/// alone, so a test over the endpoint can read exactly what a person would: the paused flow runs in one table, then,
+/// under a heading of their own, the parcels held because a blocker closed without releasing them in another, then,
+/// under a heading of their own, the follows held after a failed start in a third. Every row and
 /// sentence it returns has its control characters escaped; the command escapes the row's cells as markup where it
 /// prints them.
 /// </summary>
 internal static class AttentionRendering
 {
     public static readonly string[] Columns = ["Project", "Flow run", "Parcel", "Title", "Flow", "Step", "Reason", "Lever", "Paused"];
+
+    /// <summary>The columns of the held parcels' table.</summary>
+    public static readonly string[] ParcelColumns = ["Project", "Parcel", "Title", "Stage", "Flow", "Not released by", "Still open", "Lever", "Held"];
+
+    /// <summary>The heading line printed above the held parcels' table.</summary>
+    public const string ParcelHeading = "Parcels held because a parcel blocking them closed without releasing them:";
 
     /// <summary>The columns of the held follows' table.</summary>
     public static readonly string[] HeldColumns = ["Project", "Parcel", "Title", "Flow", "Follows flow run", "Failure", "Failed", "Tried again"];
@@ -25,7 +32,7 @@ internal static class AttentionRendering
     public const int UnwrappedWidth = 1000;
 
     /// <summary>The columns holding free text, which wrap in a narrow terminal; every other column keeps to one line.</summary>
-    private static readonly string[] Free = ["Title", "Reason", "Lever", "Failure", "Tried again"];
+    private static readonly string[] Free = ["Title", "Reason", "Lever", "Failure", "Tried again", "Not released by", "Still open"];
 
     /// <summary>Whether <paramref name="column"/> holds free text, and so may wrap.</summary>
     public static bool Wraps(string column) => Free.Contains(column, StringComparer.Ordinal);
@@ -39,9 +46,7 @@ internal static class AttentionRendering
     public static string[] Row(AttentionView entry) => Escaped(
     [
         entry.Project,
-        entry.FlowRunId is Guid flowRun
-            ? Ids.Short(flowRun)
-            : "(held)",
+        Ids.Short(entry.FlowRunId),
         Ids.Short(entry.ParcelId),
         entry.ParcelTitle,
         entry.FlowName,
@@ -50,6 +55,31 @@ internal static class AttentionRendering
         entry.Lever,
         entry.PausedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
     ]);
+
+    /// <summary>
+    /// The row of a held parcel, or null for a held entry of any other kind. Its blockers that will not release it are
+    /// each given with why, or, for a hold recorded before the hold kept its blockers, the reason the hold recorded; and
+    /// the entry's other blockers not yet closed by their short ids, or "none".
+    /// </summary>
+    public static string[]? ParcelRow(HeldView entry) =>
+        entry is { Kind: HeldView.ParcelKind, Parcel: { } parcel }
+            ? Escaped(
+            [
+                entry.Project,
+                Ids.Short(entry.ParcelId),
+                entry.ParcelTitle,
+                parcel.Stage,
+                parcel.Flow,
+                parcel.NotReleasing.Count == 0
+                    ? parcel.Reason
+                    : string.Join("; ", parcel.NotReleasing.Select(b => b.Why)),
+                parcel.StillOpen.Count == 0
+                    ? "none"
+                    : string.Join(", ", parcel.StillOpen.Select(Ids.Short)),
+                parcel.Lever,
+                parcel.HeldAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
+            ])
+            : null;
 
     /// <summary>
     /// The row of a held follow, or null for a held entry of a kind this command does not know, which it leaves out.
@@ -70,13 +100,13 @@ internal static class AttentionRendering
             : null;
 
     /// <summary>
-    /// The sentence printed in place of the first table when no flow run is paused and no parcel is held but follows
-    /// are held after a failed start, in <paramref name="project"/> when one was named.
+    /// The sentence printed in place of the first table when no flow run is paused but a parcel or a follow is held, in
+    /// <paramref name="project"/> when one was named.
     /// </summary>
     public static string NothingPaused(string? project) =>
         project is null
-            ? "No flow run on this node is paused and no parcel is held."
-            : $"No flow run in project '{Printable.Text(project.Trim())}' is paused on this node and no parcel there is held.";
+            ? "No flow run on this node is paused."
+            : $"No flow run in project '{Printable.Text(project.Trim())}' is paused on this node.";
 
     /// <summary>The sentence printed when nothing at all needs a person, in <paramref name="project"/> when one was named.</summary>
     public static string Nothing(string? project) =>

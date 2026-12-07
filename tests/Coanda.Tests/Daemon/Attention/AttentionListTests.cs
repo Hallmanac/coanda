@@ -144,6 +144,53 @@ public sealed class AttentionListTests
         return (parcel.Id, followed.Id);
     }
 
+    /// <summary>The type version hash <see cref="HeldParcelAsync"/> gives the blocker this node does not hold.</summary>
+    internal const string UnheldTypeHash = "0123456789abcdef";
+
+    /// <summary>
+    /// What <see cref="HeldParcelAsync"/> writes: the held parcel, the blocker closed as abandoned, the blocker closed under
+    /// a type version this node does not hold (which this node holds no record of), and the blocker still open.
+    /// </summary>
+    internal sealed record HeldParcelSeed(Guid ParcelId, Guid Abandoned, Guid Unheld, Guid Open);
+
+    /// <summary>
+    /// Adds a parcel titled <paramref name="title"/> in <paramref name="project"/>, blocked at its entry into build by
+    /// three parcels, and records it as the trigger loop does once one of them closed without releasing it: held at
+    /// <paramref name="heldAt"/> because one blocker closed as abandoned and another closed under a type version this
+    /// node does not hold, while the third is still open.
+    /// </summary>
+    internal static async Task<HeldParcelSeed> HeldParcelAsync(
+        IDocumentStore store, TimeProvider clock, string project, string title, DateTimeOffset heldAt)
+    {
+        var parcels = new ParcelService(store, clock);
+        Parcel abandoned = await parcels.AddAsync(Owner, project, "task", $"Abandoned blocker of '{title}'", null, None);
+        await parcels.CloseAsync(Owner, project, abandoned.Id, "abandoned", "Dropped", None);
+        Parcel open = await parcels.AddAsync(Owner, project, "task", $"Open blocker of '{title}'", null, None);
+        Parcel held = await parcels.AddAsync(Owner, project, "task", title, null, None);
+        Guid unheld = Ids.New();
+        RefusingBlocker[] refusing =
+        [
+            new(abandoned.Id, "abandoned", abandoned.TypeHash, "task"),
+            new(unheld, "completed", UnheldTypeHash, null),
+        ];
+
+        await using IDocumentSession session = store.LightweightSession(project);
+        IReadOnlyList<IEvent> events = await session.Events.FetchStreamAsync(held.Id, token: None);
+        session.Store(new HeldParcel
+        {
+            Id = held.Id,
+            Version = events[^1].Version,
+            Stage = "build",
+            Flow = "build",
+            Reason = $"It entered 'build', whose flow 'build' starts only once every parcel blocking it releases it, and {string.Join("; ", refusing.Select(r => r.Why))}, so the flow will not start on its own.",
+            Blockers = [abandoned.Id, unheld, open.Id],
+            Refusing = [.. refusing],
+            HeldAt = heldAt,
+        });
+        await session.SaveChangesAsync(None);
+        return new HeldParcelSeed(held.Id, abandoned.Id, unheld, open.Id);
+    }
+
     private static async Task<IReadOnlyList<Guid>> HeldAsync(AttentionService attention, Principal principal, string? project) =>
         [.. (await attention.HeldFollowsAsync(principal, project, None)).Select(f => f.ParcelId)];
 
@@ -154,7 +201,7 @@ public sealed class AttentionListTests
     }
 
     private static async Task<IReadOnlyList<Guid>> ListedAsync(AttentionService attention, Principal principal, string? project) =>
-        [.. (await attention.ListAsync(principal, project, None)).Select(p => p.FlowRunId ?? p.ParcelId)];
+        [.. (await attention.ListAsync(principal, project, None)).Select(p => p.FlowRunId)];
 
     [Fact]
     public async Task With_no_project_named_every_paused_flow_run_of_every_project_is_listed_oldest_pause_first_with_its_fields()
@@ -392,6 +439,46 @@ public sealed class AttentionListTests
         Assert.StartsWith(SessionScope.BoundRule(binding), sessionRefused.Message, StringComparison.Ordinal);
 
         Assert.Equal([alpha, beta], await HeldAsync(attention, Owner, null));
+    }
+
+    [Fact]
+    public async Task A_held_parcel_is_listed_apart_from_the_paused_flow_runs_with_its_blockers_under_the_same_project_rules()
+    {
+        using var temp = new TemporaryHome();
+        await using IDocumentStore store = await SeededStore.OpenAsync(temp.Home.DatabasePath, SoftwareDefinitions.All);
+        var clock = new Clock();
+        Seeded seeded = await SeedAsync(store, clock);
+        HeldParcelSeed alpha = await HeldParcelAsync(store, clock, Alpha, "Held in alpha", Start.AddMinutes(50));
+        HeldParcelSeed beta = await HeldParcelAsync(store, clock, Beta, "Held in beta", Start.AddMinutes(40));
+        var attention = new AttentionService(store);
+
+        IReadOnlyList<HeldParcelEntry> held = await attention.HeldParcelsAsync(Owner, null, None);
+        Assert.Equal([beta.ParcelId, alpha.ParcelId], held.Select(h => h.ParcelId));
+        HeldParcelEntry first = held[0];
+        Assert.Equal((Beta, "Held in beta", "build", "build", Start.AddMinutes(40)), (first.Project, first.ParcelTitle, first.Stage, first.Flow, first.HeldAt));
+        Assert.Equal([beta.Abandoned, beta.Unheld], first.Refusing.Select(r => r.Id));
+        Assert.Equal("abandoned", first.Refusing[0].Resolution);
+        Assert.Equal(
+            $"{Ids.Short(beta.Unheld)} is closed as 'completed' under type version {UnheldTypeHash}, which this node does not hold",
+            first.Refusing[1].Why);
+        Assert.Equal([beta.Open], first.StillOpen);
+        Assert.Equal($"Start flow 'build' on the parcel by hand (coa flow start build --parcel {Ids.Short(beta.ParcelId)} --project {Beta}), or close the parcel.", first.Lever);
+
+        // Neither the paused flow runs' list nor the held follows' holds a held parcel.
+        Assert.Equal([seeded.Early, seeded.Middle, seeded.Late], await ListedAsync(attention, Owner, null));
+        Assert.Empty(await attention.HeldFollowsAsync(Owner, null, None));
+
+        // A blocker still open when the hold was recorded leaves the list once this node holds it as closed.
+        await new ParcelService(store, clock).CloseAsync(Owner, Alpha, alpha.Open, "completed", "Done", None);
+        Assert.Empty((await attention.HeldParcelsAsync(Owner, Alpha, None)).Single().StillOpen);
+
+        Assert.Equal([alpha.ParcelId], (await attention.HeldParcelsAsync(Owner, Alpha, None)).Select(h => h.ParcelId));
+        await ProjectServices.Software(store, clock).SetModulesAsync(Owner, Beta, [], None);
+        Assert.Equal([alpha.ParcelId], (await attention.HeldParcelsAsync(Software, null, None)).Select(h => h.ParcelId));
+        await Assert.ThrowsAsync<DomainException>(() => attention.HeldParcelsAsync(Software, Beta, None));
+        Principal session = Principal.ForSession(new SessionBinding(Beta, seeded.Middle, Ids.New()));
+        Assert.Equal([beta.ParcelId], (await attention.HeldParcelsAsync(session, null, None)).Select(h => h.ParcelId));
+        await Assert.ThrowsAsync<DomainException>(() => attention.HeldParcelsAsync(session, Alpha, None));
     }
 
     [Fact]

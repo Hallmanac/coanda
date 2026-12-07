@@ -146,6 +146,75 @@ public sealed class AttentionApiTests
         await daemon.StopAsync(None);
     }
 
+    [Fact]
+    public async Task A_held_parcel_is_answered_apart_from_the_paused_flow_runs_with_its_blockers_and_lever_under_the_project_rules()
+    {
+        using var temp = new TemporaryHome();
+        AttentionListTests.Seeded seeded;
+        AttentionListTests.HeldParcelSeed alpha;
+        AttentionListTests.HeldParcelSeed beta;
+        DateTimeOffset heldAt = new(2026, 11, 20, 9, 40, 0, TimeSpan.Zero);
+        await using (IDocumentStore store = await SeededStore.OpenAsync(temp.Home.DatabasePath, SoftwareDefinitions.All))
+        {
+            var clock = new AttentionListTests.Clock();
+            seeded = await AttentionListTests.SeedAsync(store, clock, withRunning: false);
+            alpha = await AttentionListTests.HeldParcelAsync(store, clock, Alpha, "Held in alpha", heldAt);
+            beta = await AttentionListTests.HeldParcelAsync(store, clock, Beta, "Held in beta", heldAt.AddMinutes(5));
+            await ProjectServices.Software(store, clock).SetModulesAsync(Principal.LocalOwner, Beta, [], None);
+        }
+
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, None);
+        using var client = new DaemonClient(temp.Home);
+
+        List<HeldView> all = await client.GetAsync<List<HeldView>>("/attention/held", None);
+        Assert.Equal([alpha.ParcelId, beta.ParcelId], all.Select(h => h.ParcelId));
+        HeldView held = all[0];
+        Assert.Equal((HeldView.ParcelKind, Alpha, "Held in alpha"), (held.Kind, held.Project, held.ParcelTitle));
+        Assert.Null(held.Follow);
+        HeldParcelView parcel = Assert.IsType<HeldParcelView>(held.Parcel);
+        Assert.Equal(("build", "build", heldAt), (parcel.Stage, parcel.Flow, parcel.HeldAt));
+        Assert.Equal([alpha.Abandoned, alpha.Unheld], parcel.NotReleasing.Select(b => b.ParcelId));
+        HeldBlockerView abandoned = parcel.NotReleasing[0];
+        Assert.Equal(("abandoned", true), (abandoned.Resolution, abandoned.TypeVersionHeld));
+        Assert.Equal($"{Ids.Short(alpha.Abandoned)} is closed as 'abandoned', which its type 'task' does not list as releasing", abandoned.Why);
+        HeldBlockerView unheld = parcel.NotReleasing[1];
+        Assert.Equal(("completed", AttentionListTests.UnheldTypeHash, false), (unheld.Resolution, unheld.TypeHash, unheld.TypeVersionHeld));
+        Assert.Contains("which this node does not hold", unheld.Why, StringComparison.Ordinal);
+        Assert.Equal([alpha.Open], parcel.StillOpen);
+        Assert.Equal($"Start flow 'build' on the parcel by hand (coa flow start build --parcel {Ids.Short(alpha.ParcelId)} --project {Alpha}), or close the parcel.", parcel.Lever);
+
+        Assert.Equal([alpha.ParcelId], (await client.GetAsync<List<HeldView>>($"/attention/held?project={Alpha}", None)).Select(h => h.ParcelId));
+        Assert.Equal([beta.ParcelId], (await client.GetAsync<List<HeldView>>($"/attention/held?project={Beta}", None)).Select(h => h.ParcelId));
+
+        // The paused flow runs are answered as before, with no held parcel among them.
+        List<AttentionView> paused = await client.GetAsync<List<AttentionView>>("/attention", None);
+        Assert.Equal([seeded.Early, seeded.Middle, seeded.Late], paused.Select(v => v.FlowRunId));
+        Assert.DoesNotContain(paused, v => v.ParcelId == alpha.ParcelId || v.ParcelId == beta.ParcelId);
+
+        // On the wire, the entry names its kind and keeps a held parcel's members in a member of their own.
+        using var http = new HttpClient { BaseAddress = new Uri(daemon.Info.BaseAddress) };
+        (HttpStatusCode status, string body) = await SendAsync(http, daemon.Info.Token, $"/attention/held?project={Alpha}");
+        Assert.Equal(HttpStatusCode.OK, status);
+        using JsonDocument wire = JsonDocument.Parse(body);
+        JsonElement entry = Assert.Single(wire.RootElement.EnumerateArray());
+        Assert.Equal(["kind", "project", "parcelId", "parcelTitle", "parcel"], entry.EnumerateObject().Select(p => p.Name));
+        Assert.Equal("parcel", entry.GetProperty("kind").GetString());
+        Assert.Equal(
+            ["stage", "flow", "notReleasing", "stillOpen", "reason", "lever", "heldAt"],
+            entry.GetProperty("parcel").EnumerateObject().Select(p => p.Name));
+
+        // A module's token is answered only for the projects its module is switched on for.
+        string token = await daemon.Services.GetRequiredService<ModuleTokens>().MintAsync(SoftwareSteps.Module, None);
+        (HttpStatusCode moduleStatus, string moduleBody) = await SendAsync(http, token, "/attention/held");
+        Assert.Equal(HttpStatusCode.OK, moduleStatus);
+        Assert.Equal([alpha.ParcelId], JsonSerializer.Deserialize<List<HeldView>>(moduleBody, JsonSerializerOptions.Web)?.Select(h => h.ParcelId));
+        (HttpStatusCode refusedStatus, string refused) = await SendAsync(http, token, $"/attention/held?project={Beta}");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refusedStatus);
+        Assert.Equal(ModuleNode.NotSwitchedOn(SoftwareSteps.Module, Beta), JsonSerializer.Deserialize<ErrorView>(refused, JsonSerializerOptions.Web)?.Error);
+
+        await daemon.StopAsync(None);
+    }
+
     /// <summary>The message the daemon's start of a held follow fails with in these tests.</summary>
     internal const string DaemonFailure = "The daemon could not start the held follow.";
 
