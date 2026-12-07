@@ -1011,8 +1011,23 @@ The window: an interactive session in the project home holding the owner princip
 primary surface. It reads, rules, and starts; it never drives a lifecycle a flow run is driving, and it
 spawns nothing itself (discovery, challenge, walks are flows whose flow runs the daemon runs). Its
 recipe is a stored agent definition: a hand edit is a draft and a publish, a regeneration is a draft
-to diff. The courier is a trigger on attention events bound to a deliver-to-window system step,
-pushing into the window's live session through the vendor's inbound channel, with the batching wait
+to diff. `coa window launch` prints the one POSIX shell line that starts the window from that recipe,
+the published agent named `window` the project resolves as an agent step resolves its agent, and
+refuses with a sentence, printing no line, when the project resolves none, when the recipe's vendor is
+not `claude-code`, when its model or effort is not a plain token, or when it declares itself confined,
+since the guard that makes confinement hold is installed only for an agent step's headless session.
+The line sets `COANDA_PROJECT` to the project and `COANDA_HOME` to the node home and sets no session
+token, so `coa` inside the window reaches the same daemon and project as the node's owner. It starts
+the node's claude executable (the node configuration's `claudeExecutable` as the daemon resolves it,
+or `claude`) as an interactive session with the recipe's model and effort, its tools mapped as an
+agent step's are, and its persona appended to the system prompt from an owner-only file under
+`windows/<project>/` in the node home, rewritten on every launch. It passes no settings document,
+permission mode, setting sources, or credential profile: the window runs under the operator's own
+Claude Code settings and login. The window is not given the recipe's skills or MCP servers, and the
+command says so on standard error when the recipe names skills, beside the recipe's version, content
+hash, and the scope it resolved from; the line alone goes to standard output. The courier is a
+trigger on attention events bound to a deliver-to-window system step, pushing into the window's live
+session through the vendor's inbound channel, with the batching wait
 and the bypass list as binding parameters. A person makes a session the window of a project with `coa window attach`,
 run from inside that session: the CLI asks the executor's adapter for the inbox the session exports,
 and the daemon keeps its address and token in the node tenant alone, never in a project's events.
