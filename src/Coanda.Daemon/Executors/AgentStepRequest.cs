@@ -26,4 +26,10 @@ public sealed record AgentStepRequest(
     /// the session; null when the launch recorded none, and nothing is then compared.
     /// </summary>
     public IReadOnlyList<LaunchedSkill>? LaunchedSkills { get; init; }
+
+    /// <summary>
+    /// The folder under <see cref="WorkingDirectory"/> the session's own files go into: <see cref="SessionFolder.Root"/>
+    /// for an agent step that is no group's member, and a folder of its own for a member of a group visit.
+    /// </summary>
+    public SessionFolder Folder { get; init; } = SessionFolder.Root;
 }

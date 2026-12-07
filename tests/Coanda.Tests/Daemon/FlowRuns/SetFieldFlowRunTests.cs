@@ -455,7 +455,7 @@ public sealed class SetFieldFlowRunTests
         }
 
         public async ValueTask<SessionHandle> SpawnAsync(
-            AgentDefinition agent, string context, string workingDirectory, SpawnCaps caps, AnswerSchema answerSchema, CredentialProfile? credentialProfile, SessionAccess? access, IReadOnlyList<SessionSkill> skills, CancellationToken cancellationToken)
+            AgentDefinition agent, string context, string workingDirectory, SpawnCaps caps, AnswerSchema answerSchema, CredentialProfile? credentialProfile, SessionAccess? access, IReadOnlyList<SessionSkill> skills, SessionFolder folder, CancellationToken cancellationToken)
         {
             string record = await File.ReadAllTextAsync(Path.Combine(workingDirectory, ".coanda", "parcel.md"), cancellationToken);
             lock (seen)
@@ -463,7 +463,7 @@ public sealed class SetFieldFlowRunTests
                 seen.Add((agent.Name, context, record));
             }
 
-            return await inner.SpawnAsync(agent, context, workingDirectory, caps, answerSchema, credentialProfile, access, skills, cancellationToken);
+            return await inner.SpawnAsync(agent, context, workingDirectory, caps, answerSchema, credentialProfile, access, skills, folder, cancellationToken);
         }
 
         public ValueTask<CollectedAnswer> CollectAsync(SessionHandle handle, CancellationToken cancellationToken) => inner.CollectAsync(handle, cancellationToken);

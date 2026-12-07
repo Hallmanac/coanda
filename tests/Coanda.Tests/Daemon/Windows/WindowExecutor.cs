@@ -108,8 +108,9 @@ internal sealed class WindowExecutor(ScriptedExecutor scripted) : IAgentExecutor
         CredentialProfile? credentialProfile,
         SessionAccess? access,
         IReadOnlyList<SessionSkill> skills,
+        SessionFolder folder,
         CancellationToken cancellationToken) =>
-        scripted.SpawnAsync(agent, context, workingDirectory, caps, answerSchema, credentialProfile, access, skills, cancellationToken);
+        scripted.SpawnAsync(agent, context, workingDirectory, caps, answerSchema, credentialProfile, access, skills, folder, cancellationToken);
 
     public ValueTask<CollectedAnswer> CollectAsync(SessionHandle handle, CancellationToken cancellationToken) =>
         scripted.CollectAsync(handle, cancellationToken);

@@ -153,11 +153,26 @@ public sealed class ClaudeCodeExecutor : IAgentExecutor
         CancellationToken cancellationToken) =>
         SpawnAsync(agent, context, workingDirectory, caps, answerSchema, credentialProfile, access, [], cancellationToken);
 
+    /// <summary>A spawn whose session files are in <see cref="SessionFolder.Root"/>, the folder of an agent step that is no group's member.</summary>
+    public ValueTask<SessionHandle> SpawnAsync(
+        AgentDefinition agent,
+        string context,
+        string workingDirectory,
+        SpawnCaps caps,
+        AnswerSchema answerSchema,
+        CredentialProfile? credentialProfile,
+        SessionAccess? access,
+        IReadOnlyList<SessionSkill> skills,
+        CancellationToken cancellationToken) =>
+        SpawnAsync(agent, context, workingDirectory, caps, answerSchema, credentialProfile, access, skills, SessionFolder.Root, cancellationToken);
+
     /// <summary>
     /// Starts the session's first process. A session given <paramref name="skills"/> has each one's
     /// whole folder written into its skills root before the process starts, its persona file naming
     /// each, and its tool guard refusing an Edit or Write there; a skill that cannot be written starts
-    /// no process.
+    /// no process. The persona file and the skills root are in <paramref name="folder"/>, which the prompt, the
+    /// persona, and the arguments of every process of the session name, and which the session's record keeps so a
+    /// resume after a daemon restart writes them there again.
     /// </summary>
     public ValueTask<SessionHandle> SpawnAsync(
         AgentDefinition agent,
@@ -168,14 +183,16 @@ public sealed class ClaudeCodeExecutor : IAgentExecutor
         CredentialProfile? credentialProfile,
         SessionAccess? access,
         IReadOnlyList<SessionSkill> skills,
+        SessionFolder folder,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(agent);
         ArgumentNullException.ThrowIfNull(caps);
         ArgumentNullException.ThrowIfNull(skills);
+        ArgumentNullException.ThrowIfNull(folder);
         cancellationToken.ThrowIfCancellationRequested();
         ClaudeCodeInvocation.Require(agent);
-        string prompt = ClaudeCodeInvocation.Prompt(context, answerSchema);
+        string prompt = ClaudeCodeInvocation.Prompt(context, answerSchema, folder);
         IReadOnlyDictionary<string, string> processEnvironment = ClaudeCodeInvocation.Environment(environment, credentialProfile, access, coaDirectory, agent.Confined, InboxVariablesScriptPath);
         string executable = ClaudeExecutable.Resolve(Executable, processEnvironment);
         if (caps.CostCeilingUsd <= 0m)
@@ -184,20 +201,22 @@ public sealed class ClaudeCodeExecutor : IAgentExecutor
                 $"The spawn's cost ceiling of {Dollars(caps.CostCeilingUsd)} leaves nothing to spend, so no claude process was started.");
         }
 
-        string persona = ClaudeCodeInvocation.Persona(agent.Persona, skills);
-        SessionFiles.Write(workingDirectory, SessionFiles.PersonaFile, persona);
-        WriteSkills(workingDirectory, skills);
+        string persona = ClaudeCodeInvocation.Persona(agent.Persona, skills, folder);
+        SessionFiles.Write(workingDirectory, folder.PersonaFile, persona);
+        WriteSkills(workingDirectory, folder, skills);
         var handle = new SessionHandle(Ids.New(), agent.Name);
         var session = new Session(
             handle,
             executable,
             workingDirectory,
+            folder,
             persona,
             ClaudeCodeInvocation.SessionArguments(
                 agent,
                 credentialProfile,
-                ClaudeCodeInvocation.Guard(home, workingDirectory, credentialProfile, environment, profileDirectories, agent.Confined, skills: skills.Count > 0),
-                coaExecutable),
+                ClaudeCodeInvocation.Guard(home, workingDirectory, credentialProfile, environment, profileDirectories, agent.Confined, skills: skills.Count > 0, folder),
+                coaExecutable,
+                folder),
             credentialProfile,
             agent.Confined,
             skills,
@@ -376,8 +395,8 @@ public sealed class ClaudeCodeExecutor : IAgentExecutor
 
         // The resumed process reads the persona file again, so it is written fresh rather than left
         // as the session's earlier process may have rewritten it, and its skills with it.
-        SessionFiles.Write(session.WorkingDirectory, SessionFiles.PersonaFile, session.Persona);
-        WriteSkills(session.WorkingDirectory, session.Skills);
+        SessionFiles.Write(session.WorkingDirectory, session.Folder.PersonaFile, session.Persona);
+        WriteSkills(session.WorkingDirectory, session.Folder, session.Skills);
         Attempt next = Start(session, previous.Ordinal + 1, ClaudeCodeInvocation.ResumeArguments(handle.Id, session.Arguments, remaining), message);
         bool live;
         lock (gate)
@@ -635,7 +654,9 @@ public sealed class ClaudeCodeExecutor : IAgentExecutor
             return null;
         }
 
-        if (record is not { Attempt: { } recorded } || record.Id != id || string.IsNullOrEmpty(recorded.Identity))
+        // A record naming a session folder no spawn gives is read as no record at all.
+        if (record is not { Attempt: { } recorded } || record.Id != id || string.IsNullOrEmpty(recorded.Identity)
+            || SessionFolder.FromRecord(record.SessionFolder) is not { } folder)
         {
             // Whether a process still writes the transcript this record names is not known, so it is left as it is.
             Forget(id, transcriptPath: null);
@@ -653,6 +674,7 @@ public sealed class ClaudeCodeExecutor : IAgentExecutor
             new SessionHandle(record.Id, record.Agent),
             record.Executable,
             record.WorkingDirectory,
+            folder,
             record.Persona,
             record.Arguments,
             record.Profile,
@@ -999,6 +1021,7 @@ public sealed class ClaudeCodeExecutor : IAgentExecutor
         SessionHandle handle,
         string executable,
         string workingDirectory,
+        SessionFolder folder,
         string persona,
         IReadOnlyList<string> arguments,
         CredentialProfile? profile,
@@ -1013,6 +1036,9 @@ public sealed class ClaudeCodeExecutor : IAgentExecutor
         public string Executable { get; } = executable;
 
         public string WorkingDirectory { get; } = workingDirectory;
+
+        /// <summary>The folder under the work directory its persona file and skills are written into, before every process.</summary>
+        public SessionFolder Folder { get; } = folder;
 
         /// <summary>The persona file's content, written at the spawn and again before every resume.</summary>
         public string Persona { get; } = persona;
@@ -1082,18 +1108,19 @@ public sealed class ClaudeCodeExecutor : IAgentExecutor
                     attempt.Counted)
                 : null,
             Confined,
-            Skills.Count == 0 ? null : Skills);
+            Skills.Count == 0 ? null : Skills,
+            Folder.IsRoot ? null : Folder.RelativePath);
     }
 
     /// <summary>
-    /// Writes the session's skills root fresh when it is given any; a session given none has nothing
+    /// Writes the skills root of the session's folder fresh when it is given any; a session given none has nothing
     /// written, and a root an earlier agent step of the flow run left is left as it is.
     /// </summary>
-    private static void WriteSkills(string workingDirectory, IReadOnlyList<SessionSkill> skills)
+    private static void WriteSkills(string workingDirectory, SessionFolder folder, IReadOnlyList<SessionSkill> skills)
     {
         if (skills.Count > 0)
         {
-            SessionFiles.WriteSkills(workingDirectory, skills);
+            SessionFiles.WriteSkills(workingDirectory, folder, skills);
         }
     }
 
@@ -1174,7 +1201,9 @@ public sealed class ClaudeCodeExecutor : IAgentExecutor
     /// A session's record under the node home: everything a later daemon needs to collect, resume, or
     /// stop it. A record written before <see cref="Confined"/> was kept reads back without it, as an
     /// unconfined session's, which every session before it was, and one written before
-    /// <see cref="Skills"/> was kept, or for a session given none, reads back as given no skill.
+    /// <see cref="Skills"/> was kept, or for a session given none, reads back as given no skill. One written before
+    /// <see cref="SessionFolder"/> was kept, or for a session that is no group member's, reads back as
+    /// <see cref="Executors.SessionFolder.Root"/>, where every session before it kept its files.
     /// </summary>
     private sealed record SessionRecord(
         Guid Id,
@@ -1191,7 +1220,8 @@ public sealed class ClaudeCodeExecutor : IAgentExecutor
         Measurement? EarlierUsage,
         AttemptRecord? Attempt,
         bool Confined = false,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<SessionSkill>? Skills = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<SessionSkill>? Skills = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SessionFolder = null);
 
     /// <summary>The record of a session's latest process.</summary>
     private sealed record AttemptRecord(

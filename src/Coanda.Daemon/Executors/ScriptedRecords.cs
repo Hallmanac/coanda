@@ -13,6 +13,9 @@ public sealed record ScriptedSpawn(
 {
     /// <summary>The name of each skill the session was given, in the order given; none when it was given none.</summary>
     public IReadOnlyList<string> Skills { get; init; } = [];
+
+    /// <summary>The folder under the work directory the spawn's session files were to go into.</summary>
+    public SessionFolder Folder { get; init; } = SessionFolder.Root;
 }
 
 /// <summary>A resume or send message the <see cref="ScriptedExecutor"/> received.</summary>
