@@ -840,12 +840,13 @@ as `docs/node-configuration.md` describes. The hash covers the member when the a
 an agent that does not declare it leaves it out of its content, so it hashes as it did before the
 member existed. Drafting or importing a confined agent that holds the shell or web tool is refused.
 Per-parcel context (criteria, journal, notes, code) is assembled by the daemon per step from
-declared sources and never folded into the agent. An agent step's source names one of five kinds:
+declared sources and never folded into the agent. An agent step's source names one of six kinds:
 a step of its own flow (`{"Step": "<step>"}`), whose latest recording on the same flow run it reads;
 a step of a named flow (`{"Flow": "<flow>", "Step": "<step>"}`), whose latest recording on the same
 parcel it reads, which may be the step's own flow and the step itself;
 the open parcels of a named type (`{"Type": "<type>"}`);
 the parcel's origin (`{"Origin": true}`);
+the parcels the step's own flow run derived (`{"Derived": true}`);
 and a session (`{"Session": {"FlowRunField": "<field>", "StepField": "<field>"}}`), which names two
 fields of the step's parcel whose text values are the id of a flow run and the name of one of its steps.
 Validation checks a named
@@ -856,9 +857,21 @@ and a type that does not resolve for the project renders one line saying it is n
 parcels of that name remain in the record. A type source lists at most the 50 most recently created
 open parcels of its type other than the step's own, in creation order, with a line counting any left
 out. It may declare how many it lists instead (`{"Type": "<type>", "Limit": <n>}`), a whole number
-from 1 to a ceiling of 100; drafting refuses a limit outside that range and a limit on a source of
-any other kind. A type source that declares no limit lists at most the default of 50 and writes and
-hashes as it did before a limit could be declared. An origin
+from 1 to a ceiling of 100. A derived source may declare a limit too (`{"Derived": true, "Limit": <n>}`),
+within the same range and with the same default; drafting refuses a limit outside that range and a
+limit on a source of any kind but a type or derived source, and it refuses a second derived source on
+one step. A type source that declares no limit lists at most the default of 50 and writes and
+hashes as it did before a limit could be declared. A derived source lists the parcels named in the
+`parcelIds` of every derive-parcels result recorded on the step's own flow run, each once at its first
+listing, in derive order (by the order the flow run's visits were entered, then by position in the
+result); it never queries derived-from relations, because a trigger's parcel records one naming the
+flow run without being its child (section 7). Its first line says how many it lists and that they are
+in derive order. When more were derived than its limit, it lists the most recently derived, still in
+derive order, after a line counting the earlier ones left out. Each listed parcel renders as the
+origin source renders the parcel it came from, its id, type, stage, title, and every field it holds,
+with its resolution after a label or, in the daemon's own words, that it is still open. A listed id
+the record does not hold within the project renders as one line saying so and still counts as listed,
+and a flow run that derived nothing renders one line saying so. An origin
 source reads the parcel's derived-from relation, not the key that keeps one cause from creating a
 parcel twice, and renders the parcel it came from and the flow run that caused it, each on its own
 whether or not the other is in the record. A session source gives the step's session the prompt and
