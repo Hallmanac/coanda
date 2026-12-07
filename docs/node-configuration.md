@@ -86,6 +86,13 @@ Before each spawn the daemon writes `.coanda/parcel.md` (the parcel record) and 
 `.coanda/persona.md`. It writes them fresh at every spawn, writes the persona again before the
 retry resumes the session, and never reads any of them back.
 
+When a step declares a session source, the daemon also copies the kept prompt and transcript that
+source gives into `.coanda/sessions/` in the work directory, as `source-<n>.prompt` and
+`source-<n>.jsonl` for the source at position `n`, and only when a file's uncompressed content matches
+the hash its answer recorded. That folder holds those copies and nothing else: before every spawn the
+daemon removes it, without following any link at or inside it, and writes it fresh and owner-only.
+A resume does not rewrite it.
+
 When a session's agent names skills, the daemon also writes each skill's whole folder, as the
 module that ships it holds it, into `.coanda/skills/<skill>/` in the work directory, beside the
 session's other files. That folder, the session's skills root, holds the session's skills and

@@ -836,12 +836,15 @@ as `docs/node-configuration.md` describes. The hash covers the member when the a
 an agent that does not declare it leaves it out of its content, so it hashes as it did before the
 member existed. Drafting or importing a confined agent that holds the shell or web tool is refused.
 Per-parcel context (criteria, journal, notes, code) is assembled by the daemon per step from
-declared sources and never folded into the agent. An agent step's source names one of four kinds:
+declared sources and never folded into the agent. An agent step's source names one of five kinds:
 a step of its own flow (`{"Step": "<step>"}`), whose latest recording on the same flow run it reads;
 a step of a named flow (`{"Flow": "<flow>", "Step": "<step>"}`), whose latest recording on the same
 parcel it reads, which may be the step's own flow and the step itself;
 the open parcels of a named type (`{"Type": "<type>"}`);
-and the parcel's origin (`{"Origin": true}`). Validation checks a named
+the parcel's origin (`{"Origin": true}`);
+and a session (`{"Session": {"FlowRunField": "<field>", "StepField": "<field>"}}`), which names two
+fields of the step's parcel whose text values are the id of a flow run and the name of one of its steps.
+Validation checks a named
 flow or type only as a plain name and consults no other definition, because an absent flow or type
 reads as empty in the context rather than refusing the flow. The context says so: a named flow with
 no recording of the step renders one line saying no flow run of it on this parcel recorded the step,
@@ -854,7 +857,16 @@ any other kind. A type source that declares no limit lists at most the default o
 hashes as it did before a limit could be declared. An origin
 source reads the parcel's derived-from relation, not the key that keeps one cause from creating a
 parcel twice, and renders the parcel it came from and the flow run that caused it, each on its own
-whether or not the other is in the record. Every read stays inside the step's project. A source that names only a step writes
+whether or not the other is in the record. A session source gives the step's session the prompt and
+the transcript that the latest visit of the named step on the named flow run to record an agent answer
+kept on this node, each copied uncompressed into `.coanda/sessions/` in the work directory only when
+its content matches the hash that answer recorded, with a context line naming the flow run, the step,
+the visit, the hash, and the copy's path. It never carries either file's text in the context. A file
+that is missing, that the answer recorded no hash for, that cannot be read whole, or that does not
+match its hash is a state the context states in one line, as is a field that is unset or a flow run or
+answered visit the record does not hold; the prompt and the transcript are judged apart. That folder
+holds those copies and nothing else, and it is removed without following a link and written fresh,
+owner-only, before every spawn. Every read stays inside the step's project. A source that names only a step writes
 and hashes as it did before the other kinds existed. The daemon fences every value it renders into a
 session's files (a parcel's title, each field value, and each earlier step's answer, in prompt.md and
 parcel.md) in backticks the value cannot close, under a sentence framing the fenced values as data that
