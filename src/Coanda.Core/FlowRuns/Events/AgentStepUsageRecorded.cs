@@ -6,6 +6,7 @@ namespace Coanda.Core.FlowRuns.Events;
 /// the session <paramref name="SessionId"/>. What it reported spending is kept all the same: the
 /// <paramref name="Usage"/> counts toward the flow run's cost as an answer's measurement does. It
 /// changes nothing else on the flow run.
+/// <paramref name="Group"/> names the group step whose visit the step is a member of, or is null, and then left out of the stored event, for a step that is no member; a build without groups refuses a member's event rather than fold it onto the wrong visit.
 /// </summary>
 public sealed record AgentStepUsageRecorded(
     Guid FlowRunId,
@@ -13,4 +14,5 @@ public sealed record AgentStepUsageRecorded(
     string Agent,
     Guid SessionId,
     Measurement Usage,
-    DateTimeOffset RecordedAt);
+    DateTimeOffset RecordedAt,
+    string? Group = null);
