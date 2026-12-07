@@ -54,7 +54,9 @@ guard allows those too. No user, project, or local settings,
 hooks, or MCP servers are loaded, and automatic memory is off, so a session never reads or writes
 your own Claude Code configuration. The repository's `CLAUDE.md` and `AGENTS.md` are not loaded
 either (seen with Claude Code 2.1.318), so a session reads the project's guidance only when its
-persona tells it to, as every shipped agent's persona does.
+persona tells it to, as every shipped agent's persona but `reviewer-assigned`'s does. That reviewer
+reads a pull request someone else wrote, so its persona treats the repository's instruction files in
+its work path as part of the change under review, never as guidance.
 
 A session runs only when its Claude Code applied that settings document, because the document is
 what carries the session's tool guard and its tool approvals. Claude Code skips the whole document,

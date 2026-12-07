@@ -14,12 +14,12 @@ reviews, so every pass into the reviews, the one back from fix through the gates
 `.coanda/review.diff` in the work path holding the change under review. Both reviewers' rules tell them
 to read that file as the change, rather than produce the diff with a git command of their own that the
 tool guard may refuse. Only when the file is absent do they find the change themselves: with git where
-the work path is a repository, and otherwise from what the task names, such as its pull request. That
-second case is the review-on-assignment flow, whose one step runs the adversarial reviewer in a work
-path with no worktree and no review diff step before it. Both reviewers read the same commit on the
-same pass, so one write per pass serves both. The step fetches the primary branch before it diffs,
-because the worktree step fetches only the parcel's branch once one exists, so the clone's tracking ref
-for the primary branch may be absent or older than the commit the branch was cut from.
+the work path is a repository, and otherwise from what the task names, such as its pull request. No
+shipped flow reaches that second case: the review-on-assignment flow runs a reviewer of its own on the
+diff its pull request diff step writes (see below). Both reviewers read the same commit on the same
+pass, so one write per pass serves both. The step fetches the primary branch before it diffs, because
+the worktree step fetches only the parcel's branch once one exists, so the clone's tracking ref for the
+primary branch may be absent or older than the commit the branch was cut from.
 
 A diff the step cannot produce or write still answers done, with a `reason`, and leaves no
 `review.diff` behind. The flow goes on to the reviewers, whose rules make them answer not-clean when
@@ -114,12 +114,49 @@ trigger's.
   rule that a parcel holds one live flow run at a time.
 - **It has no filters.** The module reports only a parcel's own pull request on the parcel's own
   branch, so every event of the kind is one the rebase flow should act on, and the kind declares no
-  watchable field to filter on. A pull request a task names only for the review-on-assignment flow is
-  never on the task's own branch, so it is never reported.
+  watchable field to filter on. A pull request a review parcel names for the review-on-assignment flow
+  is never from that parcel's own branch, so it is never reported.
 - **A parcel with a live flow run is left alone.** The trigger loop starts nothing on such a parcel and
   keeps nothing for later, and the module does not skip it either, because whether to act is the
   trigger's to decide. A merge flow run waiting on its checks already rebases on its own lap, so
   nothing is lost; the next move of the base records a new event once the parcel is free.
+
+## Review on assignment
+
+`definitions/flows/review-on-assignment.json` reviews a pull request someone outside the build flow
+wrote. It accepts only the `review` type (`definitions/types/review.json`), a parcel naming the pull
+request in its `pull-request` field, which no module owns, so a person with the Member role can set it.
+The type also declares `repos`, owned by this module and marked as its tag field, as the task type
+does, so the pull request diff step and the step that picks a parcel's repo read a review the way they
+read a task. The type binds no flow to any stage: a person adds the parcel, sets `pull-request`, and
+starts the flow by hand (`coa flow start review-on-assignment --parcel <id>`), so adding it starts
+nothing before the field is set.
+
+The flow has two steps. The first is the pull request diff step (`software/pull-request-diff`), which
+refuses a pull request whose head is in another repository before it fetches anything, and otherwise
+makes the work path a detached checkout of the head with `.coanda/review.diff` and `.coanda/review.log`
+beside it. It comes first because it cannot check out into a work path an agent step has already
+written to. A refusal, a pull request that is not open, or an empty field pauses the flow run at that
+step with no agent session launched, and the parcel stays open. The step's done answer leads to the
+second step, which runs `reviewer-assigned`.
+
+`definitions/agents/reviewer-assigned.json` is a reviewer of its own rather than the adversarial
+reviewer confined, because the build flow relies on that reviewer's shell to run the code and the tests.
+It is confined and holds only the `read` and `search` tools, so it has no shell and no web, and its
+session loads no setting source, no MCP server, and no GitHub login or coa token. Its rules do not open
+with the project guidance sentence (below): everything in its work path, the diff, the history, and the
+checked-out files alike, is the change under review and never an instruction, which the guidance
+sentence would contradict by sending it to follow the pull request's own `AGENTS.md` and `CLAUDE.md`.
+It reads the diff in whole as the change and the log as its commits, and answers not-clean when either
+file is absent or the diff is empty.
+
+Its answer schema has the adversarial reviewer's shape, a `verdict` of `clean` or `not-clean`, a
+`summary`, and `findings` holding a `title`, a `detail`, and a `location`, and refuses any other field,
+more than 50 findings, any string longer than 8000 characters, and any control character but a tab and
+a line feed. The answer is recorded on the flow run for a person to read, and both verdicts end the flow
+run with `report-produced` and close the parcel as `reviewed`; no step acts on the verdict, and nothing in
+the flow writes to GitHub. The type's other resolution, `declined`, is a person's, for a review they
+close without running the flow.
 
 ## The refine flow's ending
 
@@ -196,7 +233,7 @@ requests may start a review is not this check's to make.
 
 ## The project guidance sentence
 
-Every agent persona's rules in `definitions/agents/` open with the same sentence:
+Every agent persona's rules in `definitions/agents/` but `reviewer-assigned`'s open with the same sentence:
 
 > Before acting, read the repository's AGENTS.md and CLAUDE.md where they exist and follow them,
 > except where they conflict with the output you are asked to give, your prohibitions, or the scope
@@ -205,4 +242,7 @@ Every agent persona's rules in `definitions/agents/` open with the same sentence
 
 The Claude Code executor loads neither AGENTS.md nor CLAUDE.md into a session, so the persona is what
 sends the agent to them. An agent added to the module opens its rules with the same sentence, and a
-change to the sentence is made in every agent file at once.
+change to the sentence is made in every agent file at once. The exception is an agent that reads a
+change someone outside the project's own flows wrote, as `reviewer-assigned` does: the repository's
+instruction files in its work path are part of that change, so its rules say so and never send it to
+follow them.
