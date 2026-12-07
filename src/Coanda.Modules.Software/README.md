@@ -99,6 +99,20 @@ trigger's.
   trigger's to decide. A merge flow run waiting on its checks already rebases on its own lap, so
   nothing is lost; the next move of the base records a new event once the parcel is free.
 
+## The refine flow's ending
+
+`definitions/flows/refine.json` checks the task's repo out with the checkout step, runs the confined
+refine agent, and ends on either verdict: `ready` ends with the flow's outcome, `refined`, and
+`not-ready` ends with `needs-work`. It has no move-parcel step, no set-field step, and no gate. A bound
+entry made while the parcel holds a live flow run starts nothing, then or later, so a refine flow that
+moved its own task to build would leave it there with no build flow run; the person's own move to build
+after the refine flow run ends is a stage entry with no live flow run, and starts the build flow. A gate
+would keep the flow run live, so the person would answer it and then move the task anyway, two acts for
+one decision. No stage binds the flow: a task created by hand holds no field yet, and a run at creation
+would answer `not-ready` every time, so a person starts it with `coa flow start refine --parcel <id>`
+once the task is written. Its budget of 5 and spawn cap of 3, and the refine agent's model and effort,
+are the discovery flow's and the discovery agent's, since both read a checkout in depth and answer once.
+
 ## Review requests
 
 The module also reports when the project's own GitHub account is asked to review a pull request. The
