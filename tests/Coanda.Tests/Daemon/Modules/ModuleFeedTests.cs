@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using Coanda.Core.FlowRuns;
 using Coanda.Core.Parcels;
+using Coanda.Core.Parcels.Events;
 using Coanda.Core.Registry;
 using Coanda.Daemon;
 using Coanda.Daemon.Api;
@@ -308,29 +310,214 @@ public sealed class ModuleFeedTests
     }
 
     [Fact]
-    public async Task A_delivery_the_module_fails_is_logged_and_passed_over_and_stops_neither_its_feed_nor_another_modules()
+    public async Task A_delivery_the_module_fails_on_every_attempt_is_tried_again_after_doubling_waits_then_logged_and_passed_over_and_stops_neither_its_feed_nor_another_modules()
     {
+        TimeSpan firstWait = TimeSpan.FromMilliseconds(50);
         var failing = new FeedModule([CoreEventKind.ParcelEntered]);
-        failing.OnFeed = (delivery, _) => failing.Deliveries.Count == 1
-            ? throw new InvalidOperationException("The module could not handle it.")
-            : Task.CompletedTask;
+        var attemptedAt = new List<long>();
+        failing.OnFeed = (delivery, _) =>
+        {
+            if (failing.Deliveries.Count > ModuleFeed.DeliveryAttempts)
+            {
+                return Task.CompletedTask;
+            }
+
+            lock (attemptedAt)
+            {
+                attemptedAt.Add(Stopwatch.GetTimestamp());
+            }
+
+            throw new InvalidOperationException("The module could not handle it.");
+        };
         var bystander = new FeedModule([CoreEventKind.ParcelEntered]);
         var log = new RecordingLogger();
-        await using Node node = await Node.StartAsync(new() { [Watcher] = failing, [Bystander] = bystander }, log: log);
+        await using Node node = await Node.StartAsync(new() { [Watcher] = failing, [Bystander] = bystander }, log: log, firstRetryWait: firstWait);
         await node.SwitchOnAsync(On, Watcher, Bystander);
         Parcel failed = await node.ParcelAsync(On, "Fails");
         Parcel next = await node.ParcelAsync(On, "Goes on");
 
-        await FlowRunDriver.UntilAsync(() => failing.Events.Count == 2 && bystander.Events.Count == 2, "both modules are delivered both events");
+        await FlowRunDriver.UntilAsync(
+            () => failing.Events.Count == ModuleFeed.DeliveryAttempts + 1 && bystander.Events.Count == 2, "the failed event's attempts and the next event are delivered");
 
         long sequence = failing.Events[0].Sequence;
-        Assert.Equal(next.Id, ((FeedEvent.ParcelEntered)failing.Events[1]).ParcelId);
+        Assert.All(failing.Events.Take(ModuleFeed.DeliveryAttempts), e => Assert.Equal(failed.Id, ((FeedEvent.ParcelEntered)e).ParcelId));
+        Assert.Equal(next.Id, ((FeedEvent.ParcelEntered)failing.Events[^1]).ParcelId);
         Assert.Equal([failed.Id, next.Id], bystander.Events.Select(e => ((FeedEvent.ParcelEntered)e).ParcelId));
-        (LogLevel level, string message) = Assert.Single(log.Entries, e => e.Message.Contains("failed and is passed over", StringComparison.Ordinal));
+
+        // Each wait is at least double the one before it, from the first wait the test set.
+        long[] attempts;
+        lock (attemptedAt)
+        {
+            attempts = [.. attemptedAt];
+        }
+
+        Assert.Equal(ModuleFeed.DeliveryAttempts, attempts.Length);
+        for (int i = 1; i < attempts.Length; i++)
+        {
+            TimeSpan gap = Stopwatch.GetElapsedTime(attempts[i - 1], attempts[i]);
+            TimeSpan least = firstWait * Math.Pow(2, i - 1) * 0.9;
+            Assert.True(gap >= least, $"The wait before attempt {i + 1} was {gap}, short of {least}.");
+        }
+
+        IReadOnlyList<(LogLevel Level, string Message)> retries = RetriesIn(log);
+        Assert.Equal(ModuleFeed.DeliveryAttempts - 1, retries.Count);
+        for (int i = 0; i < retries.Count; i++)
+        {
+            Assert.Equal(LogLevel.Warning, retries[i].Level);
+            Assert.Contains($"attempt {i + 1} ", retries[i].Message, StringComparison.Ordinal);
+            AssertNames(retries[i].Message, sequence);
+            Assert.Contains("The module could not handle it.", retries[i].Message, StringComparison.Ordinal);
+        }
+
+        (LogLevel level, string message) = Assert.Single(log.Entries, e => e.Message.Contains("passed over", StringComparison.Ordinal));
         Assert.Equal(LogLevel.Error, level);
-        Assert.Contains($"sequence {sequence}", message, StringComparison.Ordinal);
-        Assert.Contains($"project '{On}'", message, StringComparison.Ordinal);
+        Assert.Contains($"all {ModuleFeed.DeliveryAttempts} attempts and is passed over", message, StringComparison.Ordinal);
+        AssertNames(message, sequence);
+        Assert.Contains("The module could not handle it.", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_delivery_that_fails_and_then_succeeds_on_a_later_attempt_is_not_passed_over_and_its_position_moves_only_after_the_success()
+    {
+        var recovering = new FeedModule([CoreEventKind.ParcelEntered]);
+        IDocumentStore? store = null;
+        var positions = new List<long>();
+        recovering.OnFeed = async (_, token) =>
+        {
+            if (store is { } armed)
+            {
+                await using IQuerySession session = armed.QuerySession(Coanda.Daemon.Store.Tenants.Node);
+                long position = (await session.LoadAsync<FeedPosition>(FeedPosition.IdOf(Watcher), token))?.Sequence ?? 0;
+                lock (positions)
+                {
+                    positions.Add(position);
+                }
+            }
+
+            if (recovering.Deliveries.Count <= 2)
+            {
+                throw new InvalidOperationException("The module could not handle it yet.");
+            }
+        };
+        var log = new RecordingLogger();
+        await using Node node = await Node.StartAsync(new() { [Watcher] = recovering }, log: log, firstRetryWait: TimeSpan.FromMilliseconds(50));
+        store = node.Store;
+        Parcel recovered = await node.ParcelAsync(On, "Fails twice");
+        Parcel next = await node.ParcelAsync(On, "Goes on");
+
+        await FlowRunDriver.UntilAsync(() => recovering.Events.Count == 4, "the event's three attempts and the next event are delivered");
+        long sequence = recovering.Events[0].Sequence;
+        long nextSequence = recovering.Events[3].Sequence;
+        await FlowRunDriver.UntilAsync(async () => await node.PositionAsync(Watcher) >= nextSequence, "the position moves past the next event");
+
+        Assert.Equal(
+            [recovered.Id, recovered.Id, recovered.Id, next.Id],
+            recovering.Events.Select(e => ((FeedEvent.ParcelEntered)e).ParcelId));
+        lock (positions)
+        {
+            Assert.All(positions.Take(3), p => Assert.True(p < sequence, $"The position {p} moved to or past sequence {sequence} before the delivery succeeded."));
+        }
+
+        IReadOnlyList<(LogLevel Level, string Message)> retries = RetriesIn(log);
+        Assert.Collection(
+            retries,
+            r => Assert.Contains("attempt 1 ", r.Message, StringComparison.Ordinal),
+            r => Assert.Contains("attempt 2 ", r.Message, StringComparison.Ordinal));
+        Assert.All(retries, r => AssertNames(r.Message, sequence));
+        Assert.DoesNotContain(log.Entries, e => e.Level >= LogLevel.Error && e.Message.Contains("feed delivery", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task While_a_delivery_waits_to_be_tried_again_another_module_is_delivered_and_that_modules_later_events_are_held_behind_it()
+    {
+        var waiting = new FeedModule([CoreEventKind.ParcelEntered]);
+        bool released = false;
+        waiting.OnFeed = (_, _) => Volatile.Read(ref released)
+            ? Task.CompletedTask
+            : throw new InvalidOperationException("The module could not handle it yet.");
+        var bystander = new FeedModule([CoreEventKind.ParcelEntered]);
+        var log = new RecordingLogger();
+        await using Node node = await Node.StartAsync(new() { [Watcher] = waiting, [Bystander] = bystander }, log: log, firstRetryWait: TimeSpan.FromSeconds(1));
+        await node.SwitchOnAsync(On, Watcher, Bystander);
+        Parcel held = await node.ParcelAsync(On, "Waits to be tried again");
+        Parcel later = await node.ParcelAsync(On, "Held behind it");
+
+        await FlowRunDriver.UntilAsync(() => bystander.Events.Count == 2 && RetriesIn(log).Count > 0, "the other module is delivered both events while the first waits");
+
+        Assert.Equal([held.Id, later.Id], bystander.Events.Select(e => ((FeedEvent.ParcelEntered)e).ParcelId));
+        Assert.All(waiting.Events, e => Assert.Equal(held.Id, ((FeedEvent.ParcelEntered)e).ParcelId));
+
+        Volatile.Write(ref released, true);
+        await FlowRunDriver.UntilAsync(() => waiting.Events.Any(e => ((FeedEvent.ParcelEntered)e).ParcelId == later.Id), "the held event is delivered");
+
+        Assert.Equal([held.Id, later.Id], waiting.Events.Select(e => ((FeedEvent.ParcelEntered)e).ParcelId).Distinct());
+        Assert.Equal(later.Id, ((FeedEvent.ParcelEntered)waiting.Events[^1]).ParcelId);
+        Assert.DoesNotContain(log.Entries, e => e.Message.Contains("passed over", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_daemon_stop_during_a_wait_between_attempts_completes_at_once_and_the_next_start_delivers_the_event_again_from_its_first_attempt()
+    {
+        using var temp = new TemporaryHome();
+        var failing = new FeedModule([CoreEventKind.ParcelEntered]);
+        failing.OnFeed = (_, _) => throw new InvalidOperationException("The module could not handle it.");
+        var firstLog = new RecordingLogger();
+        Guid parcelId;
+        long sequence;
+
+        // The wait is far longer than the test's patience, so only the stop can end it.
+        await using (Node first = await Node.StartAsync(new() { [Watcher] = failing }, temp, log: firstLog, firstRetryWait: TimeSpan.FromHours(1)))
+        {
+            parcelId = (await first.ParcelAsync(On)).Id;
+            await FlowRunDriver.UntilAsync(() => RetriesIn(firstLog).Count > 0, "the first attempt fails and waits to be tried again");
+            sequence = failing.Events[0].Sequence;
+            await first.Daemon.StopAsync(None).WaitAsync(TestPatience.Bound);
+            Assert.True(await first.PositionAsync(Watcher) < sequence, "The stop saved the position past the event it was waiting to deliver.");
+        }
+
+        Assert.Single(failing.Deliveries);
+        var again = new FeedModule([CoreEventKind.ParcelEntered]);
+        var secondLog = new RecordingLogger();
+        await using Node second = await Node.StartAsync(new() { [Watcher] = again }, temp, register: false, log: secondLog);
+
+        await FlowRunDriver.UntilAsync(() => again.Events.Count > 0, "the event is delivered again");
+        await Task.Delay(Quiet);
+
+        FeedEvent delivered = Assert.Single(again.Events);
+        Assert.Equal(sequence, delivered.Sequence);
+        Assert.Equal(parcelId, ((FeedEvent.ParcelEntered)delivered).ParcelId);
+        Assert.Empty(RetriesIn(secondLog));
+    }
+
+    [Fact]
+    public async Task A_delivery_that_breaks_the_feed_delivery_schema_is_passed_over_on_its_first_attempt_with_an_error()
+    {
+        var watcher = new FeedModule([CoreEventKind.ParcelEntered, CoreEventKind.ParcelFieldSet]);
+        var log = new RecordingLogger();
+        await using Node node = await Node.StartAsync(new() { [Watcher] = watcher }, log: log);
+        Parcel parcel = await node.ParcelAsync(On);
+        await using (IDocumentSession session = node.Store.LightweightSession(On))
+        {
+            // A field set with no field name, which the schema refuses, appended straight to the record.
+            session.Events.Append(parcel.Id, new ParcelFieldSet(parcel.Id, "", TaskFields.ObjectiveValue, "owner", DateTimeOffset.UtcNow));
+            await session.SaveChangesAsync(None);
+        }
+
+        await node.Parcels.SetFieldAsync(Principal.LocalOwner, On, parcel.Id, TaskFields.Objective, TaskFields.ObjectiveValue, None);
+
+        await FlowRunDriver.UntilAsync(() => watcher.Events.OfType<FeedEvent.ParcelFieldSet>().Any(), "the well-formed field set is delivered");
+        await Task.Delay(Quiet);
+
+        Assert.Collection(
+            watcher.Events,
+            e => Assert.Equal(parcel.Id, Assert.IsType<FeedEvent.ParcelEntered>(e).ParcelId),
+            e => Assert.Equal(TaskFields.Objective, Assert.IsType<FeedEvent.ParcelFieldSet>(e).Field));
+        (LogLevel level, string message) = Assert.Single(log.Entries, e => e.Message.Contains("passed over", StringComparison.Ordinal));
+        Assert.Equal(LogLevel.Error, level);
+        Assert.Contains("without another attempt", message, StringComparison.Ordinal);
+        Assert.Contains("feed delivery schema", message, StringComparison.Ordinal);
         Assert.Contains($"module '{Watcher}'", message, StringComparison.Ordinal);
+        Assert.Empty(RetriesIn(log));
     }
 
     [Fact]
@@ -356,6 +543,7 @@ public sealed class ModuleFeedTests
         string line = Assert.Single(log.Entries, e => e.Message.StartsWith("Skipped the feed delivery", StringComparison.Ordinal)).Message;
         Assert.Contains($"module '{Watcher}'", line, StringComparison.Ordinal);
         Assert.Contains($"project '{On}'", line, StringComparison.Ordinal);
+        Assert.Empty(RetriesIn(log));
     }
 
     [Fact]
@@ -384,6 +572,18 @@ public sealed class ModuleFeedTests
 
         Assert.Equal(stopped.Id, Assert.IsType<FeedEvent.FlowRunStopped>(waiting.Events[1]).FlowRunId);
         Assert.Equal(later.Id, Assert.IsType<FeedEvent.ParcelEntered>(waiting.Events[2]).ParcelId);
+    }
+
+    /// <summary>The log's entries for a failed feed delivery attempt that is tried again, in the order logged.</summary>
+    private static IReadOnlyList<(LogLevel Level, string Message)> RetriesIn(RecordingLogger log) =>
+        [.. log.Entries.Where(e => e.Message.Contains("is tried again", StringComparison.Ordinal))];
+
+    /// <summary>Asserts a feed log entry names <see cref="Watcher"/>, <see cref="On"/>, and the event's sequence.</summary>
+    private static void AssertNames(string message, long sequence)
+    {
+        Assert.Contains($"sequence {sequence} ", message, StringComparison.Ordinal);
+        Assert.Contains($"project '{On}'", message, StringComparison.Ordinal);
+        Assert.Contains($"module '{Watcher}'", message, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -422,12 +622,20 @@ public sealed class ModuleFeedTests
             bool register = true,
             RecordingLogger? log = null,
             string[]? projects = null,
-            RunningSystemStep? step = null)
+            RunningSystemStep? step = null,
+            TimeSpan? firstRetryWait = null)
         {
             TemporaryHome? owned = temp is null ? new TemporaryHome() : null;
             NodeHome home = (temp ?? owned)!.Home;
             RunningDaemon daemon = await Daemons.StartAsync(
-                home, new DaemonOptions { Modules = modules, SystemSteps = [step ?? new RunningSystemStep()], LoggerProvider = log }, None);
+                home, new DaemonOptions
+                {
+                    Modules = modules,
+                    SystemSteps = [step ?? new RunningSystemStep()],
+                    LoggerProvider = log,
+                    FeedFirstRetryWait = firstRetryWait ?? ModuleFeed.DefaultFirstRetryWait,
+                },
+                None);
             var node = new Node(daemon, home, owned);
             if (register)
             {
@@ -452,6 +660,13 @@ public sealed class ModuleFeedTests
 
         public async Task<Parcel> ParcelAsync(string project, string title = "For the feed") =>
             await Parcels.AddAsync(Principal.LocalOwner, project, "task", title, null, None);
+
+        /// <summary>The position the node has saved for <paramref name="module"/>'s feed, or 0 when none is saved.</summary>
+        public async Task<long> PositionAsync(string module)
+        {
+            await using IQuerySession session = Store.QuerySession(Coanda.Daemon.Store.Tenants.Node);
+            return (await session.LoadAsync<FeedPosition>(FeedPosition.IdOf(module), None))?.Sequence ?? 0;
+        }
 
         public async Task<FlowRun> StartFlowRunAsync(string project, Guid parcelId) =>
             await FlowRuns.StartAsync(Principal.LocalOwner, project, parcelId, RunningSystemStep.FlowNamed().Name, None);
