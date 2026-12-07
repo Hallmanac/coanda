@@ -105,6 +105,13 @@ Phase 0: build from source with the .NET 11 SDK (`dotnet build`), then run
 - `coa flow list`, `coa flow start <flow> --parcel <id>`
 - `coa flow-run list --parcel <id>`, `coa flow-run show <id>`, `coa flow-run pause <id> --reason <why>`,
   `coa flow-run stop <id> --reason <why>`, `coa flow-run resume <id> [--note <text>] [--answer <text>]`
+
+  For an agent step whose answer recorded the hashes of the prompt and transcript its session kept,
+  `coa flow-run show` prints `    prompt <hash>` and `    transcript <hash>` after the step's line and
+  any list entries under it, and the loopback API's flow run view carries them on the step as
+  `promptHash` and `transcriptHash`, each in its `sha256:` form. A step with none (a system step, an
+  agent step that has not answered, or an answer recorded before hashes were kept) prints no hash line
+  and carries null for both.
 - `coa attention list [--project <name>]`
 
   `coa attention list` prints every paused flow run this node started, in every project the node holds,
