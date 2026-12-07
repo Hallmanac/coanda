@@ -15,8 +15,9 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Coanda.Tests.Daemon.Triggers;
 
 /// <summary>
-/// A parcel's follow queue: a follow whose start fails for a reason other than a refusal is passed over, a stop
-/// leaves it waiting, and a queue whose parcel is free when the daemon starts proceeds then.
+/// A parcel's follow queue: a follow whose start fails for a reason other than a refusal keeps its place at the head
+/// with the follows behind it held there, a stop leaves it waiting, and a queue whose parcel is free when the daemon
+/// starts proceeds then.
 /// </summary>
 public sealed class FollowQueueTests
 {
@@ -51,9 +52,11 @@ public sealed class FollowQueueTests
     };
 
     [Fact]
-    public async Task A_follow_whose_start_fails_leaves_the_queue_and_the_closing_follower_behind_it_still_starts_and_closes_the_parcel()
+    public async Task A_follow_whose_start_fails_keeps_its_place_at_the_head_with_the_follows_behind_it_and_the_parcel_stays_open_until_the_next_start()
     {
         using var temp = new TemporaryHome();
+        Guid parcelId;
+        Guid buildId;
         int failed = 0;
         Task FailAlso(DeferredFollowStart start, CancellationToken token)
         {
@@ -66,21 +69,36 @@ public sealed class FollowQueueTests
             return Task.CompletedTask;
         }
 
-        await using Chain chain = await Chain.StartAsync(temp, FailAlso, holdForever: false, None);
-        FlowRunView merge = await FlowRunDriver.MergedAsync(chain.Client, Project, chain.ParcelId, chain.Build.Id);
+        await using (Chain chain = await Chain.StartAsync(temp, FailAlso, holdForever: false, None))
+        {
+            parcelId = chain.ParcelId;
+            buildId = chain.Build.Id;
+            await HeldReleaseHandledAsync(chain);
 
-        Assert.Equal("merged", merge.Outcome);
-        Assert.Equal("closed", (await chain.Client.GetAsync<ParcelView>($"/parcels/{chain.ParcelId}?project={Project}", None)).Stage);
-        List<FlowRunView> flowRuns = await FlowRunDriver.OfParcelAsync(chain.Client, Project, chain.ParcelId);
-        Assert.Equal(["build", HeldAfterBuild.Name, Merge], flowRuns.OrderBy(f => f.StartedAt).Select(f => f.FlowName));
-        Assert.Equal(1, failed);
-        Assert.Null(await QueueAsync(chain.Daemon.Services.GetRequiredService<IDocumentStore>(), chain.ParcelId));
+            DeferredFollows? queue = await QueueAsync(chain.Daemon.Services.GetRequiredService<IDocumentStore>(), parcelId);
+            Assert.NotNull(queue);
+            Assert.Equal([AlsoAfterBuild.Name, Merge], queue.Pending.Select(p => p.Flow));
+            // The held follower may end before the loop reaches the build's release, so that release and the held
+            // follower's own may each retry the kept follow; either way it never starts here.
+            Assert.InRange(failed, 1, 2);
+            List<FlowRunView> flowRuns = await FlowRunDriver.OfParcelAsync(chain.Client, Project, parcelId);
+            Assert.Equal(["build", HeldAfterBuild.Name], flowRuns.OrderBy(f => f.StartedAt).Select(f => f.FlowName));
+            Assert.NotEqual("closed", (await chain.Client.GetAsync<ParcelView>($"/parcels/{parcelId}?project={Project}", None)).Stage);
+            await chain.Daemon.StopAsync(None);
+        }
 
-        await chain.Daemon.StopAsync(None);
+        await using RunningDaemon second = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = Scripts.CleanBuildExecutor() }, None);
+        using var client = new DaemonClient(temp.Home);
+        await FlowRunDriver.MergedAsync(client, Project, parcelId, buildId);
+        await AssertEachFollowerOnceAsync(client, parcelId, buildId);
+        Assert.Equal("closed", (await client.GetAsync<ParcelView>($"/parcels/{parcelId}?project={Project}", None)).Stage);
+        Assert.Null(await QueueAsync(second.Services.GetRequiredService<IDocumentStore>(), parcelId));
+
+        await second.StopAsync(None);
     }
 
     [Fact]
-    public async Task A_failed_start_of_the_last_follow_in_the_queue_leaves_the_parcel_with_no_queue()
+    public async Task A_failed_start_of_the_last_follow_in_the_queue_keeps_it_there_and_the_parcel_open()
     {
         using var temp = new TemporaryHome();
         var mergeFailed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -99,10 +117,14 @@ public sealed class FollowQueueTests
         FlowRunView also = await FlowRunDriver.FollowerAsync(chain.Client, Project, chain.ParcelId, chain.Build.Id, AlsoAfterBuild.Name);
         await FlowRunDriver.UntilAsync(chain.Client, Project, also.Id, "ended");
         await mergeFailed.Task.WaitAsync(TestPatience.Bound);
-
-        // With no queue left, a closing follower of a later end on the parcel is not held behind one.
         IDocumentStore store = chain.Daemon.Services.GetRequiredService<IDocumentStore>();
-        await FlowRunDriver.UntilAsync(async () => await QueueAsync(store, chain.ParcelId) is null, $"parcel {chain.ParcelId} has no follow queue");
+        long alsoReleased = await ReleaseSequenceAsync(store, chain.ParcelId, also.Id);
+        await FlowRunDriver.UntilAsync(async () => await PositionAsync(store) >= alsoReleased, $"the trigger loop handles the release of flow run {also.Id}");
+
+        // The queue still holds the merge, so a closing follower of a later end on the parcel waits behind it.
+        DeferredFollows? queue = await QueueAsync(store, chain.ParcelId);
+        Assert.NotNull(queue);
+        Assert.Equal([Merge], queue.Pending.Select(p => p.Flow));
         List<FlowRunView> flowRuns = await FlowRunDriver.OfParcelAsync(chain.Client, Project, chain.ParcelId);
         Assert.Equal(["build", HeldAfterBuild.Name, AlsoAfterBuild.Name], flowRuns.OrderBy(f => f.StartedAt).Select(f => f.FlowName));
         Assert.NotEqual("closed", (await chain.Client.GetAsync<ParcelView>($"/parcels/{chain.ParcelId}?project={Project}", None)).Stage);
@@ -237,6 +259,16 @@ public sealed class FollowQueueTests
         long heldReleased = await ReleaseSequenceAsync(chain.Daemon.Services.GetRequiredService<IDocumentStore>(), chain.ParcelId, held.Id);
         await chain.Daemon.StopAsync(None);
         return (chain.ParcelId, chain.Build.Id, heldReleased);
+    }
+
+    /// <summary>Waits until the held follower has ended and the trigger loop has handled its release.</summary>
+    private static async Task HeldReleaseHandledAsync(Chain chain)
+    {
+        FlowRunView held = await FlowRunDriver.FollowerAsync(chain.Client, Project, chain.ParcelId, chain.Build.Id, HeldAfterBuild.Name);
+        await FlowRunDriver.UntilAsync(chain.Client, Project, held.Id, "ended");
+        IDocumentStore store = chain.Daemon.Services.GetRequiredService<IDocumentStore>();
+        long heldReleased = await ReleaseSequenceAsync(store, chain.ParcelId, held.Id);
+        await FlowRunDriver.UntilAsync(async () => await PositionAsync(store) >= heldReleased, $"the trigger loop handles the release of flow run {held.Id}");
     }
 
     private static async Task AssertEachFollowerOnceAsync(DaemonClient client, Guid parcelId, Guid buildId)

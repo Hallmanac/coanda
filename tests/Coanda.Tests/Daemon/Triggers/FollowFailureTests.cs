@@ -1,6 +1,7 @@
 using Coanda.Cli;
 using Coanda.Core.Flows;
 using Coanda.Core.FlowRuns.Events;
+using Coanda.Core.Parcels.Events;
 using Coanda.Daemon.Api;
 using Coanda.Daemon.Api.Endpoints;
 using Coanda.Daemon.Store;
@@ -14,9 +15,10 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Coanda.Tests.Daemon.Triggers;
 
 /// <summary>
-/// A follower of a flow run's end whose start straight from that end fails for a reason other than a refusal is
-/// passed over, and the later followers still start; a stop while such a start is held open leaves the end to the
-/// next start, which starts each follower once.
+/// A follower of a flow run's end whose start straight from that end fails for a reason other than a refusal keeps its
+/// place in the parcel's follow queue, with the later followers, the closing one included, waiting behind it, and the
+/// queue starts it again at the ended flow run's release or at the next start; a stop while such a start is held open
+/// leaves the end to the next start, which starts each follower once.
 /// </summary>
 public sealed class FollowFailureTests
 {
@@ -45,7 +47,7 @@ public sealed class FollowFailureTests
     };
 
     [Fact]
-    public async Task A_follower_whose_start_from_the_end_fails_is_passed_over_and_the_closing_follower_still_starts_and_closes_the_parcel()
+    public async Task A_follower_whose_start_from_the_end_fails_keeps_its_place_and_starts_from_the_queue_before_the_closing_follower_closes_the_parcel()
     {
         using var temp = new TemporaryHome();
         int failed = 0;
@@ -81,18 +83,81 @@ public sealed class FollowFailureTests
         Assert.Equal("merged", merge.Outcome);
         Assert.Equal("closed", (await client.GetAsync<ParcelView>($"/parcels/{parcelId}?project={Project}", None)).Stage);
         List<FlowRunView> flowRuns = await FlowRunDriver.OfParcelAsync(client, Project, parcelId);
-        Assert.Equal(["build", Merge], flowRuns.OrderBy(f => f.StartedAt).Select(f => f.FlowName));
+        Assert.Equal(["build", AlsoAfterBuild.Name, Merge], flowRuns.OrderBy(f => f.StartedAt).Select(f => f.FlowName));
+        Assert.All(flowRuns.Where(f => f.FlowName != "build"), f => Assert.Equal(build.Id, f.ParentFlowRunId));
         Assert.Equal(1, failed);
         lock (decisions)
         {
             Assert.Equal(
-                [(AlsoAfterBuild.Name, false), (Merge, false)],
+                [(AlsoAfterBuild.Name, true), (Merge, true)],
                 decisions.Where(d => d.ParentFlowRunId == build.Id).Select(d => (d.Flow, d.Waits)));
         }
 
         Assert.Null(await QueueAsync(daemon.Services.GetRequiredService<IDocumentStore>(), parcelId));
 
         await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_follower_whose_start_fails_from_the_end_and_from_the_queue_waits_for_the_next_start_and_the_closing_follower_closes_the_parcel_after_it()
+    {
+        using var temp = new TemporaryHome();
+        Guid parcelId;
+        Guid buildId;
+        static Task Fail(string flow) =>
+            flow == AlsoAfterBuild.Name
+                ? throw new InvalidOperationException("A start that fails for a reason other than a refusal.")
+                : Task.CompletedTask;
+
+        var queuedFailed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task FailQueued(DeferredFollowStart start, CancellationToken token)
+        {
+            if (start.Flow == AlsoAfterBuild.Name)
+            {
+                queuedFailed.TrySetResult();
+            }
+
+            return Fail(start.Flow);
+        }
+
+        DaemonOptions failing = new()
+        {
+            Executor = Scripts.CleanBuildExecutor(),
+            DirectFollowStarting = (start, _) => Fail(start.Flow),
+            DeferredFollowStarting = FailQueued,
+        };
+        await using (RunningDaemon first = await Daemons.StartAsync(temp.Home, failing, None))
+        {
+            using var client = new DaemonClient(temp.Home);
+            (parcelId, FlowRunView build) = await BuildAsync(first, client);
+            buildId = build.Id;
+
+            // The build's release retries the kept follower from the queue, which fails again and leaves the queue as it was.
+            await queuedFailed.Task.WaitAsync(TestPatience.Bound);
+            IDocumentStore store = first.Services.GetRequiredService<IDocumentStore>();
+            long buildReleased = await ReleaseSequenceAsync(store, parcelId, buildId);
+            await FlowRunDriver.UntilAsync(async () => await PositionAsync(store) >= buildReleased, $"the trigger loop handles the release of flow run {buildId}");
+
+            DeferredFollows? queue = await QueueAsync(store, parcelId);
+            Assert.NotNull(queue);
+            Assert.Equal([AlsoAfterBuild.Name, Merge], queue.Pending.Select(p => p.Flow));
+            Assert.Equal(["build"], (await FlowRunDriver.OfParcelAsync(client, Project, parcelId)).Select(f => f.FlowName));
+            Assert.NotEqual("closed", (await client.GetAsync<ParcelView>($"/parcels/{parcelId}?project={Project}", None)).Stage);
+
+            await first.StopAsync(None);
+        }
+
+        await using RunningDaemon second = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = Scripts.CleanBuildExecutor() }, None);
+        using var again = new DaemonClient(temp.Home);
+        await FlowRunDriver.MergedAsync(again, Project, parcelId, buildId);
+
+        List<FlowRunView> flowRuns = await FlowRunDriver.OfParcelAsync(again, Project, parcelId);
+        Assert.Equal(["build", AlsoAfterBuild.Name, Merge], flowRuns.OrderBy(f => f.StartedAt).Select(f => f.FlowName));
+        Assert.All(flowRuns.Where(f => f.FlowName != "build"), f => Assert.Equal(buildId, f.ParentFlowRunId));
+        Assert.Equal("closed", (await again.GetAsync<ParcelView>($"/parcels/{parcelId}?project={Project}", None)).Stage);
+        Assert.Null(await QueueAsync(second.Services.GetRequiredService<IDocumentStore>(), parcelId));
+
+        await second.StopAsync(None);
     }
 
     [Fact]
@@ -159,6 +224,13 @@ public sealed class FollowFailureTests
         await using IQuerySession session = store.QuerySession(Tenants.Node);
         TriggerPosition? position = await session.LoadAsync<TriggerPosition>(TriggerPosition.LoopId, None);
         return position?.Sequence ?? 0;
+    }
+
+    private static async Task<long> ReleaseSequenceAsync(IDocumentStore store, Guid parcelId, Guid flowRunId)
+    {
+        await using IQuerySession session = store.QuerySession(Project);
+        IReadOnlyList<IEvent> events = await session.Events.FetchStreamAsync(parcelId, token: None);
+        return events.Single(e => e.Data is ParcelFlowRunReleased released && released.FlowRunId == flowRunId).Sequence;
     }
 
     private static async Task<long> EndedSequenceAsync(IDocumentStore store, Guid flowRunId)

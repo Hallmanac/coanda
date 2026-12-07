@@ -992,9 +992,12 @@ public sealed class TriggerLoop(
     /// waiting one's start would then be refused, and a later follower
     /// started ahead of an earlier one would break the name order. A closing follower also waits
     /// whenever follows of an earlier end are already waiting on the parcel, behind every one of them
-    /// that does not close. A follower whose decision is refused, or fails for any other reason, is logged
-    /// and passed over: it neither starts nor waits, and every later follower is decided as though it had
-    /// not matched, so the follows already set to wait are still written to the parcel's follow queue. A
+    /// that does not close. A follower whose decision is refused is logged and passed over: it neither starts
+    /// nor waits, since a rule would refuse it again, and every later follower is decided as though it had not
+    /// matched. A follower whose decision fails for any other reason is logged and keeps its place among the
+    /// end's followers: it waits in the parcel's follow queue, so every later follower of the end, a closing one
+    /// included, waits behind it, and the queue starts it again at the next release of the parcel's live flow
+    /// run, which for this end is the ended flow run's own, or at the daemon's next start. A
     /// stop is no failure of the follower: it leaves the end unhandled, and the next start handles it again,
     /// where a follower that already started is not started twice. Once the follows are decided, every trigger
     /// on a flow run's end that matches the end fires (<see cref="EndTriggersAsync"/>), under the same claims.
@@ -1047,10 +1050,15 @@ public sealed class TriggerLoop(
             }
             catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
             {
+                // A failure is not a rule, so the follower keeps its place: it waits in the parcel's queue, every later
+                // follower waits behind it, and the queue starts it again. A start that did go through before the
+                // failure is passed over there, since the queue starts no follow already started.
                 logger.LogError(
                     failure,
-                    "Flow '{Flow}' follows the end of flow run {FlowRun}, but deciding it failed, so it neither starts nor waits and the next follower goes on.",
+                    "Flow '{Flow}' follows the end of flow run {FlowRun}, but deciding it failed, so it keeps its place in the parcel's follow queue, every later follower waits behind it, and the queue starts it again.",
                     follower.Name, Ids.Short(parent.Id));
+                waits = true;
+                waiting.Add(new PendingFollow(parent.Id, follower.Name, follower.MayClose));
             }
 
             if (FollowDecided is { } decided)
@@ -1348,8 +1356,8 @@ public sealed class TriggerLoop(
 
     /// <summary>
     /// At start, once the loop has handled the record up to the head it read: every follow queue whose parcel is
-    /// free proceeds as it does after a release, so a queue a release never came to start again, as one left by
-    /// a daemon that failed a follow's start without taking it out, does not wait forever. A queue whose parcel
+    /// free proceeds as it does after a release, so a queue a release never came to start again, as one whose
+    /// head kept its place after a failed start on a free parcel, does not wait forever. A queue whose parcel
     /// has a live flow run waits for that flow run's release. One whose parcel holds back entries, or whose claims
     /// do not let this node start a flow run, starts nothing and is not held back, since there is no entry to
     /// hold: a later release, or the next start, finds it again.
@@ -1412,8 +1420,11 @@ public sealed class TriggerLoop(
     /// <summary>
     /// Starts the follows waiting on the parcel, oldest first, until one has to wait for a release
     /// again, which the first one started makes the next do. A follow leaves the list once it has
-    /// started, was already started, was refused, or failed to start for another reason, which is
-    /// logged and passed over as a refusal is. A stop leaves the list as it was.
+    /// started, was already started, or was refused, which is logged and passed over, since a rule would
+    /// refuse it again. A follow whose start fails for any other reason is logged and keeps its place at the
+    /// head, with every follow behind it held there in its order, so no closing follow closes the parcel past
+    /// it; the next release of the parcel's live flow run, or the daemon's next start, starts it again. A stop
+    /// leaves the list as it was.
     /// </summary>
     private async Task ProceedAsync(string project, Guid parcelId, DeferredFollows deferred, CancellationToken cancellationToken)
     {
@@ -1438,8 +1449,9 @@ public sealed class TriggerLoop(
             {
                 logger.LogError(
                     failure,
-                    "Flow '{Flow}' follows the end of flow run {FlowRun}, but its start failed, so it leaves the parcel's follow queue and the next follow goes on.",
+                    "Flow '{Flow}' follows the end of flow run {FlowRun}, but its start failed, so it keeps its place at the head of the parcel's follow queue, the follows behind it wait, and the next release or daemon start starts it again.",
                     next.Flow, Ids.Short(next.ParentFlowRunId));
+                break;
             }
 
             remaining.RemoveAt(0);
