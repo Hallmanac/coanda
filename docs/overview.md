@@ -125,6 +125,17 @@ Phase 0: build from source with the .NET 11 SDK (`dotnet build`), then run
   it to that one project, which must be registered on the node. With no `--project` it lists every
   project; it does not narrow to `COANDA_PROJECT` or to the current directory's name as other commands
   do. A paused flow run another node started is that node's to resume, so it is not listed here.
+
+  After those, under a heading line of its own, it prints every follow held in a parcel's follow queue
+  after a failed start: a follow whose start, straight from a flow run's end or from the queue, failed
+  for a reason other than a refusal, and which keeps its place in the queue with every follow behind it.
+  Each gives its project, the parcel's id and title, the follow's flow, the id of the flow run whose end
+  it follows, the message and time of its latest failed start, and a sentence saying it is tried again at
+  the parcel's next release or the daemon's next start. It is listed until it starts or leaves the queue.
+  When nothing is paused or held but a follow is, a sentence saying so stands in place of the first
+  table; when nothing at all needs a person, one sentence says that alone. The loopback API answers the
+  held follows at `GET /attention/held`, each entry naming its kind (`follow`), apart from
+  `GET /attention`, and the deliver-to-window step never sends one to a window.
 - `coa window attach [--project <name>]`, `coa window show [--project <name>]`
 
   `coa window attach`, run from inside the Claude Code session a person keeps open for a project, makes
