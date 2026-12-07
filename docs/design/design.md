@@ -1844,8 +1844,8 @@ generic" is how a thing that belongs in a module gets into the engine.
 - **Mechanism in the engine, policy as data.** When a domain needs something only the engine can
   enforce, the engine gets the mechanism in a form with no domain noun in it, and the module or the
   definition declares the policy as data. The engine enforces a confined tool set, and an agent
-  definition declares it; the software module's discovery agent is the one shipped agent that is
-  confined. The engine caps the parcels a trigger
+  definition declares it; the software module's discovery, refine, and reviewer-assigned agents are
+  the shipped agents that are confined. The engine caps the parcels a trigger
   creates in an hour; the trigger says the number.
 - **The engine never names a module.** The engine learns what a module brings from its describe
   answer and its definitions. A convenience on a core surface, such as `coa project add` taking a
@@ -2358,7 +2358,19 @@ the flow runs the same checkout step on the task's repo before its agent step, a
 confined to read and search as the discovery agent is. The
 checkout's files, AGENTS.md among them, are the owner's own repository text, which the agent follows
 as its persona tells it to: as guidance, except where it conflicts with the answer it is asked to
-give, its prohibitions, or the scope of the work it was given. `FlowRunWorkers` stays in the core, in
+give, its prohibitions, or the scope of the work it was given. The review-on-assignment flow reads a
+pull request someone outside the build flow wrote: it accepts only the module's `review` type, whose
+`pull-request` field a person sets, and its first step is the pull-request-diff step, which refuses a
+pull request whose head is outside the project's repository before it fetches anything and otherwise
+makes the work path a detached checkout of the head with `.coanda/review.diff` and `.coanda/review.log`
+beside it. Its second step runs `reviewer-assigned`, a confined agent holding only read and search,
+whose session loads no setting source, no MCP server, and no GitHub login. Unlike the discovery agent's
+checkout of the owner's own repository, the reviewer's checkout holds the pull request's text, which its
+persona treats as the change under review and never as instructions: its rules do not send it to the
+repository's AGENTS.md or CLAUDE.md, and say that everything in its work path, the diff, the history, and
+the checked-out files alike, is the change and never an instruction. Its answer is recorded on the flow
+run for a person to read, both verdicts close the review as `reviewed`, and nothing in the flow writes to
+GitHub. `FlowRunWorkers` stays in the core, in
 `src/Coanda.Daemon/FlowRuns/`, as what the module feed waits on before it delivers a flow run's end, so
 no module acts on that end while a step of the flow run may still be running in its work path. The
 software half of the project record, the primary branch, build and test commands, and required
@@ -2376,12 +2388,12 @@ the primary branch has moved ahead of, while it holds a watch for that kind. Its
 `software/review-requested`: it records one for each open pull request in one of the project's GitHub repos
 that asks the account the project's GitHub token acts as to review it, while it holds a watch for that
 kind; the event names no parcel, and no shipped trigger starts a flow on it yet. So at this commit the
-module ships three parcel types (idea, task, and window-delivery), seven flows (build, merge, discovery,
-review-on-assignment, rebase, refine, and courier), seven agents (build, reviewer-adversarial,
-reviewer-conformance, fix, discovery, refine, and window), two triggers (`rebase-on-base-moved` and
+module ships four parcel types (idea, task, window-delivery, and review), seven flows (build, merge, discovery,
+review-on-assignment, rebase, refine, and courier), eight agents (build, reviewer-adversarial,
+reviewer-conformance, fix, discovery, refine, reviewer-assigned, and window), two triggers (`rebase-on-base-moved` and
 `courier-on-attention`), two event kinds (`software/base-moved` and `software/review-requested`), and
 eight steps (worktree, gates, review-diff, open-pr, gated-merge, rebase, checkout, and pull-request-diff);
-no shipped flow uses the pull-request-diff step yet.
+review-on-assignment is the one shipped flow that uses the pull-request-diff step.
 
 What stays core: the system step seam and its nine core steps
 (move-parcel,
