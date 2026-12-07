@@ -204,7 +204,12 @@ public sealed class SoftwareFlowsTests
         Assert.Equal(("verdict", agentStep.Name, 5, null, null), (refused.Field, refused.Target, refused.VisitCap, refused.Outcome, refused.Closes));
         Assert.Equal(2, deriveStep.Transitions.Count);
         Assert.Equal(
-            [new FlowSource { Step = derive }, new FlowSource { Flow = discovery.Name, Step = agentStep.Name }],
+            [
+                new FlowSource { Step = derive },
+                new FlowSource { Flow = discovery.Name, Step = agentStep.Name },
+                new FlowSource { Type = "decision", Limit = FlowSource.LimitCeiling },
+                new FlowSource { Type = "lesson" },
+            ],
             agentStep.Sources);
         Assert.Equal(Flow.End, Next(discovery, agentStep.Name, "carry-forward"));
         FlowTransition carried = agentStep.Transitions.Single(t => t.Value.GetString() == "carry-forward");
@@ -368,10 +373,14 @@ public sealed class SoftwareFlowsTests
     [Fact]
     public void The_build_discovery_merge_and_review_on_assignment_flows_hash_to_literals()
     {
-        Assert.Equal("96172170513f94b9", SoftwareFlows.Build.Hash);
+        Assert.Equal("470c2ca9c1c0fe52", SoftwareFlows.Build.Hash);
+        // the build flow as main shipped it before its steps read the project's decisions and lessons
+        Assert.Equal("96172170513f94b9", PreviousFlows.BuildBeforeRecord.Hash);
         // the build flow as main shipped it before its review diff step
         Assert.Equal("728a81e81272ed5e", PreviousFlows.BuildBeforeReviewDiff.Hash);
-        Assert.Equal("99394fe8fe3dc80e", SoftwareFlows.Discovery.Hash);
+        Assert.Equal("46c7a4f9dd04e1ca", SoftwareFlows.Discovery.Hash);
+        // the discovery flow as main shipped it before its discover step read the project's decisions and lessons
+        Assert.Equal("99394fe8fe3dc80e", PreviousFlows.DiscoveryBeforeRecord.Hash);
         // the discovery flow as main shipped it before its endings closed the idea
         Assert.Equal("bbd29ddf11661414", PreviousFlows.DiscoveryBeforeCloses.Hash);
         // the discovery flow as main shipped it before a list its derive step refuses went back to the discover step

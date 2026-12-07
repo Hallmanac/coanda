@@ -54,8 +54,53 @@ public static class PreviousAgents
         "Read the idea, then the code, the design documents, and the project's decisions and lessons that bear on it. Separate what you verified from what you infer. Look for conflicts between the idea and what the project has already settled, and name them. Prefer a few well-bounded tasks over one large one.";
 
     /// <summary>
+    /// The words the discovery and conformance reviewer agents' rules used for the project's decisions before their
+    /// context listed them, each with the words that replaced them.
+    /// </summary>
+    private static readonly Dictionary<string, (string Before, string Now)> RecordWording = new(StringComparer.Ordinal)
+    {
+        ["discovery"] = (
+            "the design documents, and the project's decisions and lessons that bear on it.",
+            "the design documents, and the decisions and lessons your context lists that bear on it."),
+        ["reviewer-conformance"] = (
+            "and the project's recorded decisions before you read the change under review.",
+            "and the decisions and lessons your context lists before you read the change under review."),
+    };
+
+    /// <summary>
+    /// <paramref name="shipped"/>, one of the build, fix, discovery, and conformance reviewer agents, as main shipped it
+    /// before its context listed the project's decisions and lessons: its rules without
+    /// <see cref="SoftwareAgents.ProjectRecord"/> and with the words they used for the project's decisions then.
+    /// </summary>
+    public static AgentDefinition BeforeRecord(AgentDefinition shipped)
+    {
+        string rules = shipped.Persona.Rules;
+        string closing = $" {SoftwareAgents.ProjectRecord}";
+        if (!rules.EndsWith(closing, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"The {shipped.Name} agent's rules do not close with the project record.");
+        }
+
+        rules = rules[..^closing.Length];
+        if (RecordWording.TryGetValue(shipped.Name, out (string Before, string Now) wording))
+        {
+            if (!rules.Contains(wording.Now, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException($"The {shipped.Name} agent's rules do not point at the record in its context.");
+            }
+
+            rules = rules.Replace(wording.Now, wording.Before, StringComparison.Ordinal);
+        }
+
+        return shipped with { Persona = shipped.Persona with { Rules = rules } };
+    }
+
+    /// <summary>The discovery agent as main shipped it before its context listed the project's decisions and lessons.</summary>
+    public static AgentDefinition DiscoveryBeforeRecord => BeforeRecord(SoftwareAgents.Discovery);
+
+    /// <summary>
     /// The discovery agent as main shipped it before an entry of its <c>parcels</c> could name the earlier entries
-    /// that block it: today's, with the output it had then and its schema content without the entry's
+    /// that block it: <see cref="DiscoveryBeforeRecord"/>, with the output it had then and its schema content without the entry's
     /// <c>blockedBy</c> member.
     /// </summary>
     public static AgentDefinition DiscoveryBeforeBlockedBy
@@ -74,9 +119,10 @@ public static class PreviousAgents
             }
 
             using JsonDocument before = JsonDocument.Parse(schema.ToJsonString());
-            return SoftwareAgents.Discovery with
+            AgentDefinition discovery = DiscoveryBeforeRecord;
+            return discovery with
             {
-                Persona = SoftwareAgents.Discovery.Persona with { Output = DiscoveryOutputBeforeBlockedBy },
+                Persona = discovery.Persona with { Output = DiscoveryOutputBeforeBlockedBy },
                 AnswerSchemaContent = before.RootElement.Clone(),
             };
         }

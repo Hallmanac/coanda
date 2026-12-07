@@ -40,9 +40,10 @@ public sealed class SoftwareAgentsTests
         Assert.Equal(["read", "search"], SoftwareAgents.Refine.Tools);
         Assert.Contains("\"Confined\": true", SoftwareDefinitions.Read("agents", "refine"), StringComparison.Ordinal);
         Assert.Equal(["Read", "Glob", "Grep"], ClaudeCodeInvocation.ToolsOf(SoftwareAgents.Refine));
-        // as main shipped it before an entry it proposes named its blockers, before each task it proposes carried its fields,
+        // as main shipped it before its context listed the project's decisions and lessons, before an entry it proposes named its blockers, before each task it proposes carried its fields,
         // first confined, before its persona described the checkout, and before that, unconfined with the web tool, as
         // every node's earlier module version holds it
+        Assert.Equal("10b228acb4a3fd65", PreviousAgents.DiscoveryBeforeRecord.Hash);
         Assert.Equal("89634f3eeb3d4b31", PreviousAgents.DiscoveryBeforeBlockedBy.Hash);
         Assert.Equal("f2ce7bf6e567554b", PreviousAgents.DiscoveryBeforeFields.Hash);
         Assert.Equal("a56fe2bf0f1df54c", PreviousAgents.DiscoveryBeforeCheckoutPersona.Hash);
@@ -62,6 +63,33 @@ public sealed class SoftwareAgentsTests
         Assert.Contains("do not report the project as empty or anything as missing from it", rules, StringComparison.Ordinal);
         Assert.Contains("You have no web access", rules, StringComparison.Ordinal);
         Assert.Contains("name it in your summary as still unknown rather than guessing at it", rules, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_discovery_build_fix_and_conformance_personas_close_their_rules_with_the_project_record_and_the_adversarial_reviewer_does_not()
+    {
+        string record = SoftwareAgents.ProjectRecord;
+
+        // the text names where the record is, that only recorded binds, and what a type not present means
+        Assert.StartsWith(SoftwareAgents.ProjectRecordOpening, record, StringComparison.Ordinal);
+        Assert.Contains("under its sources of open parcels of type decision and of type lesson", record, StringComparison.Ordinal);
+        Assert.Contains("Only a decision or lesson at stage recorded binds; one at any other stage does not bind", record, StringComparison.Ordinal);
+        Assert.Contains("says its type is not present in this project, the project keeps no such record in Coanda", record, StringComparison.Ordinal);
+        Assert.Contains("say so in your summary, and do not treat it as a record with nothing in it", record, StringComparison.Ordinal);
+
+        foreach (AgentDefinition agent in new[] { SoftwareAgents.Discovery, SoftwareAgents.Build, SoftwareAgents.Fix, SoftwareAgents.ReviewerConformance })
+        {
+            // each check names the agent, agent.Name, as its reason
+            Assert.StartsWith(SoftwareAgents.ProjectGuidance, agent.Persona.Rules, StringComparison.Ordinal);
+            Assert.EndsWith($" {record}", agent.Persona.Rules, StringComparison.Ordinal);
+        }
+
+        Assert.DoesNotContain(SoftwareAgents.ProjectRecordOpening, SoftwareAgents.ReviewerAdversarial.Persona.Rules, StringComparison.Ordinal);
+        Assert.DoesNotContain("decision", SoftwareAgents.ReviewerAdversarial.Persona.Rules, StringComparison.Ordinal);
+
+        // the discovery and conformance rules read the decisions and lessons where the context lists them
+        Assert.Contains("the design documents, and the decisions and lessons your context lists that bear on it.", SoftwareAgents.Discovery.Persona.Rules, StringComparison.Ordinal);
+        Assert.Contains("and the decisions and lessons your context lists before you read the change under review.", SoftwareAgents.ReviewerConformance.Persona.Rules, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -146,7 +174,8 @@ public sealed class SoftwareAgentsTests
 
     /// <summary>
     /// Each shipped agent as it was when it first carried its schema content: the reviewers with the rules
-    /// they had before they were told to read the review diff, and the discovery agent with the output and
+    /// they had before they were told to read the review diff, the build and fix agents with the rules they had
+    /// before their context listed the project's decisions and lessons, and the discovery agent with the output and
     /// the schema content it had before its answer listed the parcels it derives.
     /// </summary>
     private static AgentDefinition Earlier(string agent)
@@ -157,6 +186,7 @@ public sealed class SoftwareAgentsTests
             _ when RulesBeforeReviewDiff.TryGetValue(agent, out string? rules) =>
                 shipped with { Persona = shipped.Persona with { Rules = $"{SoftwareAgents.ProjectGuidance} {rules}" } },
             "discovery" => PreviousAgents.DiscoveryBeforeParcels,
+            "build" or "fix" => PreviousAgents.BeforeRecord(shipped),
             _ => shipped,
         };
     }
@@ -167,11 +197,11 @@ public sealed class SoftwareAgentsTests
     /// and its hash as it ships now.
     /// </summary>
     [Theory]
-    [InlineData("build", "37dd84328f49ca25", "039f9385559d36aa", "039f9385559d36aa")]
+    [InlineData("build", "37dd84328f49ca25", "039f9385559d36aa", "c90aa95f4f6553cc")]
     [InlineData("reviewer-adversarial", "4ff7ac20b180df0d", "a05d63d65709b916", "282d8d44b1c51255")]
-    [InlineData("reviewer-conformance", "9f867144783e855c", "be473f662ee5093e", "8a5e994ba08f9e6f")]
-    [InlineData("fix", "4ca4afe60ac4e100", "6052573ca3d9be35", "6052573ca3d9be35")]
-    [InlineData("discovery", "e99e12f13d399792", "a22ef13e3dcd2ab0", "10b228acb4a3fd65")]
+    [InlineData("reviewer-conformance", "9f867144783e855c", "be473f662ee5093e", "71a385135f95cdac")]
+    [InlineData("fix", "4ca4afe60ac4e100", "6052573ca3d9be35", "0baad9fa364f3d0a")]
+    [InlineData("discovery", "e99e12f13d399792", "a22ef13e3dcd2ab0", "505c30ceb6b89752")]
     public void Each_agent_hashes_as_before_without_its_schema_content_and_anew_with_it(string agent, string before, string after, string now)
     {
         AgentDefinition shipped = SoftwareAgents.All.Single(a => a.Name == agent);
