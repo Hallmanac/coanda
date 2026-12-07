@@ -28,6 +28,8 @@
     <None Update="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- The harbor module's manifest and definitions, which the daemon reads from beside the test assembly. -->
     <None Update="Harbor/module/**" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The page the portal tests serve under /portal/, standing in for a built portal so no test needs Node. -->
+    <None Update="Daemon/Portal/Fixture/**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

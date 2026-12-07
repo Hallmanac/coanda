@@ -76,6 +76,8 @@ public static class CommandRegistry
         new("node.join", EntryKind.Command, "Join a project from its remote and the fingerprint of its owner's root key, and import it.", OwnerOnly),
         new("daemon.status", EntryKind.Query, "Report the daemon's state.", Everyone),
         new("daemon.stop", EntryKind.Command, "Stop the daemon.", People),
+        new("portal.open", EntryKind.Command, "Mint a one-time code a browser exchanges for a portal session of the node's owner; only the daemon token itself is given one.", OwnerOnly),
+        new("portal.close", EntryKind.Command, "End every live portal session; only the daemon token itself may.", OwnerOnly),
     ];
 
     public static RegistryEntry Require(string name, Principal principal)

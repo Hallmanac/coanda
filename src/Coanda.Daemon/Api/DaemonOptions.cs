@@ -102,6 +102,21 @@ public sealed record DaemonOptions
     /// </summary>
     public IReadOnlyList<string> ModulePaths { get; init; } = [];
 
+    /// <summary>
+    /// The directory whose files the daemon serves under <c>/portal/</c> and nowhere else; null, as a test that serves no
+    /// portal leaves it, or a directory that does not exist, answers every path there with a sentence saying the portal is
+    /// not installed. <c>coa daemon run</c> gives the <c>portal</c> directory beside the executable. No node configuration
+    /// key sets it.
+    /// </summary>
+    public string? PortalPath { get; init; }
+
+    /// <summary>
+    /// The clock the portal's one-time codes and sessions take their lifetimes from, and nothing else in the daemon does;
+    /// null, as <c>coa daemon run</c> leaves it, uses the system clock. Only a test supplies it, to pass a code's minute
+    /// or a session's twelve hours without waiting.
+    /// </summary>
+    internal TimeProvider? PortalClock { get; init; }
+
     /// <summary>A logger provider the daemon's log goes to beside the console, or null for the console alone.</summary>
     public ILoggerProvider? LoggerProvider { get; init; }
 

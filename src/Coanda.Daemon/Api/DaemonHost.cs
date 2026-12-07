@@ -5,6 +5,7 @@ using Coanda.Core.Parcels;
 using Coanda.Daemon.SystemSteps;
 using Coanda.Daemon.Api.Endpoints;
 using Coanda.Daemon.Api.Middleware;
+using Coanda.Daemon.Api.Portal;
 using Coanda.Daemon.Attention;
 using Coanda.Sdk.Commands;
 using Coanda.Daemon.Flows;
@@ -24,6 +25,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -104,6 +106,10 @@ public sealed class DaemonHost
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
         builder.Logging.AddSimpleConsole(o => o.TimestampFormat = "yyyy-MM-dd HH:mm:ss ");
+
+        // The host's line for each request quotes its address whole, query string included, so a credential a caller
+        // misplaced there would reach the log; the daemon keeps no such line.
+        builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
         if (options.LoggerProvider is { } provider)
         {
             builder.Logging.AddProvider(provider);
@@ -188,6 +194,12 @@ public sealed class DaemonHost
             services.GetRequiredService<ModuleSettingsService>()));
         builder.Services.AddSingleton<SessionTokens>();
         builder.Services.AddSingleton<ModuleTokens>();
+
+        // The portal's codes and sessions live in this process's memory alone, on a clock of their own that only a test
+        // replaces, so a test can pass a code's minute without moving any loop's clock.
+        builder.Services.AddSingleton(services => new PortalSessions(
+            options.PortalClock ?? TimeProvider.System, services.GetRequiredService<ILogger<PortalSessions>>()));
+        builder.Services.AddSingleton(new PortalFiles(options.PortalPath));
         // Reads each hosted module's settings schema from its describe answer whenever it is asked.
         builder.Services.AddSingleton(services => services.GetRequiredService<HostedModules>().SettingsSchemas);
         builder.Services.AddSingleton<ModuleSettingsService>();
@@ -238,27 +250,38 @@ public sealed class DaemonHost
 
         WebApplication app = builder.Build();
 
-        // The token check runs first for everything but /health; the DomainException mapping sits
-        // inside it, wrapping the endpoints.
-        app.UseDaemonToken(token, app.Services.GetRequiredService<SessionTokens>(), app.Services.GetRequiredService<ModuleTokens>());
+        // The Host, Origin, and path checks and then the token check run first, for every call; only the endpoints the
+        // portal allowlist opens skip the token. The DomainException mapping sits inside it, wrapping the endpoints.
+        app.UseDaemonToken(
+            token,
+            app.Services.GetRequiredService<SessionTokens>(),
+            app.Services.GetRequiredService<ModuleTokens>(),
+            app.Services.GetRequiredService<PortalSessions>(),
+            app.Services.GetRequiredService<NodeOwner>(),
+            app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(PortalSessions)));
         app.UseDomainExceptionMapping();
 
-        app.MapDaemonEndpoints();
-        app.MapTypeEndpoints();
-        app.MapFlowEndpoints();
-        app.MapAgentEndpoints();
-        app.MapDefinitionEndpoints();
-        app.MapFlowRunEndpoints();
-        app.MapAttentionEndpoints();
-        app.MapWindowEndpoints();
-        app.MapProjectEndpoints();
-        app.MapProjectModuleEndpoints();
-        app.MapParcelEndpoints();
-        app.MapEventEndpoints();
-        app.MapNodeEndpoints();
+        // Every endpoint is mapped through one group with no prefix, so each carries the portal allowlist's decision
+        // for its method and route.
+        RouteGroupBuilder api = app.MapGroup(string.Empty);
+        ((IEndpointConventionBuilder)api).Add(PortalAllowlist.Mark);
+        api.MapDaemonEndpoints();
+        api.MapTypeEndpoints();
+        api.MapFlowEndpoints();
+        api.MapAgentEndpoints();
+        api.MapDefinitionEndpoints();
+        api.MapFlowRunEndpoints();
+        api.MapAttentionEndpoints();
+        api.MapWindowEndpoints();
+        api.MapProjectEndpoints();
+        api.MapProjectModuleEndpoints();
+        api.MapParcelEndpoints();
+        api.MapEventEndpoints();
+        api.MapNodeEndpoints();
+        api.MapPortalEndpoints();
 
         // Served in every environment: the slim builder's environment is Production unless set.
-        app.MapOpenApi();
+        api.MapOpenApi();
 
         await app.StartAsync(cancellationToken);
         int boundPort = BoundPort(app);
