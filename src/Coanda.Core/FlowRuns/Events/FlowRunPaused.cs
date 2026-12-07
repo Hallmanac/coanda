@@ -10,6 +10,7 @@ namespace Coanda.Core.FlowRuns.Events;
 /// <see cref="FileHash"/> of its session's prompt and transcript, as an answer does, in
 /// <paramref name="PromptHash"/> and <paramref name="TranscriptHash"/>; every other pause, and one
 /// recorded before they were carried, has neither.
+/// <paramref name="Group"/> names the group step the flow run paused at, or is null, and then left out of the stored event, when it paused anywhere else; a build without groups refuses a pause at a group rather than fold it.
 /// </summary>
 public sealed record FlowRunPaused(
     Guid FlowRunId,
@@ -20,4 +21,5 @@ public sealed record FlowRunPaused(
     Measurement? Usage = null,
     Guid? DispatchId = null,
     string? PromptHash = null,
-    string? TranscriptHash = null);
+    string? TranscriptHash = null,
+    string? Group = null);

@@ -42,7 +42,8 @@ public static class FlowRunDecider
             ?? throw new DomainException($"Flow '{flow.Name}' has no steps, so a flow run has nowhere to start.");
         Guid flowRunId = Ids.New();
         var started = new FlowRunStarted(
-            flowRunId, parcel.Id, flow.Name, flowVersion, flow.Hash, startedBy, first.Name, KindOf(first), PerformerOf(first), now);
+            flowRunId, parcel.Id, flow.Name, flowVersion, flow.Hash, startedBy, first.Name, KindOf(first), PerformerOf(first), now,
+            FirstStepMembers: first.IsGroup ? [.. first.Members ?? []] : null);
         return (started, new ParcelFlowRunAttached(parcel.Id, flowRunId, now));
     }
 
@@ -88,7 +89,160 @@ public static class FlowRunDecider
 
         FlowStep entered = flow.Step(step)
             ?? throw new DomainException($"Flow '{flow.Name}' has no step '{step}'; a flow run enters only a step its flow has.");
-        return new StepStarted(flowRun.Id, entered.Name, KindOf(entered), PerformerOf(entered), now);
+        return entered.IsGroup
+            ? throw new DomainException($"Step '{entered.Name}' of flow '{flow.Name}' is a group step; a flow run enters it as a group, not as a step.")
+            : new StepStarted(flowRun.Id, entered.Name, KindOf(entered), PerformerOf(entered), now);
+    }
+
+    /// <summary>
+    /// Records the flow run entering the group step <paramref name="step"/>: one more visit to the group and no
+    /// spawn. Its members are entered apart (<see cref="EnterMembers"/>), once the group's rules and the spawn cap
+    /// allow every one of them.
+    /// </summary>
+    public static GroupStepStarted StartGroup(Flow flow, FlowRun flowRun, string step, DateTimeOffset now)
+    {
+        RequireFlow(flow, flowRun);
+        RequireRunning(flowRun, "start a step");
+
+        FlowStep entered = flow.Step(step)
+            ?? throw new DomainException($"Flow '{flow.Name}' has no step '{step}'; a flow run enters only a step its flow has.");
+        return entered is { IsGroup: true }
+            ? new GroupStepStarted(flowRun.Id, entered.Name, [.. entered.Members ?? []], now)
+            : throw new DomainException($"Step '{entered.Name}' of flow '{flow.Name}' is not a group step; a flow run enters it as a step, not as a group.");
+    }
+
+    /// <summary>
+    /// Records the current group visit entering every one of its members at once, each an agent step visit of its
+    /// own: refused unless the flow run stands at a group step whose visit has recorded nothing and entered no member,
+    /// and unless the interpreter finds the group keeps its rules and the spawn cap covers every member
+    /// (<see cref="Interpreter.GroupPause"/>), so a group visit enters all of its members or none.
+    /// </summary>
+    public static GroupMembersEntered EnterMembers(Flow flow, FlowRun flowRun, DateTimeOffset now)
+    {
+        RequireFlow(flow, flowRun);
+        RequireRunning(flowRun, "enter a group's members");
+        FlowRunStepEntry current = flowRun.Current
+            ?? throw new DomainException($"Flow run {Ids.Short(flowRun.Id)} has entered no step, so it has no group whose members to enter.");
+
+        if (current.Kind != StepKind.GroupStep)
+        {
+            throw new DomainException($"Step '{current.Step}' is {KindWords(current.Kind)}; only a group step's visit enters members.");
+        }
+
+        if (current.IsRecorded || flowRun.OpenMembers.Count > 0)
+        {
+            throw new DomainException(
+                $"Group step '{current.Step}' has already entered its members on this visit; the flow run enters the group again before it enters them again.");
+        }
+
+        FlowStep group = StepOf(flow, current.Step);
+        int members = group.Members?.Count ?? 0;
+        if (Interpreter.GroupPause(flow, flowRun.Position, members) is { } pause)
+        {
+            throw new DomainException(pause);
+        }
+
+        return new GroupMembersEntered(
+            flowRun.Id, group.Name, [.. (group.Members ?? []).Select(member => new GroupMember(member, StepOf(flow, member).Agent ?? string.Empty))], now);
+    }
+
+    /// <summary>
+    /// Records the joined result of the current group visit once every member it entered has answered: the
+    /// interpreter's join of their answers (<see cref="Interpreter.Join"/>), refused with its reason when a
+    /// member's answer joins nothing.
+    /// </summary>
+    public static GroupJoined Join(Flow flow, FlowRun flowRun, DateTimeOffset now)
+    {
+        RequireFlow(flow, flowRun);
+        RequireRunning(flowRun, "join a group's answers");
+        FlowRunStepEntry current = flowRun.Current
+            ?? throw new DomainException($"Flow run {Ids.Short(flowRun.Id)} has entered no step, so it has no group to join.");
+
+        if (current.Kind != StepKind.GroupStep)
+        {
+            throw new DomainException($"Step '{current.Step}' is {KindWords(current.Kind)}; only a group step joins its members' answers.");
+        }
+
+        if (current.IsRecorded)
+        {
+            throw new DomainException($"Group step '{current.Step}' already holds its joined result for this visit.");
+        }
+
+        FlowStep group = StepOf(flow, current.Step);
+        IReadOnlyList<FlowRunStepEntry> members = flowRun.OpenMembers;
+        FlowRunStepEntry? waiting = members.FirstOrDefault(member => member.Answer is null);
+        if (members.Count == 0 || waiting is not null)
+        {
+            string what = waiting is null ? "has entered no member" : $"has no answer from member '{waiting.Step}'";
+            throw new DomainException($"Group step '{current.Step}' {what} on this visit, so it has nothing to join yet.");
+        }
+
+        GroupJoin joined = Interpreter.Join(
+            flow, group, members.ToDictionary(member => member.Step, member => member.Answer.GetValueOrDefault(), StringComparer.Ordinal));
+        return joined.Result is JsonElement result
+            ? new GroupJoined(flowRun.Id, group.Name, result, now)
+            : throw new DomainException(joined.Refusal ?? $"Group step '{group.Name}' could not join its members' answers.");
+    }
+
+    /// <summary>
+    /// Records that the member <paramref name="step"/> of the open group visit ended without an answer, for
+    /// <paramref name="reason"/>, keeping on its own visit the <paramref name="usage"/> it reported and, when it gave
+    /// no valid answer after its retry, the hashes of its session's prompt and transcript, given together and only
+    /// with the <paramref name="session"/> the visit still expects. The members after it still run.
+    /// </summary>
+    public static AgentStepUnanswered Unanswered(
+        Flow flow,
+        FlowRun flowRun,
+        string step,
+        string agent,
+        string reason,
+        DateTimeOffset now,
+        Measurement? usage = null,
+        Guid? session = null,
+        string? promptHash = null,
+        string? transcriptHash = null)
+    {
+        RequireFlow(flow, flowRun);
+        RequireRunning(flowRun, "record a member ending without an answer");
+        FlowRunStepEntry member = RequireCurrent(flowRun, step, "a member's end without an answer");
+
+        if (member.Group is not string group)
+        {
+            throw new DomainException($"Step '{member.Step}' is no group's member; an agent step that ends without an answer pauses its flow run.");
+        }
+
+        if (!string.Equals(member.Performer, agent, StringComparison.Ordinal))
+        {
+            throw new DomainException($"Step '{member.Step}' names the agent '{member.Performer}'; an end from '{agent}' is not its end.");
+        }
+
+        if (member.UnansweredAt is not null)
+        {
+            throw new DomainException($"Member '{member.Step}' already ended without an answer on its latest launch; a resume performs it again.");
+        }
+
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            throw new DomainException("A member's end without an answer records why; give a reason.");
+        }
+
+        if (session is Guid sessionId)
+        {
+            RequireExpected(member, sessionId, "an end without an answer");
+        }
+
+        if (usage is not null)
+        {
+            RequireMeasurement(usage);
+        }
+
+        RequireFileHashes(promptHash, transcriptHash, "A member's end without an answer");
+        if (promptHash is not null && session is null)
+        {
+            throw new DomainException("A member's end without an answer records the hashes of a session's files only for the session it names; none was given.");
+        }
+
+        return new AgentStepUnanswered(flowRun.Id, group, member.Step, agent, reason.Trim(), now, session, usage, promptHash, transcriptHash);
     }
 
     /// <summary>
@@ -117,7 +271,9 @@ public static class FlowRunDecider
 
         if (current.Kind != StepKind.AgentStep)
         {
-            throw new DomainException($"Step '{current.Step}' is a system step; it takes a result, not an answer.");
+            throw new DomainException(current.Kind == StepKind.GroupStep
+                ? $"Step '{current.Step}' is a group step; its members answer, each on its own visit."
+                : $"Step '{current.Step}' is a system step; it takes a result, not an answer.");
         }
 
         if (!string.Equals(current.Performer, agent, StringComparison.Ordinal))
@@ -139,7 +295,7 @@ public static class FlowRunDecider
         RequireFileHashes(promptHash, transcriptHash, "An answer");
         RequireExpected(current, sessionId, "an answer");
 
-        return new AgentStepAnswered(flowRun.Id, current.Step, agent, agentHash.Trim(), model, answer.Clone(), measurement, now, promptHash, transcriptHash);
+        return new AgentStepAnswered(flowRun.Id, current.Step, agent, agentHash.Trim(), model, answer.Clone(), measurement, now, promptHash, transcriptHash, current.Group);
     }
 
     /// <summary>
@@ -155,7 +311,9 @@ public static class FlowRunDecider
 
         if (current.Kind != StepKind.AgentStep)
         {
-            throw new DomainException($"Step '{current.Step}' is a system step; only an agent step spawns an agent.");
+            throw new DomainException(current.Kind == StepKind.GroupStep
+                ? $"Step '{current.Step}' is a group step; its members spawn their agents, each on its own visit."
+                : $"Step '{current.Step}' is a system step; only an agent step spawns an agent.");
         }
 
         if (current.ResumedAt is null)
@@ -182,7 +340,7 @@ public static class FlowRunDecider
                 $"Flow '{flow.Name}' reached its spawn cap of {flow.SpawnCap}; performing agent step '{current.Step}' again would spawn another agent.");
         }
 
-        return new AgentStepRespawned(flowRun.Id, current.Step, current.Performer, now);
+        return new AgentStepRespawned(flowRun.Id, current.Step, current.Performer, now, current.Group);
     }
 
     /// <summary>
@@ -200,7 +358,9 @@ public static class FlowRunDecider
 
         if (current.Kind != StepKind.AgentStep)
         {
-            throw new DomainException($"Step '{current.Step}' is a system step; only an agent step spawns an agent.");
+            throw new DomainException(current.Kind == StepKind.GroupStep
+                ? $"Step '{current.Step}' is a group step; its members spawn their agents, each on its own visit."
+                : $"Step '{current.Step}' is a system step; only an agent step spawns an agent.");
         }
 
         if (string.IsNullOrWhiteSpace(agentHash))
@@ -228,7 +388,7 @@ public static class FlowRunDecider
             }
         }
 
-        return new AgentStepSpawned(flowRun.Id, current.Step, current.Performer, agentHash.Trim(), model, now, Ids.New(), [.. skills]);
+        return new AgentStepSpawned(flowRun.Id, current.Step, current.Performer, agentHash.Trim(), model, now, Ids.New(), [.. skills], current.Group);
     }
 
     /// <summary>
@@ -244,7 +404,9 @@ public static class FlowRunDecider
 
         if (current.Kind != StepKind.AgentStep)
         {
-            throw new DomainException($"Step '{current.Step}' is a system step; only an agent step runs an agent's session.");
+            throw new DomainException(current.Kind == StepKind.GroupStep
+                ? $"Step '{current.Step}' is a group step; its members run their agents' sessions, each on its own visit."
+                : $"Step '{current.Step}' is a system step; only an agent step runs an agent's session.");
         }
 
         if (current.SpawnedAt is null)
@@ -261,7 +423,7 @@ public static class FlowRunDecider
 
         return sessionId == Guid.Empty
             ? throw new DomainException("A session is recorded by its id; none was given.")
-            : new AgentStepSessionOpened(flowRun.Id, current.Step, sessionId, now);
+            : new AgentStepSessionOpened(flowRun.Id, current.Step, sessionId, now, current.Group);
     }
 
     public static SystemStepCompleted Complete(Flow flow, FlowRun flowRun, string step, string systemStep, JsonElement result, DateTimeOffset now)
@@ -272,7 +434,9 @@ public static class FlowRunDecider
 
         if (current.Kind != StepKind.SystemStep)
         {
-            throw new DomainException($"Step '{current.Step}' is an agent step; it takes an answer, not a result.");
+            throw new DomainException(current.Kind == StepKind.GroupStep
+                ? $"Step '{current.Step}' is a group step; it records the joined result of its members' answers, not a result."
+                : $"Step '{current.Step}' is an agent step; it takes an answer, not a result.");
         }
 
         if (!string.Equals(current.Performer, systemStep, StringComparison.Ordinal))
@@ -296,7 +460,7 @@ public static class FlowRunDecider
 
         if (current.Kind != StepKind.SystemStep)
         {
-            throw new DomainException($"Step '{current.Step}' is an agent step; only a system step is dispatched.");
+            throw new DomainException($"Step '{current.Step}' is {KindWords(current.Kind)}; only a system step is dispatched.");
         }
 
         if (current is { AwaitsDispatch: true, DispatchId: Guid held })
@@ -380,18 +544,20 @@ public static class FlowRunDecider
                 $"Flow run {Ids.Short(flowRun.Id)} {Describe(flowRun.Status)}; an agent step's usage is recorded on a running, paused, or stopped flow run.");
         }
 
-        FlowRunStepEntry current = flowRun.Current
+        FlowRunStepEntry at = flowRun.Current
             ?? throw new DomainException($"Flow run {Ids.Short(flowRun.Id)} has entered no step, so an agent step's usage has nowhere to go.");
 
-        if (!string.Equals(current.Step, step, StringComparison.Ordinal))
-        {
-            throw new DomainException(
-                $"Flow run {Ids.Short(flowRun.Id)} is at step '{current.Step}'; an agent step's usage is recorded only for the current step, not '{step}'.");
-        }
+        FlowRunStepEntry current = string.Equals(at.Step, step, StringComparison.Ordinal)
+            ? at
+            : flowRun.OpenMember(step) ?? throw new DomainException(at.Kind == StepKind.GroupStep
+                ? $"Flow run {Ids.Short(flowRun.Id)} is at group step '{at.Step}'; an agent step's usage is recorded only for the current step or a member its open visit entered, not '{step}'."
+                : $"Flow run {Ids.Short(flowRun.Id)} is at step '{at.Step}'; an agent step's usage is recorded only for the current step, not '{step}'.");
 
         if (current.Kind != StepKind.AgentStep)
         {
-            throw new DomainException($"Step '{current.Step}' is a system step; only an agent step reports usage.");
+            throw new DomainException(current.Kind == StepKind.GroupStep
+                ? $"Step '{current.Step}' is a group step; its members report usage, each on its own visit."
+                : $"Step '{current.Step}' is a system step; only an agent step reports usage.");
         }
 
         if (!string.Equals(current.Performer, agent, StringComparison.Ordinal))
@@ -406,7 +572,7 @@ public static class FlowRunDecider
 
         RequireMeasurement(usage);
 
-        return new AgentStepUsageRecorded(flowRun.Id, current.Step, agent, sessionId, usage, now);
+        return new AgentStepUsageRecorded(flowRun.Id, current.Step, agent, sessionId, usage, now, current.Group);
     }
 
     /// <summary>
@@ -458,7 +624,8 @@ public static class FlowRunDecider
             throw new DomainException("A pause records the hashes of a session's files only for the agent step session it names; none was given.");
         }
 
-        return new FlowRunPaused(flowRun.Id, reason.Trim(), lever.Trim(), pausedBy, now, usage, PromptHash: promptHash, TranscriptHash: transcriptHash);
+        return new FlowRunPaused(
+            flowRun.Id, reason.Trim(), lever.Trim(), pausedBy, now, usage, PromptHash: promptHash, TranscriptHash: transcriptHash, Group: GroupAt(flowRun));
     }
 
     /// <summary>The most characters a resume's answer holds after trimming, as <see cref="string.Length"/> counts them.</summary>
@@ -484,7 +651,7 @@ public static class FlowRunDecider
         string? trimmed = answer is null
             ? null
             : ResumeAnswer(flow, flowRun, answer);
-        return new FlowRunResumed(flowRun.Id, resumedBy, note?.Trim() ?? string.Empty, now, trimmed);
+        return new FlowRunResumed(flowRun.Id, resumedBy, note?.Trim() ?? string.Empty, now, trimmed, GroupAt(flowRun));
     }
 
     /// <summary>
@@ -517,6 +684,8 @@ public static class FlowRunDecider
         {
             null => throw new DomainException(
                 $"Flow run {Ids.Short(flowRun.Id)} has entered no step, so an answer would reach no step; resume without one."),
+            { Kind: StepKind.GroupStep } current => throw new DomainException(
+                $"Flow run {Ids.Short(flowRun.Id)}'s current step '{current.Step}' is a group step, whose members are agent steps; a resume at a group takes no answer, so resume without one."),
             { } current when current is not { Kind: StepKind.SystemStep, Performer: CoreSystemSteps.WaitForHuman } => throw new DomainException(
                 $"Flow run {Ids.Short(flowRun.Id)}'s current step '{current.Step}' is not a wait-for-human step; only a wait-for-human step takes an answer, so resume without one."),
             { IsRecorded: true } current => throw new DomainException(
@@ -729,16 +898,21 @@ public static class FlowRunDecider
         }
     }
 
+    /// <summary>
+    /// The visit <paramref name="what"/> is recorded on: the current step's when it is <paramref name="step"/>, or the
+    /// visit of the member <paramref name="step"/> of the open group visit, found by its name. A visit that already
+    /// holds what it recorded takes nothing more.
+    /// </summary>
     private static FlowRunStepEntry RequireCurrent(FlowRun flowRun, string step, string what)
     {
-        FlowRunStepEntry current = flowRun.Current
+        FlowRunStepEntry at = flowRun.Current
             ?? throw new DomainException($"Flow run {Ids.Short(flowRun.Id)} has entered no step, so {what} has nowhere to go.");
 
-        if (!string.Equals(current.Step, step, StringComparison.Ordinal))
-        {
-            throw new DomainException(
-                $"Flow run {Ids.Short(flowRun.Id)} is at step '{current.Step}'; {what} is recorded only for the current step, not '{step}'.");
-        }
+        FlowRunStepEntry current = string.Equals(at.Step, step, StringComparison.Ordinal)
+            ? at
+            : flowRun.OpenMember(step) ?? throw new DomainException(at.Kind == StepKind.GroupStep
+                ? $"Flow run {Ids.Short(flowRun.Id)} is at group step '{at.Step}'; {what} is recorded only for the current step or a member its open visit entered, not '{step}'."
+                : $"Flow run {Ids.Short(flowRun.Id)} is at step '{at.Step}'; {what} is recorded only for the current step, not '{step}'.");
 
         if (current.IsRecorded)
         {
@@ -762,7 +936,29 @@ public static class FlowRunDecider
         flow.Step(step)
             ?? throw new DomainException($"Flow '{flow.Name}' has no step '{step}'; the flow run's current step must be one of its steps.");
 
-    private static StepKind KindOf(FlowStep step) => step.IsAgentStep ? StepKind.AgentStep : StepKind.SystemStep;
+    private static StepKind KindOf(FlowStep step) => step switch
+    {
+        { IsGroup: true } => StepKind.GroupStep,
+        { IsAgentStep: true } => StepKind.AgentStep,
+        _ => StepKind.SystemStep,
+    };
 
-    private static string PerformerOf(FlowStep step) => (step.IsAgentStep ? step.Agent : step.SystemStep) ?? string.Empty;
+    private static string PerformerOf(FlowStep step) => KindOf(step) switch
+    {
+        StepKind.GroupStep => string.Empty,
+        StepKind.AgentStep => step.Agent ?? string.Empty,
+        _ => step.SystemStep ?? string.Empty,
+    };
+
+    private static string KindWords(StepKind kind) => kind switch
+    {
+        StepKind.AgentStep => "an agent step",
+        StepKind.SystemStep => "a system step",
+        StepKind.GroupStep => "a group step",
+        _ => $"a step of kind {kind}",
+    };
+
+    /// <summary>The group step the flow run stands at, which a pause or a resume there names, or null when it stands at no group.</summary>
+    private static string? GroupAt(FlowRun flowRun) =>
+        flowRun.Current is { Kind: StepKind.GroupStep } current ? current.Step : null;
 }

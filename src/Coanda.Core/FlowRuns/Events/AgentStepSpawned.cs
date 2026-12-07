@@ -14,6 +14,7 @@ namespace Coanda.Core.FlowRuns.Events;
 /// skill the launch gave its session, in the order the agent names them, and is empty when the agent
 /// names none; a launch recorded before launches carried skills replays with no list at all, so
 /// "given no skills" and "not recorded" read apart.
+/// <paramref name="Group"/> names the group step whose visit the step is a member of, or is null, and then left out of the stored event, for a step that is no member; a build without groups refuses a member's event rather than fold it onto the wrong visit.
 /// </summary>
 public sealed record AgentStepSpawned(
     Guid FlowRunId,
@@ -23,4 +24,5 @@ public sealed record AgentStepSpawned(
     ModelSpec? Model,
     DateTimeOffset SpawnedAt,
     Guid? LaunchId = null,
-    IReadOnlyList<LaunchedSkill>? Skills = null);
+    IReadOnlyList<LaunchedSkill>? Skills = null,
+    string? Group = null);

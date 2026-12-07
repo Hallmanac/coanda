@@ -1,16 +1,53 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Coanda.Core.Agents;
 
 namespace Coanda.Core.FlowRuns;
 
 /// <summary>
 /// One step a flow run entered, in the order entered, with what was recorded on that visit: the
-/// answer and its measurement for an agent step, the result for a system step. Null until recorded.
+/// answer and its measurement for an agent step, the result for a system step, the joined result for a
+/// group step. Null until recorded. A group visit's members follow its entry, each an agent step visit
+/// naming the group in <see cref="Group"/>.
 /// </summary>
 public sealed record FlowRunStepEntry
 {
     public string Step { get; init; } = string.Empty;
     public StepKind Kind { get; init; }
+
+    /// <summary>
+    /// The group step whose visit this agent step visit is a member of, or null for a visit that is no member.
+    /// A member's visit is recorded against its own entry by its step name, never as the flow run's current step.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Group { get; init; }
+
+    /// <summary>
+    /// When this member visit's latest launch ended without an answer, or null while it has not, or since a resume
+    /// that performs it again. The members after it still run, and the group pauses once they have.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? UnansweredAt { get; init; }
+
+    /// <summary>Why this member visit's latest launch to end without an answer did, or null when none has.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? UnansweredReason { get; init; }
+
+    /// <summary>What this member visit's latest launch to end without an answer reported spending, or null when it reported nothing.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Measurement? UnansweredUsage { get; init; }
+
+    /// <summary>
+    /// What this member visit's launches spent that no answer recorded, in US dollars: each that ended without an
+    /// answer, and each a person's pause or stop ended. Zero for a visit that is no member, whose such spend the flow
+    /// run alone keeps.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public decimal UnansweredCost { get; init; }
+
+    /// <summary>What this visit spent in US dollars: its answer's cost and, for a member, what its launches spent without one.</summary>
+    [JsonIgnore]
+    public decimal Cost => (Measurement?.CostUsd ?? 0m) + UnansweredCost;
 
     /// <summary>The agent an agent step names, or the system step a system step names.</summary>
     public string Performer { get; init; } = string.Empty;
@@ -158,12 +195,14 @@ public sealed record FlowRunStepEntry
     /// answer: the state a daemon restart finds an agent step in that was running when the daemon
     /// stopped. Such a visit is never launched again on the spawn it already used; its session is
     /// reattached, or the flow run pauses when it was lost. A visit resumed since its launch holds
-    /// <see cref="ResumedAt"/>, so it is not in this state and is performed as a resume.
+    /// <see cref="ResumedAt"/>, so it is not in this state and is performed as a resume; a member whose launch
+    /// ended without an answer holds <see cref="UnansweredAt"/>, so it is not in this state either.
     /// </summary>
     public bool AwaitsLaunchedSession =>
         Kind == StepKind.AgentStep
         && SpawnedAt is not null
         && ResumedAt is null
+        && UnansweredAt is null
         && !IsRecorded;
 
     /// <summary>
@@ -172,14 +211,14 @@ public sealed record FlowRunStepEntry
     /// resume performs the step again with a new spawn, so the session it found running is no
     /// longer the visit's even though its id is still held.
     /// </summary>
-    public bool Expects(Guid sessionId) => SessionId == sessionId && ResumedAt is null;
+    public bool Expects(Guid sessionId) => SessionId == sessionId && ResumedAt is null && UnansweredAt is null;
 
     /// <summary>
     /// Whether this visit still expects what its launch <paramref name="launchId"/> records: it is an
     /// agent step, that launch is its latest, it has not been resumed since, and it has recorded no
-    /// answer yet. This is the rule an answer is recorded under, stated for the launch rather than
-    /// the session, since a launch is known before its session is returned.
+    /// answer yet, nor ended without one. This is the rule an answer is recorded under, stated for the launch
+    /// rather than the session, since a launch is known before its session is returned.
     /// </summary>
     public bool ExpectsLaunch(Guid launchId) =>
-        Kind == StepKind.AgentStep && LaunchId == launchId && ResumedAt is null && !IsRecorded;
+        Kind == StepKind.AgentStep && LaunchId == launchId && ResumedAt is null && UnansweredAt is null && !IsRecorded;
 }
