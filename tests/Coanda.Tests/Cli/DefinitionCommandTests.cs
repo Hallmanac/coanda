@@ -75,13 +75,13 @@ public sealed partial class DefinitionCommandTests
         Ran module = await CoaAsync(temp, "definition", "draft", "flow", file, "--scope", "module");
 
         Assert.Equal(2, notAnAgent.ExitCode);
-        Assert.Contains(Squashed(Assert.Throws<DomainException>(() => ModuleDefinition.Read(DefinitionKind.Agent, flow)).Message), Squashed(notAnAgent.Output));
+        Assert.Contains(Squashed(Assert.Throws<DomainException>(() => ModuleDefinition.Read(DefinitionKind.Agent, flow)).Message), Squashed(notAnAgent.Error));
         Assert.Equal(2, unknown.ExitCode);
-        Assert.Contains("'no-such-step'", Squashed(unknown.Output), StringComparison.Ordinal);
+        Assert.Contains("'no-such-step'", Squashed(unknown.Error), StringComparison.Ordinal);
         Assert.Equal(2, module.ExitCode);
         Assert.Contains(
             Squashed("A definition cannot be drafted into module scope; module-scope definitions enter the store only when a module's definitions are imported."),
-            Squashed(module.Output),
+            Squashed(module.Error),
             StringComparison.Ordinal);
         Assert.Equal(before, await ListAsync(client));
 

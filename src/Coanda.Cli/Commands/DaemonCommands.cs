@@ -31,16 +31,18 @@ public sealed class DaemonRunCommand : AsyncCommand<DaemonRunSettings>
             // A failure opening the log is printed to the daemon output file, which coa daemon start
             // quotes with its control characters escaped, so it is printed there plainly too.
             AnsiConsole.Console = PlainConsole(Console.Out);
+            Refusal.Console = AnsiConsole.Console;
             StreamWriter log = OpenLog(home);
             Console.SetOut(log);
             Console.SetError(log);
 
-            // The exception handler prints a refusal through AnsiConsole, which keeps the console
-            // it was created on, so it is pointed at the log too or a refusal would miss it. A log
-            // line is not wrapped at a terminal's width.
+            // The exception handler prints a refusal through Refusal.Console, which keeps the
+            // writer it was created on, so it is pointed at the log too or a refusal would miss it. A
+            // log line is not wrapped at a terminal's width.
             IAnsiConsole console = PlainConsole(log);
             console.Profile.Width = 4096;
             AnsiConsole.Console = console;
+            Refusal.Console = console;
         }
 
         // Read after the redirect, so a refusal lands in the log, and before anything binds a port.

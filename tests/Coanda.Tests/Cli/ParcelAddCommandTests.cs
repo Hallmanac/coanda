@@ -30,9 +30,10 @@ public sealed partial class ParcelAddCommandTests
 
         Assert.NotEmpty(types);
         Assert.NotEqual(0, refused.ExitCode);
-        Assert.Equal(Squashed(ParcelAddCommand.NoTypeRefusal(Project, types)), Squashed(refused.Output + refused.Error));
-        Assert.Contains("--type", Squashed(refused.Output), StringComparison.Ordinal);
-        Assert.All(types, type => Assert.Contains(type, Squashed(refused.Output), StringComparison.Ordinal));
+        Assert.Equal(string.Empty, refused.Output);
+        Assert.Equal(Squashed(ParcelAddCommand.NoTypeRefusal(Project, types)), Squashed(refused.Error));
+        Assert.Contains("--type", Squashed(refused.Error), StringComparison.Ordinal);
+        Assert.All(types, type => Assert.Contains(type, Squashed(refused.Error), StringComparison.Ordinal));
         Assert.Empty(await client.GetAsync<List<ParcelView>>($"/parcels?project={Project}", None));
 
         await daemon.StopAsync(None);

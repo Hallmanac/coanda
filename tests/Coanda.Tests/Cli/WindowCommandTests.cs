@@ -37,7 +37,7 @@ public sealed class WindowCommandTests
 
         Ran refused = await CoaProcess.RunAsync(temp.Home, "alpha", null, None, "window", "attach");
         Assert.Equal(2, refused.ExitCode);
-        Assert.Contains("coa window attach must be run from inside the window", refused.Output, StringComparison.Ordinal);
+        Assert.Contains("coa window attach must be run from inside the window", refused.Error, StringComparison.Ordinal);
 
         Ran shown = await CoaProcess.RunAsync(temp.Home, "alpha", null, None, "window", "show");
         Assert.True(shown.ExitCode == 0, shown.Output + shown.Error);
@@ -75,7 +75,7 @@ public sealed class WindowCommandTests
 
         Ran unregistered = await CoaProcess.RunAsync(temp.Home, "alpha", null, InsideAWindow, None, "window", "attach", "--project", "gamma");
         Assert.Equal(2, unregistered.ExitCode);
-        Assert.Contains("Project 'gamma' is not registered", unregistered.Output, StringComparison.Ordinal);
+        Assert.Contains("Project 'gamma' is not registered", unregistered.Error, StringComparison.Ordinal);
 
         Ran shown = await CoaProcess.RunAsync(temp.Home, null, null, None, "window", "show", "--project", "alpha");
         Assert.True(shown.ExitCode == 0, shown.Output + shown.Error);
