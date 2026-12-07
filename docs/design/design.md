@@ -700,7 +700,12 @@ refused, straight from the end or from the parcel's queue, is passed over and th
 since a rule would refuse it again. A follow whose start fails for any other reason keeps its place in
 the queue, so every follow behind it waits, a closing one included, and the parcel is not closed past
 it; the next release of the parcel's live flow run starts it again, and when the daemon starts, a queue
-whose parcel has no live flow run proceeds as a release would make it. A follow already started is
+whose parcel has no live flow run proceeds as a release would make it. The queue keeps the message and
+time of such a follow's latest failed start beside it, and `coa attention list` shows it, apart from the
+paused flow runs and held parcels, as a follow held after a failed start, with its parcel, its flow, the
+flow run whose end it follows, and that failure, until it starts or leaves the queue. A follow that waits
+only behind a live flow run or another follow, and whose start never failed, is not shown, and neither is
+a follow whose start was refused. A follow already started is
 passed over rather than started twice. When writing an end's waiting followers to the parcel's queue
 fails, the daemon keeps them in a document of their own and decides them again at its next start,
 after it has handled the record up to the head it read and before the queues proceed: each one not
@@ -1011,8 +1016,9 @@ pushing into the window's live session through the vendor's inbound channel, wit
 and the bypass list as binding parameters. A person makes a session the window of a project with `coa window attach`,
 run from inside that session: the CLI asks the executor's adapter for the inbox the session exports,
 and the daemon keeps its address and token in the node tenant alone, never in a project's events.
-The deliver-to-window step takes no arguments; it sends every entry of the project's attention the
-window has not been sent in one message, oldest pause first, up to what one send accepts, and answers
+The deliver-to-window step takes no arguments; it sends every paused flow run and held parcel of the
+project's attention the window has not been sent in one message, oldest pause first, up to what one send
+accepts; a follow held after a failed start is listed by `coa attention list` but never sent. It answers
 done with the verdict `delivered`, `no-window`, `nothing-undelivered`, or `failed`. It never pauses,
 since its own pause would be attention to deliver, and it keeps no wait between failed deliveries,
 since a failed send spends nothing; `coa window show` reports the last delivery and the last failure.
