@@ -159,9 +159,10 @@ internal sealed class SoftwareNode : IAsyncDisposable
     /// daemon builds its own, so it holds nothing the daemon's module learned in memory: what a restart
     /// of the daemon would start with. It runs its commands on <paramref name="runner"/> when one is
     /// given, and on <see cref="Runner"/> otherwise, and checks a watched project for moved bases every
-    /// <paramref name="baseMoveInterval"/> when one is given. The caller disposes it.
+    /// <paramref name="baseMoveInterval"/> and for review requests every <paramref name="reviewRequestInterval"/>
+    /// when one is given. The caller disposes it.
     /// </summary>
-    public SoftwareModule FreshModule(ICommandRunner? runner = null, TimeSpan? baseMoveInterval = null) => new(new SoftwareModuleOptions
+    public SoftwareModule FreshModule(ICommandRunner? runner = null, TimeSpan? baseMoveInterval = null, TimeSpan? reviewRequestInterval = null) => new(new SoftwareModuleOptions
     {
         HomePath = Home.Path,
         ProfilesPath = Home.ModuleAreaOf(SoftwareSteps.Module),
@@ -171,6 +172,7 @@ internal sealed class SoftwareNode : IAsyncDisposable
         LoggerFactory = Services.GetRequiredService<ILoggerFactory>(),
         GatesCommandLimit = ModuleComposition.DefaultGatesCommandLimit,
         BaseMoveInterval = baseMoveInterval ?? SoftwareModuleOptions.DefaultBaseMoveInterval,
+        ReviewRequestInterval = reviewRequestInterval ?? SoftwareModuleOptions.DefaultReviewRequestInterval,
     });
 
     /// <summary>Gives the software module's setting <paramref name="name"/> the value <paramref name="value"/> in <paramref name="project"/>, as the owner would.</summary>

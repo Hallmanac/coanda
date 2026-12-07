@@ -32,6 +32,12 @@ namespace Coanda.Modules.Software;
 /// parcels every <see cref="SoftwareModuleOptions.BaseMoveInterval"/> and records the event for each open
 /// parcel whose own pull request the primary branch has moved ahead of (<see cref="BaseMoves"/>).
 /// </para>
+/// <para>
+/// While they hold one for <see cref="ReviewRequests.Kind"/>, it checks that project's GitHub repos every
+/// <see cref="SoftwareModuleOptions.ReviewRequestInterval"/> and records the event for each open pull
+/// request that requests the review of the account the project's GitHub token acts as (<see cref="ReviewRequests"/>).
+/// Each producer starts and stops its own checks, so a watch for one kind starts no checks of the other.
+/// </para>
 /// </remarks>
 public sealed class SoftwareModule : IModule, IAsyncDisposable
 {
@@ -41,6 +47,7 @@ public sealed class SoftwareModule : IModule, IAsyncDisposable
     private readonly FlowRunEnds ends = new();
     private readonly ILogger<SoftwareModule> logger;
     private readonly BaseMoves baseMoves;
+    private readonly ReviewRequests reviewRequests;
     private readonly SemaphoreSlim starting = new(1, 1);
     private bool swept;
 
@@ -68,6 +75,13 @@ public sealed class SoftwareModule : IModule, IAsyncDisposable
             options.Clock,
             options.BaseMoveInterval,
             options.LoggerFactory.CreateLogger<BaseMoves>());
+        reviewRequests = new ReviewRequests(
+            () => services.GetRequiredService<CoreApiClient>(),
+            GitHub,
+            tokens,
+            options.Clock,
+            options.ReviewRequestInterval,
+            options.LoggerFactory.CreateLogger<ReviewRequests>());
         steps = new Dictionary<string, ISoftwareStep>(StringComparer.Ordinal);
         foreach (ISoftwareStep step in new ISoftwareStep[]
         {
@@ -143,10 +157,14 @@ public sealed class SoftwareModule : IModule, IAsyncDisposable
     /// <summary>
     /// Watch: the module keeps the request's watches as the project's whole set, replacing the last
     /// request's, and checks the project for moved bases while that set holds a
-    /// <see cref="BaseMoves.Kind"/> watch, so an empty set leaves it checking nothing there.
+    /// <see cref="BaseMoves.Kind"/> watch and for review requests while it holds a
+    /// <see cref="ReviewRequests.Kind"/> watch, so an empty set leaves it checking nothing there.
     /// </summary>
-    public Task WatchAsync(WatchRequest request, CancellationToken cancellationToken) =>
-        baseMoves.WatchAsync(request, cancellationToken);
+    public async Task WatchAsync(WatchRequest request, CancellationToken cancellationToken)
+    {
+        await baseMoves.WatchAsync(request, cancellationToken);
+        await reviewRequests.WatchAsync(request, cancellationToken);
+    }
 
     /// <summary>
     /// Feed: for each flow run that ended or was stopped, notes its end, which lets a worktree step waiting
@@ -178,6 +196,7 @@ public sealed class SoftwareModule : IModule, IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await baseMoves.DisposeAsync();
+        await reviewRequests.DisposeAsync();
         starting.Dispose();
         await services.DisposeAsync();
     }
