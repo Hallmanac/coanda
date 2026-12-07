@@ -1070,7 +1070,7 @@ public sealed class TriggerLoop(
             .OrderBy(flow => flow.MayClose)
             .Select(flow => new PendingFollow(parent.Id, flow.Name, flow.MayClose));
 
-        List<PendingFollow> waiting = await DecideFollowersAsync(project, parent, followers, cancellationToken);
+        (List<PendingFollow> waiting, List<FailedFollowStart> failed) = await DecideFollowersAsync(project, parent, followers, cancellationToken);
 
         // The triggers on the end run even when writing the waiting follows fails, since what they create is a new
         // parcel no follow waits on. A failed write keeps the waiting followers apart from the follow queue, and the
@@ -1081,7 +1081,7 @@ public sealed class TriggerLoop(
             {
                 try
                 {
-                    await DeferFollowsAsync(project, parent.ParcelId, waiting, closingAhead: null, cancellationToken);
+                    await DeferFollowsAsync(project, parent.ParcelId, waiting, failed, closingAhead: null, cancellationToken);
                 }
                 catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
                 {
@@ -1097,13 +1097,15 @@ public sealed class TriggerLoop(
 
     /// <summary>
     /// Decides each of <paramref name="followers"/> of <paramref name="parent"/>'s end in their order, as
-    /// <see cref="EndedAsync"/> describes, and gives the ones that wait, in that order, for the parcel's follow queue.
-    /// A follower that already started from the end is passed over.
+    /// <see cref="EndedAsync"/> describes, and gives the ones that wait, in that order, for the parcel's follow queue,
+    /// with the failed start of each one that waits because deciding it failed. A follower that already started from
+    /// the end is passed over.
     /// </summary>
-    private async Task<List<PendingFollow>> DecideFollowersAsync(
+    private async Task<(List<PendingFollow> Waiting, List<FailedFollowStart> Failed)> DecideFollowersAsync(
         string project, FlowRun parent, IEnumerable<PendingFollow> followers, CancellationToken cancellationToken)
     {
         List<PendingFollow> waiting = [];
+        List<FailedFollowStart> failed = [];
         foreach (PendingFollow follower in followers)
         {
             bool waits = false;
@@ -1140,6 +1142,7 @@ public sealed class TriggerLoop(
                     follower.Flow, Ids.Short(parent.Id));
                 waits = true;
                 waiting.Add(follower);
+                failed.Add(new FailedFollowStart(parent.Id, follower.Flow, failure.Message, clock.GetUtcNow()));
             }
 
             if (FollowDecided is { } decided)
@@ -1148,7 +1151,7 @@ public sealed class TriggerLoop(
             }
         }
 
-        return waiting;
+        return (waiting, failed);
     }
 
     /// <summary>
@@ -1464,9 +1467,16 @@ public sealed class TriggerLoop(
     /// left unwritten, decided again, and they go ahead of every closing follow already waiting except those of
     /// <paramref name="closingAhead"/>, the ones that were waiting when the end's followers were kept
     /// (<see cref="KeptEnd"/>): a closing follow queued since waited behind them only because their write failed.
+    /// Each of <paramref name="failed"/>, the failed starts of some of the follows, is kept as its follow's latest
+    /// (<see cref="DeferredFollows.Failures"/>).
     /// </summary>
     private async Task DeferFollowsAsync(
-        string project, Guid parcelId, IReadOnlyList<PendingFollow> follows, IReadOnlyCollection<PendingFollow>? closingAhead, CancellationToken cancellationToken)
+        string project,
+        Guid parcelId,
+        IReadOnlyList<PendingFollow> follows,
+        IReadOnlyList<FailedFollowStart> failed,
+        IReadOnlyCollection<PendingFollow>? closingAhead,
+        CancellationToken cancellationToken)
     {
         if (FollowsDeferring is { } deferring)
         {
@@ -1480,6 +1490,7 @@ public sealed class TriggerLoop(
             ? deferred.Pending
             : [.. deferred.Pending.Where(follow => !follow.Closes || closingAhead.Contains(follow))];
         deferred.Pending = [.. ahead.Union(follows).Union(deferred.Pending).OrderBy(follow => follow.Closes)];
+        deferred.Keep(failed);
         session.Store(deferred);
         await session.SaveChangesAsync(cancellationToken);
         logger.LogInformation(
@@ -1577,7 +1588,8 @@ public sealed class TriggerLoop(
     /// started, was already started, or was refused, which is logged and passed over, since a rule would
     /// refuse it again. A follow whose start fails for any other reason is logged and keeps its place at the
     /// head, with every follow behind it held there in its order, so no closing follow closes the parcel past
-    /// it; the next release of the parcel's live flow run, or the daemon's next start, starts it again. A follow
+    /// it; the next release of the parcel's live flow run, or the daemon's next start, starts it again, and its failure
+    /// is kept as its latest (<see cref="DeferredFollows.Failures"/>) until it starts or leaves the queue. A follow
     /// that closes the parcel also keeps its place, with every follow behind it, while the parcel keeps followers
     /// of an end left unwritten (<see cref="UnwrittenFollows"/>), until the next start has decided them. A stop
     /// leaves the list as it was.
@@ -1585,6 +1597,7 @@ public sealed class TriggerLoop(
     private async Task ProceedAsync(string project, Guid parcelId, DeferredFollows deferred, CancellationToken cancellationToken)
     {
         List<PendingFollow> remaining = [.. deferred.Pending];
+        List<FailedFollowStart> failed = [];
         while (remaining.Count > 0)
         {
             PendingFollow next = remaining[0];
@@ -1615,6 +1628,7 @@ public sealed class TriggerLoop(
                     failure,
                     "Flow '{Flow}' follows the end of flow run {FlowRun}, but its start failed, so it keeps its place at the head of the parcel's follow queue, the follows behind it wait, and the next release or daemon start starts it again.",
                     next.Flow, Ids.Short(next.ParentFlowRunId));
+                failed.Add(new FailedFollowStart(next.ParentFlowRunId, next.Flow, failure.Message, clock.GetUtcNow()));
                 break;
             }
 
@@ -1629,6 +1643,7 @@ public sealed class TriggerLoop(
         else
         {
             deferred.Pending = remaining;
+            deferred.Keep(failed);
             write.Store(deferred);
         }
 
@@ -1873,7 +1888,7 @@ public sealed class TriggerLoop(
                 return [];
         }
 
-        List<PendingFollow> waiting = await DecideFollowersAsync(project, parent, follows, cancellationToken);
+        (List<PendingFollow> waiting, List<FailedFollowStart> failed) = await DecideFollowersAsync(project, parent, follows, cancellationToken);
         if (waiting.Count == 0)
         {
             return [];
@@ -1881,7 +1896,7 @@ public sealed class TriggerLoop(
 
         try
         {
-            await DeferFollowsAsync(project, parcelId, waiting, closingAhead, cancellationToken);
+            await DeferFollowsAsync(project, parcelId, waiting, failed, closingAhead, cancellationToken);
             return [];
         }
         catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
