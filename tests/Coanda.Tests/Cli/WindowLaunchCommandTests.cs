@@ -1,0 +1,161 @@
+using System.Diagnostics;
+using System.Runtime.Versioning;
+using Coanda.Core.Agents;
+using Coanda.Core.Definitions;
+using Coanda.Daemon;
+using Coanda.Daemon.Api;
+using Coanda.Daemon.Definitions;
+using Coanda.Daemon.Executors;
+using Coanda.Daemon.Windows;
+using Coanda.Tests.Daemon;
+using Coanda.Tests.Daemon.Windows;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Coanda.Tests.Cli;
+
+/// <summary>
+/// <c>coa window launch</c>, run as the built executable against a daemon the test started. No claude process is
+/// started: where the line is run, it is run by a POSIX shell against a script standing in for the executable,
+/// which records the arguments and variables it was started with, and only on macOS and Linux.
+/// </summary>
+public sealed class WindowLaunchCommandTests
+{
+    private const string Alpha = "alpha";
+    private const string Beta = "beta";
+    private static readonly CancellationToken None = CancellationToken.None;
+
+    [Fact]
+    public async Task The_line_starts_the_configured_executable_with_the_recipe_bound_to_the_project_and_home_under_a_home_path_with_a_space_and_a_quote()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "coanda-tests", Guid.NewGuid().ToString("N"));
+        NodeHome home = new NodeHome(Path.Combine(root, "it's a home")).EnsureExists();
+        try
+        {
+            await File.WriteAllTextAsync(home.ConfigurationPath, """{ "executor": "claude-code", "claudeExecutable": "bin/claude" }""", None);
+            string executable = Path.Combine(home.Path, "bin", "claude");
+            await using RunningDaemon daemon = await Daemons.StartAsync(home, NodeConfiguration.Load(home), None);
+            await RegisteredProjects.AddAsync(daemon, Alpha, None);
+            DefinitionService definitions = daemon.Services.GetRequiredService<DefinitionService>();
+            await WindowLaunchTests.RecordAsync(definitions, WindowLaunchTests.Recipe, DefinitionScope.Project, Alpha, publish: true, None);
+
+            Ran launched = await CoaProcess.RunAsync(home, Alpha, null, None, "window", "launch");
+
+            Assert.True(launched.ExitCode == 0, launched.Output + launched.Error);
+            string persona = home.WindowPersonaPath(Alpha);
+            Assert.Equal(WindowLaunch.Line(executable, WindowLaunchTests.Recipe, persona, home.Path, Alpha) + Environment.NewLine, launched.Output);
+            Assert.Contains(
+                $"Launching the window of project 'alpha' from agent 'window' version 1, content hash {WindowLaunchTests.Recipe.Hash}, resolved from the project's own scope.",
+                launched.Error,
+                StringComparison.Ordinal);
+            Assert.DoesNotContain("skills", launched.Error, StringComparison.Ordinal);
+            Assert.Equal(WindowLaunch.Persona(WindowLaunchTests.Recipe), await File.ReadAllTextAsync(persona, None));
+
+            // A newer published version's persona is what the next launch's file carries.
+            AgentDefinition newer = WindowLaunchTests.Recipe with { Persona = WindowLaunchTests.Recipe.Persona with { Role = "A newer window." } };
+            await WindowLaunchTests.RecordAsync(definitions, newer, DefinitionScope.Project, Alpha, publish: true, None);
+            Ran relaunched = await CoaProcess.RunAsync(home, null, null, None, "window", "launch", "--project", Alpha);
+            Assert.True(relaunched.ExitCode == 0, relaunched.Output + relaunched.Error);
+            Assert.Contains("version 2", relaunched.Error, StringComparison.Ordinal);
+            Assert.Equal(WindowLaunch.Persona(newer), await File.ReadAllTextAsync(persona, None));
+
+            if (!OperatingSystem.IsWindows())
+            {
+                IReadOnlyList<string> recorded = await RunLineAsync(executable, relaunched.Output.TrimEnd('\n'), Path.Combine(root, "ran.txt"));
+                Assert.Equal(
+                    [
+                        "--append-system-prompt-file", persona,
+                        "--model", "opus[1m]",
+                        "--effort", "high",
+                        "--tools", "Read,Glob,Grep",
+                        $"project={Alpha}",
+                        $"home={home.Path}",
+                        "token=unset",
+                    ],
+                    recorded);
+            }
+
+            await daemon.StopAsync(None);
+        }
+        finally
+        {
+            TemporaryHome.Remove(root);
+        }
+    }
+
+    [Fact]
+    public async Task A_project_with_no_recipe_or_a_recipe_the_line_cannot_start_is_refused_on_standard_error_with_no_line_and_no_file()
+    {
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, None);
+        await RegisteredProjects.AddAsync(daemon, Alpha, None);
+        await RegisteredProjects.AddAsync(daemon, Beta, None);
+        DefinitionService definitions = daemon.Services.GetRequiredService<DefinitionService>();
+
+        Ran none = await CoaProcess.RunAsync(temp.Home, Alpha, null, None, "window", "launch");
+        Assert.NotEqual(0, none.ExitCode);
+        Assert.Equal(string.Empty, none.Output);
+        Assert.Equal(WindowLaunch.NoRecipe(Alpha), none.Error.Trim());
+
+        await WindowLaunchTests.RecordAsync(definitions, WindowLaunchTests.Recipe with { Confined = true }, DefinitionScope.Project, Alpha, publish: true, None);
+        Ran confined = await CoaProcess.RunAsync(temp.Home, Alpha, null, None, "window", "launch");
+        Assert.NotEqual(0, confined.ExitCode);
+        Assert.Equal(string.Empty, confined.Output);
+        Assert.Contains("declares itself confined", confined.Error, StringComparison.Ordinal);
+
+        AgentDefinition other = WindowLaunchTests.Recipe with { Model = new ModelSpec("other", "m", "e") };
+        await WindowLaunchTests.RecordAsync(definitions, other, DefinitionScope.Project, Alpha, publish: true, None);
+        Ran vendor = await CoaProcess.RunAsync(temp.Home, Alpha, null, None, "window", "launch");
+        Assert.NotEqual(0, vendor.ExitCode);
+        Assert.Equal(string.Empty, vendor.Output);
+        Assert.Contains("names the vendor 'other'", vendor.Error, StringComparison.Ordinal);
+
+        Assert.False(Directory.Exists(temp.Home.WindowsPath));
+
+        // A recipe naming skills launches, says the window is not given them, and runs the node's default executable.
+        AgentDefinition withSkills = WindowLaunchTests.Recipe with { Skills = ["walk"] };
+        await WindowLaunchTests.RecordAsync(definitions, withSkills, DefinitionScope.Project, Beta, publish: true, None);
+        Ran skilled = await CoaProcess.RunAsync(temp.Home, Alpha, null, None, "window", "launch", "--project", Beta);
+        Assert.True(skilled.ExitCode == 0, skilled.Output + skilled.Error);
+        Assert.Contains("The recipe names the skills 'walk', and the window is not given them.", skilled.Error, StringComparison.Ordinal);
+        Assert.Equal(
+            WindowLaunch.Line("claude", withSkills, temp.Home.WindowPersonaPath(Beta), temp.Home.Path, Beta) + Environment.NewLine,
+            skilled.Output);
+        Assert.False(File.Exists(temp.Home.WindowPersonaPath(Alpha)));
+
+        await daemon.StopAsync(None);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="line"/> through <c>eval</c> in a POSIX shell, with no session token in its environment,
+    /// after writing at <paramref name="executable"/> a script that records its arguments, then the project, home,
+    /// and session token it was started with, one per line, to <paramref name="record"/>.
+    /// </summary>
+    [UnsupportedOSPlatform("windows")]
+    private static async Task<IReadOnlyList<string>> RunLineAsync(string executable, string line, string record)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(executable)!);
+        await File.WriteAllTextAsync(
+            executable,
+            $$"""
+            #!/bin/sh
+            { printf '%s\n' "$@"; printf 'project=%s\n' "$COANDA_PROJECT"; printf 'home=%s\n' "$COANDA_HOME"; printf 'token=%s\n' "${{{SessionAccess.TokenVariable}}-unset}"; } > {{WindowLaunch.Quoted(record)}}
+
+            """,
+            None);
+        File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        var start = new ProcessStartInfo("/bin/sh") { UseShellExecute = false };
+        foreach (string argument in new[] { "-c", "eval \"$1\"", "sh", line })
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        start.Environment.Remove(SessionAccess.TokenVariable);
+        start.Environment.Remove(SessionAccess.ProjectVariable);
+        start.Environment.Remove(NodeHome.EnvironmentVariable);
+        using Process shell = Process.Start(start) ?? throw new InvalidOperationException("The shell did not start.");
+        await shell.WaitForExitAsync(None);
+        Assert.Equal(0, shell.ExitCode);
+        return [.. (await File.ReadAllTextAsync(record, None)).Split('\n', StringSplitOptions.RemoveEmptyEntries)];
+    }
+}
