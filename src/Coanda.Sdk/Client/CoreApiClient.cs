@@ -105,6 +105,24 @@ public sealed class CoreApiClient(HttpClient http, CoreApiOptions options)
     }
 
     /// <summary>
+    /// Records <paramref name="result"/> as the outcome of the dispatch <paramref name="dispatchId"/> of
+    /// the flow run <paramref name="flowRunId"/>, a dispatch of one of the module's own steps that it
+    /// answered running, and returns the flow run as the record left it. The flow run routes on the result
+    /// as it would had the module answered it at the dispatch; a result the step's result schema refuses
+    /// is not recorded, and the flow run is paused instead, as it is for the same answer at the dispatch.
+    /// </summary>
+    public Task<CoreFlowRun> RecordDoneAsync(string project, Guid flowRunId, Guid dispatchId, StepResult result, CancellationToken cancellationToken) =>
+        RecordOutcomeAsync(project, flowRunId, dispatchId, new DispatchAnswer.Done(result), cancellationToken);
+
+    /// <summary>
+    /// Pauses the flow run <paramref name="flowRunId"/> with <paramref name="reason"/> and
+    /// <paramref name="lever"/> as the outcome of its dispatch <paramref name="dispatchId"/>, a dispatch of
+    /// one of the module's own steps that it answered running, and returns the flow run as the pause left it.
+    /// </summary>
+    public Task<CoreFlowRun> RecordPausedAsync(string project, Guid flowRunId, Guid dispatchId, string reason, string lever, CancellationToken cancellationToken) =>
+        RecordOutcomeAsync(project, flowRunId, dispatchId, new DispatchAnswer.Paused(reason, lever), cancellationToken);
+
+    /// <summary>
     /// Records the external event <paramref name="recorded"/>, of a kind prefixed with the module's own
     /// name, in a project the module is switched on for, and returns the event the project's record holds
     /// for its kind and external id: the one this call recorded, or the one an earlier call recorded, whose
@@ -115,6 +133,13 @@ public sealed class CoreApiClient(HttpClient http, CoreApiOptions options)
         using HttpRequestMessage request = Request(HttpMethod.Post, "/events");
         request.Content = JsonContent.Create(recorded, options: Json);
         return await SendAsync<CoreExternalEvent>(request, cancellationToken);
+    }
+
+    private async Task<CoreFlowRun> RecordOutcomeAsync(string project, Guid flowRunId, Guid dispatchId, DispatchAnswer outcome, CancellationToken cancellationToken)
+    {
+        using HttpRequestMessage request = Request(HttpMethod.Post, $"/flow-runs/{flowRunId}/outcome");
+        request.Content = JsonContent.Create(new OutcomeRequest(project, dispatchId, outcome), options: Json);
+        return await SendAsync<CoreFlowRun>(request, cancellationToken);
     }
 
     private async Task<T> GetAsync<T>(string path, CancellationToken cancellationToken)
@@ -165,6 +190,8 @@ public sealed class CoreApiClient(HttpClient http, CoreApiOptions options)
     }
 
     private sealed record SetFieldRequest(string Project, Guid ParcelId, string Field, CoreFieldValue Value, DispatchName? Dispatch);
+
+    private sealed record OutcomeRequest(string Project, Guid DispatchId, DispatchAnswer Outcome);
 
     private sealed record DispatchName(Guid FlowRunId, Guid DispatchId);
 

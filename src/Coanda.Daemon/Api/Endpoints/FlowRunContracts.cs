@@ -2,6 +2,7 @@ using System.Text.Json;
 using Coanda.Core.Agents;
 using Coanda.Core.FlowRuns;
 using Coanda.Daemon.FlowRuns;
+using Coanda.Sdk.Contract;
 
 namespace Coanda.Daemon.Api.Endpoints;
 
@@ -10,6 +11,13 @@ public sealed record FlowRunStartRequest(string Project, Guid ParcelId, string F
 public sealed record FlowRunPauseRequest(string Project, string Reason);
 
 public sealed record FlowRunStopRequest(string Project, string Reason);
+
+/// <summary>
+/// The outcome of the dispatch <see cref="DispatchId"/> of a flow run's current system step, which its
+/// step answered running at dispatch: a done result or a pause, in the form a dispatch answer takes.
+/// Running is no outcome, and a request with none records nothing.
+/// </summary>
+public sealed record FlowRunOutcomeRequest(string Project, Guid DispatchId, DispatchAnswer? Outcome);
 
 /// <summary>A resume of a paused flow run, with an optional note for its record and an optional answer for the step it lands on.</summary>
 public sealed record FlowRunResumeRequest(string Project, string? Note, string? Answer = null);
