@@ -302,7 +302,7 @@ public sealed class DaemonSeedingTests
         Assert.Equivalent(
             new[]
             {
-                ("build", 1, "470c2ca9c1c0fe52"),
+                ("build", 1, "982097cda73c4652"),
                 ("rebase", 1, "fcea4a4c035a0144"),
                 ("discovery", 1, DiscoveryHash),
                 ("review-on-assignment", 1, "fabaabb2eb82ff10"),
@@ -345,7 +345,7 @@ public sealed class DaemonSeedingTests
         Assert.Equivalent(
             new[]
             {
-                ("build", 1, "470c2ca9c1c0fe52"),
+                ("build", 1, "982097cda73c4652"),
                 ("merge", 1, MergeHash),
                 ("rebase", 1, "fcea4a4c035a0144"),
                 ("review-on-assignment", 1, "fabaabb2eb82ff10"),

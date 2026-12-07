@@ -90,6 +90,8 @@ public sealed class FlowStepFieldTests
         }
 
         Assert.All(build.Steps.Where(s => s.IsSystemStep), s => Assert.True(s.Fields.Count == 0));
+        // the group that runs both reviewers declares no fields of its own; each member carries its own
+        Assert.Empty(build.Step("reviews")?.Fields ?? ["no reviews step"]);
         build.Validate(ShippedSystemSteps.Names);
     }
 

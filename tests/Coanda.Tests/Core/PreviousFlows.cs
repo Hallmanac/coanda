@@ -40,8 +40,45 @@ public static class PreviousFlows
         ],
     };
 
+    /// <summary>
+    /// The build flow as main shipped it before its two reviews ran as one group step: today's, with the
+    /// <c>reviews</c> group taken out, review-diff's done transition going straight on to adversarial-review again,
+    /// adversarial-review sending clean on to conformance-review (cap 5) and not-clean to fix (cap 3),
+    /// conformance-review sending clean to open-pr (cap 5) and not-clean to fix (cap 3), and the spawn cap of 12.
+    /// </summary>
+    public static Flow BuildBeforeGroup
+    {
+        get
+        {
+            Flow build = SoftwareFlows.Build;
+            FlowStep reviews = build.Step("reviews") ?? throw new InvalidOperationException("The build flow has no reviews group.");
+            IReadOnlyList<string> members = reviews.Members ?? throw new InvalidOperationException("The reviews group names no member.");
+            if (members is not ["adversarial-review", "conformance-review"])
+            {
+                throw new InvalidOperationException("The reviews group no longer names adversarial-review and then conformance-review.");
+            }
+
+            return build with
+            {
+                SpawnCap = 12,
+                Steps =
+                [
+                    .. build.Steps.Where(s => s.Name != reviews.Name).Select(s => s.Name switch
+                    {
+                        "adversarial-review" => s with { Transitions = [On("clean", "conformance-review", 5), On("not-clean", "fix", 3)] },
+                        "conformance-review" => s with { Transitions = [On("clean", "open-pr", 5), On("not-clean", "fix", 3)] },
+                        _ => s with
+                        {
+                            Transitions = [.. s.Transitions.Select(t => t.Target == reviews.Name ? t with { Target = "adversarial-review" } : t)],
+                        },
+                    }),
+                ],
+            };
+        }
+    }
+
     /// <summary>The build flow as main shipped it before its build, conformance-review, and fix steps read the project's decisions and lessons.</summary>
-    public static Flow BuildBeforeRecord => BeforeRecord(SoftwareFlows.Build);
+    public static Flow BuildBeforeRecord => BeforeRecord(BuildBeforeGroup);
 
     /// <summary>The discovery flow as main shipped it before its discover step read the project's decisions and lessons.</summary>
     public static Flow DiscoveryBeforeRecord => BeforeRecord(SoftwareFlows.Discovery);

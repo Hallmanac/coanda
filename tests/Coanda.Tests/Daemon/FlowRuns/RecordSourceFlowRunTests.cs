@@ -37,8 +37,8 @@ public sealed class RecordSourceFlowRunTests
     /// <summary>The steps the build flow run visits on <see cref="Executor"/>'s answers, which pass through build, conformance-review, and fix.</summary>
     private static readonly string[] BuildPath =
     [
-        "worktree", "build", "gates", "review-diff", "adversarial-review", "conformance-review", "fix",
-        "gates", "review-diff", "adversarial-review", "conformance-review", "open-pr", "move-to-review",
+        "worktree", "build", "gates", "review-diff", "reviews", "adversarial-review", "conformance-review", "fix",
+        "gates", "review-diff", "reviews", "adversarial-review", "conformance-review", "open-pr", "move-to-review",
     ];
 
     /// <summary>

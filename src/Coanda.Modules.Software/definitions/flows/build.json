@@ -5,7 +5,7 @@
   ],
   "Outcome": "pr-opened",
   "Budget": 25,
-  "SpawnCap": 12,
+  "SpawnCap": 16,
   "Steps": [
     {
       "Name": "worktree",
@@ -93,43 +93,16 @@
           "Field": "verdict",
           "Value": "done",
           "VisitCap": 5,
-          "Target": "adversarial-review"
+          "Target": "reviews"
         }
       ],
       "Fields": [],
       "Sources": []
     },
     {
-      "Name": "adversarial-review",
-      "Agent": "reviewer-adversarial",
-      "AnswerSchema": "review",
-      "SystemStep": null,
-      "Arguments": {},
-      "Transitions": [
-        {
-          "Field": "verdict",
-          "Value": "clean",
-          "VisitCap": 5,
-          "Target": "conformance-review"
-        },
-        {
-          "Field": "verdict",
-          "Value": "not-clean",
-          "VisitCap": 3,
-          "Target": "fix"
-        }
-      ],
-      "Fields": [
-        "objective",
-        "criteria",
-        "non-goals"
-      ],
-      "Sources": []
-    },
-    {
-      "Name": "conformance-review",
-      "Agent": "reviewer-conformance",
-      "AnswerSchema": "review",
+      "Name": "reviews",
+      "Agent": null,
+      "AnswerSchema": null,
       "SystemStep": null,
       "Arguments": {},
       "Transitions": [
@@ -144,8 +117,43 @@
           "Value": "not-clean",
           "VisitCap": 3,
           "Target": "fix"
+        },
+        {
+          "Field": "settled",
+          "Value": "mixed",
+          "VisitCap": 3,
+          "Target": "fix"
         }
       ],
+      "Fields": [],
+      "Sources": [],
+      "Members": [
+        "adversarial-review",
+        "conformance-review"
+      ],
+      "Join": "verdict"
+    },
+    {
+      "Name": "adversarial-review",
+      "Agent": "reviewer-adversarial",
+      "AnswerSchema": "review",
+      "SystemStep": null,
+      "Arguments": {},
+      "Transitions": [],
+      "Fields": [
+        "objective",
+        "criteria",
+        "non-goals"
+      ],
+      "Sources": []
+    },
+    {
+      "Name": "conformance-review",
+      "Agent": "reviewer-conformance",
+      "AnswerSchema": "review",
+      "SystemStep": null,
+      "Arguments": {},
+      "Transitions": [],
       "Fields": [
         "objective",
         "criteria",

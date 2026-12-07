@@ -12,7 +12,8 @@ namespace Coanda.Tests.Daemon.FlowRuns;
 /// <summary>
 /// The shipped build flow's fix step is spawned with the latest gates result and review findings
 /// recorded on its flow run, so it acts on what routed it there, and with nothing older, followed by the
-/// project's decisions and lessons.
+/// project's decisions and lessons. Both reviewers run on every pass of the reviews group, so a fix after a
+/// review sees both reviews of that pass.
 /// </summary>
 public sealed class FixContextFlowRunTests
 {
@@ -57,7 +58,12 @@ public sealed class FixContextFlowRunTests
                 Review("clean", "Nothing left.", 6),
             ],
             ["fix"] = [Scripts.Answer("done", 3), Scripts.Answer("done", 5)],
-            ["reviewer-conformance"] = [Review("clean", "Conforms.", 7)],
+            ["reviewer-conformance"] =
+            [
+                Review("clean", "Conforms at first.", 7),
+                Review("clean", "Conforms again.", 8),
+                Review("clean", "Conforms.", 9),
+            ],
         });
         await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
         await RegisteredProjects.AddAsync(daemon, Project, None);
@@ -66,20 +72,81 @@ public sealed class FixContextFlowRunTests
 
         FlowRunView flowRun = await FlowRunDriver.UntilAsync(client, Project, (await FlowRunDriver.BoundAsync(client, Project, parcel.Id)).Id, "ended");
 
-        Assert.Equal(["worktree", "build", "gates", "review-diff", "adversarial-review", "fix", "gates", "review-diff", "adversarial-review", "fix", "gates", "review-diff", "adversarial-review", "conformance-review", "open-pr", "move-to-review"], flowRun.Steps.Select(s => s.Step));
+        Assert.Equal(
+            [
+                "worktree", "build", "gates", "review-diff", "reviews", "adversarial-review", "conformance-review", "fix",
+                "gates", "review-diff", "reviews", "adversarial-review", "conformance-review", "fix",
+                "gates", "review-diff", "reviews", "adversarial-review", "conformance-review", "open-pr", "move-to-review",
+            ],
+            flowRun.Steps.Select(s => s.Step));
         string[][] fixes = [.. executor.Spawns.Where(s => s.Agent == "fix").Select(s => s.Context.Split('\n'))];
         Assert.Equal(2, fixes.Length);
 
-        Assert.Equal([SourceLine(flowRun, "gates", 1), SourceLine(flowRun, "adversarial-review", 1), "Source `conformance-review`: has not run on this flow run yet"], fixes[0][^5..^2]);
+        Assert.Equal([SourceLine(flowRun, "gates", 1), SourceLine(flowRun, "adversarial-review", 1), SourceLine(flowRun, "conformance-review", 1)], fixes[0][^5..^2]);
         Assert.Contains("""{"verdict":"done",""", fixes[0][^5], StringComparison.Ordinal);
         Assert.EndsWith("""`{"verdict":"not-clean","findings":[{"title":"The first finding."}]}`""", fixes[0][^4], StringComparison.Ordinal);
+        Assert.EndsWith("""`{"verdict":"clean","findings":[{"title":"Conforms at first."}]}`""", fixes[0][^3], StringComparison.Ordinal);
 
-        Assert.Equal([SourceLine(flowRun, "gates", 2), SourceLine(flowRun, "adversarial-review", 2), "Source `conformance-review`: has not run on this flow run yet"], fixes[1][^5..^2]);
+        Assert.Equal([SourceLine(flowRun, "gates", 2), SourceLine(flowRun, "adversarial-review", 2), SourceLine(flowRun, "conformance-review", 2)], fixes[1][^5..^2]);
         Assert.EndsWith("""`{"verdict":"not-clean","findings":[{"title":"The second finding."}]}`""", fixes[1][^4], StringComparison.Ordinal);
+        Assert.EndsWith("""`{"verdict":"clean","findings":[{"title":"Conforms again."}]}`""", fixes[1][^3], StringComparison.Ordinal);
         Assert.All(fixes, f => Assert.Equal(RecordOff, f[^2..]));
         string second = string.Join('\n', fixes[1]);
         Assert.DoesNotContain("visit 1,", second, StringComparison.Ordinal);
         Assert.DoesNotContain("The first finding.", second, StringComparison.Ordinal);
+        Assert.DoesNotContain("Conforms at first.", second, StringComparison.Ordinal);
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_fix_after_both_reviewers_object_on_one_pass_carries_both_reviews_findings_from_that_pass()
+    {
+        using var temp = new TemporaryHome();
+        var executor = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
+        {
+            ["build"] = [Scripts.Answer("done", 1)],
+            ["reviewer-adversarial"] =
+            [
+                Review("not-clean", "The adversarial finding.", 2),
+                Review("clean", "Nothing left to break.", 5),
+            ],
+            ["reviewer-conformance"] =
+            [
+                Review("not-clean", "The conformance finding.", 3),
+                Review("clean", "Conforms now.", 6),
+            ],
+            ["fix"] = [Scripts.Answer("done", 4)],
+        });
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
+        await RegisteredProjects.AddAsync(daemon, Project, None);
+        using var client = new DaemonClient(temp.Home);
+        ParcelView parcel = await FlowRunDriver.TaskAtBuildAsync(client, Project, "Fix what both reviews found");
+
+        FlowRunView flowRun = await FlowRunDriver.UntilAsync(client, Project, (await FlowRunDriver.BoundAsync(client, Project, parcel.Id)).Id, "ended");
+
+        // both reviewers ran on both passes, each recorded under its own step name inside the group's visit
+        Assert.Equal(
+            [
+                "worktree", "build", "gates", "review-diff", "reviews", "adversarial-review", "conformance-review", "fix",
+                "gates", "review-diff", "reviews", "adversarial-review", "conformance-review", "open-pr", "move-to-review",
+            ],
+            flowRun.Steps.Select(s => s.Step));
+        Assert.Equal(
+            ["build", "reviewer-adversarial", "reviewer-conformance", "fix", "reviewer-adversarial", "reviewer-conformance"],
+            executor.Spawns.Select(s => s.Agent));
+        Assert.Equal("pr-opened", flowRun.Outcome);
+        Assert.Equal("move-to-review", flowRun.Steps[^1].Step);
+        Assert.Single(flowRun.Steps, s => s.Step == "fix");
+
+        string[] fix = executor.Spawns.Single(s => s.Agent == "fix").Context.Split('\n');
+        Assert.Equal([SourceLine(flowRun, "gates", 1), SourceLine(flowRun, "adversarial-review", 1), SourceLine(flowRun, "conformance-review", 1)], fix[^5..^2]);
+        Assert.StartsWith("Source `adversarial-review`: visit 1,", fix[^4], StringComparison.Ordinal);
+        Assert.EndsWith("""`{"verdict":"not-clean","findings":[{"title":"The adversarial finding."}]}`""", fix[^4], StringComparison.Ordinal);
+        Assert.StartsWith("Source `conformance-review`: visit 1,", fix[^3], StringComparison.Ordinal);
+        Assert.EndsWith("""`{"verdict":"not-clean","findings":[{"title":"The conformance finding."}]}`""", fix[^3], StringComparison.Ordinal);
+        Assert.DoesNotContain("has not run", string.Join('\n', fix[^4..^2]), StringComparison.Ordinal);
+        Assert.Equal(RecordOff, fix[^2..]);
 
         await daemon.StopAsync(None);
     }

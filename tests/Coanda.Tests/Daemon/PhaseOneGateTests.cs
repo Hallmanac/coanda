@@ -119,14 +119,14 @@ public sealed class PhaseOneGateTests
         await daemon.StopAsync(None);
     }
 
-    /// <summary>The build flow with its open-pr step taken out: a clean conformance review goes straight to the move to review.</summary>
+    /// <summary>The build flow with its open-pr step taken out: a clean pass of the reviews group goes straight to the move to review.</summary>
     private static Flow WithoutOpenPr(Flow build) => build with
     {
         Steps =
         [
             .. build.Steps
                 .Where(s => s.Name != "open-pr")
-                .Select(s => s.Name == "conformance-review"
+                .Select(s => s.Name == "reviews"
                     ? s with
                     {
                         Transitions =
@@ -142,14 +142,18 @@ public sealed class PhaseOneGateTests
 
     // 2 and 3. The visit cap and the spawn cap.
 
-    /// <summary>The adversarial reviewer never answers clean; every cost is small, so no budget binds.</summary>
+    /// <summary>
+    /// The adversarial reviewer never answers clean and the conformance reviewer always does, so every pass of the
+    /// reviews group is mixed; every cost is small, so no budget binds.
+    /// </summary>
     private static ScriptedExecutor NeverClean() => Executor(
         ("build", [Costing("done", 0.5m, 1)]),
         ("reviewer-adversarial", [.. Enumerable.Range(1, 6).Select(n => Costing("not-clean", 0.5m, n))]),
+        ("reviewer-conformance", [.. Enumerable.Range(1, 6).Select(n => Costing("clean", 0.5m, n))]),
         ("fix", [.. Enumerable.Range(1, 6).Select(n => Costing("done", 0.5m, n))]));
 
     [Fact]
-    public async Task A_review_that_is_never_clean_pauses_a_flow_run_of_the_shipped_build_flow_on_the_cap_it_reaches_first_the_review_to_fix_visit_cap()
+    public async Task A_review_that_is_never_clean_pauses_a_flow_run_of_the_shipped_build_flow_on_the_cap_it_reaches_first_the_reviews_to_fix_visit_cap()
     {
         using var temp = new TemporaryHome();
         ScriptedExecutor executor = NeverClean();
@@ -160,11 +164,17 @@ public sealed class PhaseOneGateTests
 
         FlowRunView paused = await FlowRunDriver.UntilAsync(client, Project, (await FlowRunDriver.BoundAsync(client, Project, parcel.Id)).Id, "paused");
 
-        Assert.Equal("Step 'adversarial-review' reached the visit cap of 3 on its transition to 'fix'.", paused.PauseReason);
+        Assert.Equal("Step 'reviews' reached the visit cap of 3 on its transition to 'fix'.", paused.PauseReason);
         Assert.False(string.IsNullOrWhiteSpace(paused.Lever), $"Expected a lever, but found '{paused.Lever}'.");
         Assert.True(paused.Spawns < SoftwareFlows.Build.SpawnCap, $"Expected fewer than {SoftwareFlows.Build.SpawnCap} spawns, but found {paused.Spawns}: the visit cap binds before the spawn cap.");
         Assert.True(paused.Cost < SoftwareFlows.Build.Budget, $"Expected less than {SoftwareFlows.Build.Budget}, but found {paused.Cost}.");
         Assert.Equal(paused.Spawns, executor.Spawns.Count);
+        // one build, three fixes, and both reviewers on each of the group's four visits
+        Assert.Equal(12, paused.Spawns);
+        Assert.Equal(3, paused.Steps.Count(s => s.Step == "fix"));
+        Assert.Equal(4, paused.Steps.Count(s => s.Step == "reviews"));
+        Assert.Equal(4, paused.Steps.Count(s => s.Step == "adversarial-review"));
+        Assert.Equal(4, paused.Steps.Count(s => s.Step == "conformance-review"));
 
         await daemon.StopAsync(None);
     }
@@ -184,10 +194,10 @@ public sealed class PhaseOneGateTests
 
         // the project's copy is what resolution returns for the binding
         Assert.Equal(copy.Hash, paused.FlowHash);
-        Assert.Equal("Flow 'build' reached its spawn cap of 4; going to agent step 'fix' would spawn another agent.", paused.PauseReason);
+        Assert.Equal("Flow 'build' has spawned 4 of its spawn cap of 4 agents; group step 'reviews' would spawn 2 more, so it launches none of them.", paused.PauseReason);
         Assert.False(string.IsNullOrWhiteSpace(paused.Lever), $"Expected a lever, but found '{paused.Lever}'.");
-        int reviews = paused.Steps.Count(s => s.Step == "adversarial-review");
-        Assert.True(reviews < 4, $"Expected fewer than 4 reviews, but found {reviews}: the visit cap of 3 was never reached.");
+        int reviews = paused.Steps.Count(s => s.Step == "reviews");
+        Assert.True(reviews < 4, $"Expected fewer than 4 visits of the reviews group, but found {reviews}: the visit cap of 3 was never reached.");
         Assert.Equal(4, executor.Spawns.Count);
 
         await daemon.StopAsync(None);
@@ -254,7 +264,7 @@ public sealed class PhaseOneGateTests
 
         FlowRunView paused = await FlowRunDriver.UntilAsync(client, Project, (await FlowRunDriver.BoundAsync(client, Project, parcel.Id)).Id, "paused");
 
-        Assert.Equal("adversarial-review", paused.CurrentStep);
+        Assert.Equal("reviews", paused.CurrentStep);
         Assert.Equal($"Flow run {Ids.Short(paused.Id)} has recorded a cost of $25.00, which reaches the budget of $25.00 of flow 'build'; a flow run performs no agent step once its recorded cost reaches its flow's budget.", paused.PauseReason);
         Assert.Equal(FlowRunLevers.BudgetReached(), paused.Lever);
         Assert.Null(paused.Steps[^1].Answer);
@@ -330,8 +340,8 @@ public sealed class PhaseOneGateTests
         { "the spawn cap removed", Without(SoftwareFlows.Build, flow => flow.Remove("SpawnCap")), "Flow 'build' needs a spawn cap greater than zero; every flow declares one." },
         {
             "one transition's visit cap removed",
-            Without(SoftwareFlows.Build, flow => Transition(flow, "adversarial-review", "not-clean").Remove("VisitCap")),
-            "The transition of step 'adversarial-review' in flow 'build' on 'verdict' needs a visit cap greater than zero; every transition declares one."
+            Without(SoftwareFlows.Build, flow => Transition(flow, "reviews", "not-clean").Remove("VisitCap")),
+            "The transition of step 'reviews' in flow 'build' on 'verdict' needs a visit cap greater than zero; every transition declares one."
         },
         {
             "a follow with no depth cap",

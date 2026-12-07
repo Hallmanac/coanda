@@ -130,7 +130,7 @@ public sealed class FlowRunChainTests
         flowRun.Apply(FlowRunDecider.OpenSession(Build, flowRun, "build", session, Now));
         flowRun.Apply(FlowRunDecider.Answer(
             Build, flowRun, "build", "build", session, "agenthash", Model, Json("""{"verdict":"done"}"""), new Measurement(10, 1.5m, 1, TimeSpan.FromSeconds(1)), Now));
-        flowRun.Apply(FlowRunDecider.StartStep(Build, flowRun, "adversarial-review", Now));
+        flowRun.Apply(FlowRunDecider.StartStep(Build, flowRun, "fix", Now));
         var usage = new Measurement(20, 2.25m, 2, TimeSpan.FromSeconds(2));
 
         FlowRunPaused paused = FlowRunDecider.Pause(Build, flowRun, "no valid answer", "/transcripts/1.jsonl", "owner", Now, usage);

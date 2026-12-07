@@ -26,7 +26,7 @@ public sealed class FlowRunAdvancerTests
 
     private static readonly string[] CleanPath =
     [
-        "worktree", "build", "gates", "review-diff", "adversarial-review", "conformance-review", "open-pr", "move-to-review",
+        "worktree", "build", "gates", "review-diff", "reviews", "adversarial-review", "conformance-review", "open-pr", "move-to-review",
     ];
 
     [Fact]
@@ -52,8 +52,12 @@ public sealed class FlowRunAdvancerTests
         Assert.All(flowRun.Steps, s => Assert.True(s.RecordedAt != null));
         ExpectAgentStep(flowRun.Steps[1], SoftwareAgents.Build, 1);
         Assert.Equal(SoftwareSteps.ReviewDiff, flowRun.Steps[3].Result.GetValueOrDefault().GetProperty("systemStep").GetString());
-        ExpectAgentStep(flowRun.Steps[4], SoftwareAgents.ReviewerAdversarial, 2);
-        ExpectAgentStep(flowRun.Steps[5], SoftwareAgents.ReviewerConformance, 3);
+        Assert.Equal("group-step", flowRun.Steps[4].Kind);
+        Assert.Equal(Flow.Alike, flowRun.Steps[4].Result.GetValueOrDefault().GetProperty(Flow.Settled).GetString());
+        Assert.Equal("clean", flowRun.Steps[4].Result.GetValueOrDefault().GetProperty("verdict").GetString());
+        ExpectAgentStep(flowRun.Steps[5], SoftwareAgents.ReviewerAdversarial, 2);
+        ExpectAgentStep(flowRun.Steps[6], SoftwareAgents.ReviewerConformance, 3);
+        Assert.Equal(["reviews", "reviews"], flowRun.Steps.Skip(5).Take(2).Select(s => s.Group));
         Assert.Equal($"coanda/{Ids.Short(parcel.Id)}", flowRun.Steps[0].Result.GetValueOrDefault().GetProperty("branch").GetString());
         JsonElement gates = flowRun.Steps[2].Result.GetValueOrDefault();
         Assert.Equal("done", gates.GetProperty("verdict").GetString());
@@ -100,13 +104,14 @@ public sealed class FlowRunAdvancerTests
     }
 
     [Fact]
-    public async Task A_review_that_stays_not_clean_past_its_cap_pauses_with_the_interpreters_reason()
+    public async Task A_reviews_group_that_stays_not_clean_past_its_cap_pauses_with_the_interpreters_reason()
     {
         using var temp = new TemporaryHome();
         var executor = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
         {
             ["build"] = [Scripts.Answer("done", 1)],
             ["reviewer-adversarial"] = [.. Enumerable.Range(1, 4).Select(n => Scripts.Answer("not-clean", n))],
+            ["reviewer-conformance"] = [.. Enumerable.Range(1, 4).Select(n => Scripts.Answer("not-clean", n))],
             ["fix"] = [.. Enumerable.Range(1, 3).Select(n => Scripts.Answer("done", n))],
         });
         await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
@@ -117,11 +122,13 @@ public sealed class FlowRunAdvancerTests
         FlowRunView started = await FlowRunDriver.BoundAsync(client, Project, parcel.Id);
         FlowRunView flowRun = await FlowRunDriver.UntilAsync(client, Project, started.Id, "paused");
 
-        Assert.Equal("adversarial-review", flowRun.CurrentStep);
-        Assert.Equal("Step 'adversarial-review' reached the visit cap of 3 on its transition to 'fix'.", flowRun.PauseReason);
-        Assert.Equal(FlowRunLevers.PerformAgain("adversarial-review"), flowRun.Lever);
+        Assert.Equal("reviews", flowRun.CurrentStep);
+        Assert.Equal("Step 'reviews' reached the visit cap of 3 on its transition to 'fix'.", flowRun.PauseReason);
+        Assert.Equal(FlowRunLevers.PerformAgain("reviews"), flowRun.Lever);
+        Assert.Equal(4, flowRun.Steps.Count(s => s.Step == "reviews"));
         Assert.Equal(4, flowRun.Steps.Count(s => s.Step == "adversarial-review"));
-        Assert.Equal("not-clean", flowRun.Steps[^1].Answer.GetValueOrDefault().GetProperty("verdict").GetString());
+        Assert.Equal(4, flowRun.Steps.Count(s => s.Step == "conformance-review"));
+        Assert.Equal("not-clean", flowRun.Steps.Last(s => s.Step == "reviews").Result.GetValueOrDefault().GetProperty("verdict").GetString());
 
         ParcelView after = await client.GetAsync<ParcelView>($"/parcels/{parcel.Id}?project={Project}", None);
         // a flow run pause leaves the parcel in its stage
@@ -132,13 +139,14 @@ public sealed class FlowRunAdvancerTests
     }
 
     [Fact]
-    public async Task A_resume_at_a_review_whose_transitions_have_all_spent_their_visit_caps_pauses_again_without_spawning()
+    public async Task A_resume_at_the_reviews_group_whose_transitions_have_all_spent_their_visit_caps_pauses_again_without_spawning()
     {
         using var temp = new TemporaryHome();
         var executor = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
         {
             ["build"] = [Scripts.Answer("done", 1)],
             ["reviewer-adversarial"] = [.. Enumerable.Range(1, 6).Select(n => Scripts.Answer("not-clean", n))],
+            ["reviewer-conformance"] = [.. Enumerable.Range(1, 6).Select(n => Scripts.Answer("clean", n))],
             ["fix"] = [.. Enumerable.Range(1, 3).Select(n => Scripts.Answer("done", n))],
         });
         await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
@@ -148,25 +156,28 @@ public sealed class FlowRunAdvancerTests
 
         FlowRunView started = await FlowRunDriver.BoundAsync(client, Project, parcel.Id);
         FlowRunView first = await FlowRunDriver.UntilAsync(client, Project, started.Id, "paused");
-        Assert.Equal(4, first.Steps.Count(s => s.Step == "adversarial-review"));
+        Assert.Equal(4, first.Steps.Count(s => s.Step == "reviews"));
+        Assert.Equal(Flow.Mixed, first.Steps.Last(s => s.Step == "reviews").Result.GetValueOrDefault().GetProperty(Flow.Settled).GetString());
         int spawnsAtFirst = executor.Spawns.Count;
 
-        // The clean transition is capped at 5, so a fifth visit could still route, and the resume performs it.
+        // The clean transition is capped at 5, so a fifth visit could still route, and the resume performs it, running both reviewers again.
         await FlowRunDriver.ResumeAsync(client, Project, started.Id, "One more look.");
         FlowRunView second = await FlowRunDriver.UntilAsync(client, Project, started.Id, "paused");
 
-        Assert.Equal(spawnsAtFirst + 1, executor.Spawns.Count);
+        Assert.Equal(spawnsAtFirst + 2, executor.Spawns.Count);
+        Assert.Equal(5, second.Steps.Count(s => s.Step == "reviews"));
         Assert.Equal(5, second.Steps.Count(s => s.Step == "adversarial-review"));
-        Assert.Equal("Step 'adversarial-review' reached the visit cap of 3 on its transition to 'fix'.", second.PauseReason);
-        Assert.Equal(FlowRunLevers.PerformAgain("adversarial-review"), second.Lever);
+        Assert.Equal(5, second.Steps.Count(s => s.Step == "conformance-review"));
+        Assert.Equal("Step 'reviews' reached the visit cap of 3 on its transition to 'fix'.", second.PauseReason);
+        Assert.Equal(FlowRunLevers.PerformAgain("reviews"), second.Lever);
         List<ScriptedSpawn> spawnsAtSecond = [.. executor.Spawns];
 
         // No transition out of the step allows a sixth visit, so the resume pauses before entering it.
         await FlowRunDriver.ResumeAsync(client, Project, started.Id, "And another.");
         FlowRunView third = await FlowRunDriver.UntilAsync(client, Project, started.Id, "paused");
 
-        Assert.Equal(FlowRunLevers.VisitCapsSpent("adversarial-review"), third.Lever);
-        Assert.Equal("Step 'adversarial-review' has a visit count of 5, and every transition out of it has a visit cap below 6; performing it again could only pause on a visit cap.", third.PauseReason);
+        Assert.Equal(FlowRunLevers.VisitCapsSpent("reviews"), third.Lever);
+        Assert.Equal("Step 'reviews' has a visit count of 5, and every transition out of it has a visit cap below 6; performing it again could only pause on a visit cap.", third.PauseReason);
         Assert.Equal(spawnsAtSecond, executor.Spawns);
         // the resume entered no step and recorded nothing
         Assert.Equal(JsonSerializer.Serialize(second.Steps), JsonSerializer.Serialize(third.Steps));
@@ -176,7 +187,7 @@ public sealed class FlowRunAdvancerTests
         await FlowRunDriver.ResumeAsync(client, Project, started.Id, "Once more.");
         FlowRunView fourth = await FlowRunDriver.UntilAsync(client, Project, started.Id, "paused");
 
-        Assert.Equal(FlowRunLevers.VisitCapsSpent("adversarial-review"), fourth.Lever);
+        Assert.Equal(FlowRunLevers.VisitCapsSpent("reviews"), fourth.Lever);
         Assert.Equal(third.PauseReason, fourth.PauseReason);
         Assert.Equal(spawnsAtSecond, executor.Spawns);
         // the resume entered no step and recorded nothing
