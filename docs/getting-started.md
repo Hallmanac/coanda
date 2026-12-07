@@ -126,8 +126,16 @@ failure (changes left in the worktree, a remote in another form, no token, a pus
 GitHub refuses) pauses the flow run at its open-pr step with the reason, and a resume performs the step
 again.
 
-When the build flow run ends, the merge flow follows it on the same task with no step taken by hand.
-It inspects the pull request and merges it through GitHub's API, never through auto-merge, and only
+When the build flow run ends, the merge flow follows it on the same task and pauses at once, before
+it looks at the pull request: a merge waits for a person. Read the pull request first (`coa parcel show`
+prints the task's `pull-request` field), then run `coa flow-run resume <id> --answer merge` to merge it.
+A resume with no answer pauses it again, and any other answer is refused. If you do not want it merged,
+run `coa flow-run stop <id>` instead: the task stays open in review and the pull request stays
+unmerged. A stopped flow run cannot be resumed, and a merge flow run you start by hand merges nothing,
+so merging that task through Coanda later takes moving it back to build, which runs the build flow
+again and a merge follows it.
+
+Once you answer `merge`, the merge flow inspects the pull request and merges it through GitHub's API, never through auto-merge, and only
 when the pull request is open against the primary branch, its head is the commit last pushed for
 the task (by the build, or by a later rebase lap, after which it is the rebased commit), that head
 is not behind the primary branch, GitHub reports it mergeable, and no check reported on that head
@@ -198,8 +206,8 @@ recorded as pushed, whichever flow run recorded it, and pushes with a lease that
 on the remote. It pauses rather than overwrites
 when the branch or the remote holds a commit nobody recorded, as the merge's rebase does, and when no
 flow run on the parcel has recorded a pushed head at all. It does not start a merge, and it leaves the
-task open. A merge flow run you start by hand afterwards pauses at its gated merge, because its own
-chain recorded no head for the gated merge to hold the pull request to.
+task open. A merge flow run you start by hand afterwards, once answered `merge` at its hold, pauses at
+its gated merge, because its own chain recorded no head for the gated merge to hold the pull request to.
 
 The rebase flow also starts on its own, when the primary branch moves ahead of a task's pull request.
 Every five minutes, on the node that watches the project, the software module checks each open task
@@ -232,7 +240,8 @@ session; change that file to `claude-code` to run real sessions there. The workt
 open-pr steps are real even there: a build flow run fetches from the project's remote, runs its build and
 test commands, and pushes and opens its pull request on GitHub, so the prerequisites above apply to
 that home too. A flow run there pushes a real `coanda/<short id>` branch and opens a real pull request on
-the project's remote, and once the checks the project names pass, the merge that follows merges it.
+the project's remote, and once you answer `merge` at the hold of the merge that follows and the checks
+the project names pass, that merge merges it.
 The ledger export is on there too: within 15 seconds of a project's first event, the daemon writes
 `refs/coanda/nodes/<node-id>` in the project's clones and pushes it to each repo's remote, and a push
 that fails is logged as a warning every round. Register a scratch repository in that home rather than
