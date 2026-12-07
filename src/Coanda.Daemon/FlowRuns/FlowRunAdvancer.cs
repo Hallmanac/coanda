@@ -590,11 +590,12 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
     }
 
     /// <summary>
-    /// What the step's sources of a named flow, a type, the origin, or a session read, each only when
-    /// the step declares one, all from the step's own project: the parcel's flow runs, with this flow run
-    /// as the advancer holds it; whether each named type resolves, and the project's parcels when one
-    /// does; the parcel and flow run the parcel's derived-from relation names; and for each session
-    /// source, the kept files of the agent step the parcel's fields name, as this node holds them.
+    /// What the step's sources of a named flow, a type, the origin, a session, or the derived parcels
+    /// read, each only when the step declares one, all from the step's own project: the parcel's flow
+    /// runs, with this flow run as the advancer holds it; whether each named type resolves, and the
+    /// project's parcels when one does; the parcel and flow run the parcel's derived-from relation names;
+    /// for each session source, the kept files of the agent step the parcel's fields name, as this node
+    /// holds them; and each parcel the derived source lists, within its limit, as this node holds it.
     /// </summary>
     private async Task<SourceReads> ReadSourcesAsync(
         Principal principal, string project, Parcel parcel, FlowRun flowRun, FlowStep step, CancellationToken cancellationToken)
@@ -636,7 +637,19 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
             }
         }
 
-        return new SourceReads(onParcel, listedParcels, resolved, originParcel, originFlowRun) { Sessions = sessions };
+        Dictionary<Guid, Parcel> derived = [];
+        if (step.Sources.FirstOrDefault(source => source.Derived is true) is { } derivedSource)
+        {
+            foreach (Guid id in ContextAssembler.DerivedListed(flowRun.Steps, derivedSource.Limit ?? FlowSource.DefaultLimit).Listed)
+            {
+                if (await parcels.ShowAsync(principal, project, id, cancellationToken) is { } child)
+                {
+                    derived[id] = child;
+                }
+            }
+        }
+
+        return new SourceReads(onParcel, listedParcels, resolved, originParcel, originFlowRun) { Sessions = sessions, DerivedParcels = derived };
     }
 
     /// <summary>

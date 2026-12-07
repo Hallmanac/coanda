@@ -30,8 +30,20 @@ public static class DerivedParcelsWait
     /// </summary>
     public static IReadOnlyList<Guid> Children(FlowRun flowRun)
     {
+        ArgumentNullException.ThrowIfNull(flowRun);
+        return Children(flowRun.Steps);
+    }
+
+    /// <summary>
+    /// The children a flow run's <paramref name="visits"/> record (<see cref="FlowRun.Steps"/>), by the rule
+    /// <see cref="Children(FlowRun)"/> states: every parcel id a derive-parcels result lists, in the order the visits were
+    /// entered and then by position in the result, each once at its first listing.
+    /// </summary>
+    public static IReadOnlyList<Guid> Children(IReadOnlyList<FlowRunStepEntry> visits)
+    {
+        ArgumentNullException.ThrowIfNull(visits);
         List<Guid> children = [];
-        foreach (FlowRunStepEntry entry in flowRun.Steps)
+        foreach (FlowRunStepEntry entry in visits)
         {
             if (entry is not { Kind: StepKind.SystemStep, Performer: CoreSystemSteps.DeriveParcels, Result: JsonElement result }
                 || result.ValueKind != JsonValueKind.Object
