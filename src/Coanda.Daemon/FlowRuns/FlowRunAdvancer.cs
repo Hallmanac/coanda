@@ -791,7 +791,15 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
         ParcelType type = await parcels.TypeVersionAsync(principal, project, parcel.TypeHash, cancellationToken)
             ?? throw new DomainException($"Parcel {Ids.Short(parcel.Id)} names a version of type '{parcel.TypeName}' that project '{project}' does not hold.");
         SourceReads reads = await ReadSourcesAsync(principal, project, parcel, flowRun, step, cancellationToken);
-        string context = ContextAssembler.Assemble(parcel, step, flowRun.Steps, reads);
+        AssembledContext assembled = ContextAssembler.AssembleCapped(parcel, step, flowRun.Steps, reads);
+        if (assembled.IsCut)
+        {
+            logger.LogWarning(
+                "The context of step '{Step}' on flow run {FlowRun} in project {Project} passed its cap of {Cap} characters, so it was cut, leaving out {Lines} of its lines and {Characters} of its characters.",
+                step.Name, Ids.Short(flowRun.Id), project, ContextAssembler.Cap, assembled.LinesLeftOut, assembled.CharactersLeftOut);
+        }
+
+        string context = assembled.Text;
         string workingDirectory = home.FlowRunWorkPath(project, flowRun.Id);
         try
         {
