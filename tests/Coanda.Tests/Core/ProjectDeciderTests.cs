@@ -96,6 +96,12 @@ public sealed class ProjectDeciderTests
     [InlineData("ssh://deploy:pa55word@example.invalid/team/site.git", "ssh://example.invalid/team/site.git", "pa55word")]
     [InlineData("git+ssh://deploy:pa55word@example.invalid/team/site.git", "git+ssh://example.invalid/team/site.git", "pa55word")]
     [InlineData("https://x-access-token:p@ss@example.invalid/team/site.git", "https://example.invalid/team/site.git", "p@ss")]
+    [InlineData(" https://ghp_t0ken@github.com/team/site.git", "https://github.com/team/site.git", "ghp_t0ken")]
+    [InlineData("\thttps://someone:s3cr3t@github.com/team/site.git ", "https://github.com/team/site.git", "s3cr3t")]
+    [InlineData("foo::https://ghp_t0ken@example.invalid/team/site.git", "foo::https://example.invalid/team/site.git", "ghp_t0ken")]
+    [InlineData(" ext::ssh://deploy:pa55word@example.invalid/team/site.git", "ext::ssh://example.invalid/team/site.git", "pa55word")]
+    [InlineData("https://someone:ab/cd@example.invalid/team/site.git", "https://example.invalid/team/site.git", "ab/cd")]
+    [InlineData("ssh://deploy:ab/cd@example.invalid/team/site.git", "ssh://example.invalid/team/site.git", "ab/cd")]
     public void A_remote_carrying_credentials_is_refused_alone_or_among_several_without_repeating_them(string remote, string shown, string secret)
     {
         DomainException alone = Assert.Throws<DomainException>(() => ProjectDecider.Register("coanda", [remote], null, "brian", Now));
@@ -126,6 +132,10 @@ public sealed class ProjectDeciderTests
     [InlineData("deploy@example.invalid:team/site.git")]
     [InlineData("https://github.com/team/site.git")]
     [InlineData("https://example.invalid/team/site@v2.git")]
+    [InlineData("https://example.invalid:8443/team/site@v2.git")]
+    [InlineData(" ssh://git@github.com/team/site.git")]
+    [InlineData("foo::ssh://git@example.invalid/team/site.git")]
+    [InlineData("foo::https://example.invalid/team/site.git")]
     [InlineData("file:///srv/git/site.git")]
     [InlineData("/srv/git/site.git")]
     public void A_remote_carrying_no_credentials_is_registered_exactly_as_given(string remote)
