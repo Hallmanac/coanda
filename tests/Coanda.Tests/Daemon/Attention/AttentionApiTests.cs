@@ -6,8 +6,10 @@ using Coanda.Core.Registry;
 using Coanda.Daemon;
 using Coanda.Daemon.Api;
 using Coanda.Daemon.Api.Endpoints;
+using Coanda.Daemon.Attention;
 using Coanda.Daemon.Modules;
 using Coanda.Modules.Software;
+using Coanda.Tests.Daemon.FlowRuns;
 using Coanda.Tests.Daemon.Modules;
 using Fisher;
 using Microsoft.Extensions.DependencyInjection;
@@ -87,6 +89,83 @@ public sealed class AttentionApiTests
 
         await daemon.StopAsync(None);
     }
+
+    [Fact]
+    public async Task A_follow_held_after_a_failed_start_is_answered_apart_from_the_paused_flow_runs_naming_its_kind()
+    {
+        using var temp = new TemporaryHome();
+        AttentionListTests.Seeded seeded;
+        Guid parcelId;
+        Guid followed;
+        await using (IDocumentStore store = await SeededStore.OpenAsync(temp.Home.DatabasePath, SoftwareDefinitions.All))
+        {
+            var clock = new AttentionListTests.Clock();
+            seeded = await AttentionListTests.SeedAsync(store, clock, withRunning: false);
+            (parcelId, followed) = await AttentionListTests.HeldFollowAsync(
+                store, clock, Alpha, "Held after a failed start", "The seeded failure", new DateTimeOffset(2026, 11, 20, 9, 40, 0, TimeSpan.Zero));
+        }
+
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, FailingHeldFollow(), None);
+        using var client = new DaemonClient(temp.Home);
+        await HeldWithDaemonFailureAsync(client);
+
+        HeldView held = Assert.Single(await client.GetAsync<List<HeldView>>("/attention/held", None));
+        Assert.Equal(HeldView.FollowKind, held.Kind);
+        Assert.Equal(Alpha, held.Project);
+        Assert.Equal(parcelId, held.ParcelId);
+        Assert.Equal("Held after a failed start", held.ParcelTitle);
+        HeldFollowView follow = Assert.IsType<HeldFollowView>(held.Follow);
+        Assert.Equal(AttentionListTests.HeldFlow, follow.Flow);
+        Assert.Equal(followed, follow.FollowedFlowRunId);
+        Assert.Equal(DaemonFailure, follow.Failure);
+        Assert.Equal(HeldFollow.RetrySentence, follow.Retry);
+
+        Assert.Equal([held], await client.GetAsync<List<HeldView>>($"/attention/held?project={Alpha}", None));
+        Assert.Empty(await client.GetAsync<List<HeldView>>($"/attention/held?project={Beta}", None));
+
+        // The paused flow runs are answered as before, with no held follow among them.
+        List<AttentionView> paused = await client.GetAsync<List<AttentionView>>("/attention", None);
+        Assert.Equal([seeded.Early, seeded.Middle, seeded.Late], paused.Select(v => v.FlowRunId));
+        Assert.DoesNotContain(paused, v => v.ParcelId == parcelId);
+
+        // On the wire, the entry names its kind and keeps a follow's members in a member of their own.
+        using var http = new HttpClient { BaseAddress = new Uri(daemon.Info.BaseAddress) };
+        (HttpStatusCode status, string body) = await SendAsync(http, daemon.Info.Token, "/attention/held");
+        Assert.Equal(HttpStatusCode.OK, status);
+        using JsonDocument wire = JsonDocument.Parse(body);
+        JsonElement entry = Assert.Single(wire.RootElement.EnumerateArray());
+        Assert.Equal(["kind", "project", "parcelId", "parcelTitle", "follow"], entry.EnumerateObject().Select(p => p.Name));
+        Assert.Equal("follow", entry.GetProperty("kind").GetString());
+        Assert.Equal(
+            ["flow", "followedFlowRunId", "failure", "failedAt", "retry"],
+            entry.GetProperty("follow").EnumerateObject().Select(p => p.Name));
+
+        DomainException unregistered = await Assert.ThrowsAsync<DomainException>(() => client.GetAsync<List<HeldView>>("/attention/held?project=gamma", None));
+        Assert.Equal("Project 'gamma' is not registered; register it with coa project add gamma [--repo <url>].", unregistered.Message);
+
+        await daemon.StopAsync(None);
+    }
+
+    /// <summary>The message the daemon's start of a held follow fails with in these tests.</summary>
+    internal const string DaemonFailure = "The daemon could not start the held follow.";
+
+    /// <summary>
+    /// Options that fail every start of <see cref="AttentionListTests.HeldFlow"/> from a follow queue, so the follow a
+    /// test writes before the daemon starts stays held after the start's resume of its queue.
+    /// </summary>
+    internal static DaemonOptions FailingHeldFollow() => new()
+    {
+        DeferredFollowStarting = (start, _) =>
+            start.Flow == AttentionListTests.HeldFlow
+                ? throw new InvalidOperationException(DaemonFailure)
+                : Task.CompletedTask,
+    };
+
+    /// <summary>Waits until the daemon's start has retried the held follow, so it is listed with <see cref="DaemonFailure"/>.</summary>
+    internal static Task HeldWithDaemonFailureAsync(DaemonClient client) =>
+        FlowRunDriver.UntilAsync(
+            async () => (await client.GetAsync<List<HeldView>>("/attention/held", None)).Any(h => h.Follow?.Failure == DaemonFailure),
+            "the daemon's start retries the held follow and fails");
 
     private static async Task<(HttpStatusCode Status, string Body)> SendAsync(HttpClient http, string token, string path)
     {

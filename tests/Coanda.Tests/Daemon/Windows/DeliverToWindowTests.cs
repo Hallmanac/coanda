@@ -165,6 +165,29 @@ public sealed class DeliverToWindowTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_follow_held_after_a_failed_start_is_neither_sent_nor_kept_among_the_delivered_entries()
+    {
+        (Guid parcel, _) = await AttentionListTests.HeldFollowAsync(store, clock, Alpha, "Held follow's parcel", "The follow's start failed", Start.AddMinutes(5));
+        Assert.Single(await new AttentionService(store).HeldFollowsAsync(Owner, Alpha, None));
+        await AttachAsync(Alpha);
+
+        JsonElement result = await DispatchAsync(Alpha);
+
+        // Only the two paused flow runs are sent.
+        Assert.Equal(2, result.GetProperty(DeliverToWindowSystemStep.EntriesMember).GetInt32());
+        string message = Assert.Single(executor.Sends).Message;
+        Assert.DoesNotContain(parcel.ToString(), message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Held follow's parcel", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("The follow's start failed", message, StringComparison.Ordinal);
+        Assert.Equal([.. (await AttentionAsync(Alpha)).Select(WindowEntries.KeyOf)], (await WindowAsync(Alpha)).Delivered);
+        Assert.DoesNotContain((await WindowAsync(Alpha)).Delivered, key => key.Contains(parcel.ToString("N"), StringComparison.Ordinal));
+
+        // With the paused flow runs delivered, the held follow leaves nothing undelivered.
+        Assert.Equal(DeliverToWindowSystemStep.NothingUndeliveredVerdict, Verdict(await DispatchAsync(Alpha)));
+        Assert.Single(executor.Sends);
+    }
+
+    [Fact]
     public async Task Every_attach_even_from_the_same_session_starts_the_window_with_nothing_delivered()
     {
         await AttachAsync(Alpha);

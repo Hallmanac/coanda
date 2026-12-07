@@ -12,7 +12,9 @@ namespace Coanda.Daemon.SystemSteps;
 /// executor's send to the window's inbox. It takes no arguments. It reads attention through the attention
 /// query (<see cref="AttentionService"/>) narrowed to the dispatch's project, as an Agent-role principal with
 /// no session (<see cref="Reader"/>), and an entry is told apart by its flow run and its pause time
-/// (<see cref="WindowEntries.KeyOf"/>). When every undelivered entry makes a message longer than the
+/// (<see cref="WindowEntries.KeyOf"/>). Those entries are the paused flow runs and held parcels; a follow held after a
+/// failed start (<see cref="HeldFollow"/>) is listed by the attention query apart from them and is never sent, nor
+/// kept among the window's delivered entries. When every undelivered entry makes a message longer than the
 /// executor accepts (<see cref="IAgentExecutor.Accepts"/>), the message carries the oldest that fit and the
 /// rest wait for the next dispatch.
 /// <para>
