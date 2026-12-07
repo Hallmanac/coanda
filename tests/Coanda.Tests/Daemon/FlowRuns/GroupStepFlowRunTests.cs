@@ -1,0 +1,515 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Coanda.Cli;
+using Coanda.Cli.Commands;
+using Coanda.Core;
+using Coanda.Core.Agents;
+using Coanda.Core.FlowRuns;
+using Coanda.Core.FlowRuns.Events;
+using Coanda.Core.Flows;
+using Coanda.Core.Registry;
+using Coanda.Core.Types;
+using Coanda.Daemon.Api;
+using Coanda.Daemon.Api.Endpoints;
+using Coanda.Daemon.Attention;
+using Coanda.Daemon.Executors;
+using Coanda.Daemon.FlowRuns;
+using Coanda.Daemon.Store;
+using Coanda.Daemon.SystemSteps;
+using Fisher;
+using JasperFx.Events;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Coanda.Tests.Daemon.FlowRuns;
+
+/// <summary>
+/// A group step in a flow run on the scripted executor: its members run one after another, each answer is recorded
+/// on its own visit, the group routes on the joined result, and every pause at a group resumes only what is left.
+/// </summary>
+public sealed class GroupStepFlowRunTests
+{
+    private const string Project = "alpha";
+    private const string Adversarial = "adversarial-review";
+    private const string Conformance = "conformance-review";
+    private static readonly CancellationToken None = CancellationToken.None;
+
+    /// <summary>The type the flows run on: the task type's unowned fields, bound to no flow.</summary>
+    private static readonly ParcelType Source = SoftwareTypes.UnownedTask with { Name = "source", FlowBindings = [] };
+
+    private static FlowTransition On(string field, string value, string target, int cap = 2, string? outcome = null) =>
+        new() { Field = field, Value = FlowValue.Of(value), VisitCap = cap, Target = target, Outcome = outcome };
+
+    private static FlowStep Member(string name, string agent, string schema = "review") => new() { Name = name, Agent = agent, AnswerSchema = schema };
+
+    /// <summary>
+    /// A build, a group of the two shipped reviewers joined on their verdict, and a fix that reads one reviewer and
+    /// the group; alike and clean ends as reviewed, and a mixed result goes to the fix, which ends as fixed.
+    /// </summary>
+    private static Flow Reviewing(int spawnCap = 8) => new()
+    {
+        Name = "reviewing",
+        Accepts = [Source.Name],
+        Outcome = "reviewed",
+        Budget = 10m,
+        SpawnCap = spawnCap,
+        Steps =
+        [
+            new FlowStep { Name = "build", Agent = "build", AnswerSchema = "build", Transitions = [On("verdict", "done", "reviews")] },
+            new FlowStep
+            {
+                Name = "reviews",
+                Members = [Adversarial, Conformance],
+                Join = "verdict",
+                Transitions = [On("verdict", "clean", Flow.End), On("settled", "mixed", "fix")],
+            },
+            Member(Adversarial, "reviewer-adversarial"),
+            Member(Conformance, "reviewer-conformance"),
+            new FlowStep
+            {
+                Name = "fix",
+                Agent = "fix",
+                AnswerSchema = "fix",
+                Sources = [new FlowSource { Step = Conformance }, new FlowSource { Step = "reviews" }],
+                Transitions = [On("verdict", "done", Flow.End, outcome: "fixed")],
+            },
+        ],
+    };
+
+    private static ScriptEntry Review(string verdict, int ordinal, char hash = '\0') => Scripts.Answer(verdict, ordinal) with
+    {
+        Hashes = hash == '\0' ? null : new SessionFileHashes(Hash(hash), Hash((char)(hash + 1))),
+    };
+
+    private static ScriptEntry NoAnswer(int ordinal, char hash = '\0') =>
+        new("not an answer", $"/transcripts/{ordinal}.jsonl", Scripts.Usage(ordinal), hash == '\0' ? null : new SessionFileHashes(Hash(hash), Hash((char)(hash + 1))));
+
+    private static string Hash(char c) => FileHash.Prefix + new string(c, 64);
+
+    [Fact]
+    public async Task Both_members_run_in_order_and_a_mixed_join_routes_to_the_fix_which_reads_a_member_and_the_group()
+    {
+        using var temp = new TemporaryHome();
+        var executor = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
+        {
+            ["build"] = [Scripts.Answer("done", 1)],
+            ["reviewer-adversarial"] = [Review("clean", 2)],
+            ["reviewer-conformance"] = [Review("not-clean", 3)],
+            ["fix"] = [Scripts.Answer("done", 4)],
+        });
+        await using RunningDaemon daemon = await StartAsync(temp, executor);
+        using var client = new DaemonClient(temp.Home);
+        Guid flowRunId = await StartAsync(daemon, client, Reviewing());
+
+        FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
+
+        Assert.Equal("fixed", ended.Outcome);
+        Assert.Equal(["build", "reviews", Adversarial, Conformance, "fix"], ended.Steps.Select(s => s.Step));
+        Assert.Equal(["build", "reviewer-adversarial", "reviewer-conformance", "fix"], executor.Spawns.Select(s => s.Agent));
+        Assert.Equal([null, null, "reviews", "reviews", null], ended.Steps.Select(s => s.Group));
+        Assert.Equal("group-step", ended.Steps[1].Kind);
+        Assert.Equal("clean", ended.Steps[2].Answer?.GetProperty("verdict").GetString());
+        Assert.Equal("not-clean", ended.Steps[3].Answer?.GetProperty("verdict").GetString());
+        JsonElement joined = ended.Steps[1].Result ?? throw new InvalidOperationException("The group recorded no result.");
+        Assert.True(JsonNode.DeepEquals(
+            JsonNode.Parse("""{"settled":"mixed","adversarial-review":"clean","conformance-review":"not-clean"}"""), JsonNode.Parse(joined.GetRawText())));
+        Assert.Equal(4, ended.Spawns);
+        Assert.Equal(0.5m, ended.Steps[2].Cost);
+        Assert.Equal(0.75m, ended.Steps[3].Cost);
+
+        // a step outside the group reads a member's latest answer by its step name and the group's latest joined result by its name
+        string fix = Assert.Single(executor.Spawns, s => s.Agent == "fix").Context;
+        Assert.Contains("\"verdict\":\"not-clean\"", fix, StringComparison.Ordinal);
+        Assert.Contains("\"settled\":\"mixed\"", fix, StringComparison.Ordinal);
+        Assert.Contains($"`{Conformance}`:", fix, StringComparison.Ordinal);
+        Assert.Contains("`reviews`:", fix, StringComparison.Ordinal);
+
+        // coa flow-run show lists each member under its group with that member's own cost
+        IReadOnlyList<string> shown = FlowRunRendering.Show(ended);
+        int group = shown.ToList().FindIndex(line => line.StartsWith("  reviews  group-step", StringComparison.Ordinal));
+        Assert.True(group > 0, string.Join('\n', shown));
+        Assert.StartsWith($"    {Adversarial}  agent-step reviewer-adversarial  verdict=clean", shown[group + 1], StringComparison.Ordinal);
+        Assert.EndsWith("member cost $0.50", shown[group + 1], StringComparison.Ordinal);
+        Assert.StartsWith($"    {Conformance}  agent-step reviewer-conformance  verdict=not-clean", shown[group + 2], StringComparison.Ordinal);
+        Assert.EndsWith("member cost $0.75", shown[group + 2], StringComparison.Ordinal);
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task Both_members_answering_clean_joins_alike_and_routes_on_the_shared_value()
+    {
+        using var temp = new TemporaryHome();
+        var executor = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
+        {
+            ["build"] = [Scripts.Answer("done", 1)],
+            ["reviewer-adversarial"] = [Review("clean", 2)],
+            ["reviewer-conformance"] = [Review("clean", 3)],
+        });
+        await using RunningDaemon daemon = await StartAsync(temp, executor);
+        using var client = new DaemonClient(temp.Home);
+        Guid flowRunId = await StartAsync(daemon, client, Reviewing());
+
+        FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
+
+        Assert.Equal("reviewed", ended.Outcome);
+        JsonElement joined = ended.Steps[1].Result ?? throw new InvalidOperationException("The group recorded no result.");
+        Assert.Equal("alike", joined.GetProperty("settled").GetString());
+        Assert.Equal("clean", joined.GetProperty("verdict").GetString());
+        Assert.DoesNotContain(executor.Spawns, s => s.Agent == "fix");
+        // each member session is stopped once its answer is in hand
+        Assert.Equal(3, executor.Stops.Count);
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_member_with_no_valid_answer_lets_the_next_run_and_a_resume_runs_only_it_again_on_the_same_visit()
+    {
+        using var temp = new TemporaryHome();
+        var executor = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
+        {
+            ["build"] = [Scripts.Answer("done", 1)],
+            ["reviewer-adversarial"] = [NoAnswer(2), NoAnswer(3, 'a'), Review("clean", 5)],
+            ["reviewer-conformance"] = [Review("clean", 4)],
+        });
+        await using RunningDaemon daemon = await StartAsync(temp, executor);
+        using var client = new DaemonClient(temp.Home);
+        Guid flowRunId = await StartAsync(daemon, client, Reviewing());
+
+        FlowRunView paused = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "paused");
+
+        Assert.Equal("reviews", paused.CurrentStep);
+        Assert.StartsWith($"Group step 'reviews' has no answer from member '{Adversarial}' (", paused.PauseReason, StringComparison.Ordinal);
+        Assert.Equal(FlowRunLevers.MembersAgain("reviews", [Adversarial]), paused.Lever);
+        // the member after the one with no answer still ran
+        Assert.Equal(["build", "reviewer-adversarial", "reviewer-conformance"], executor.Spawns.Select(s => s.Agent));
+        FlowRunStepView unanswered = paused.Steps[2];
+        Assert.Null(unanswered.Answer);
+        Assert.NotNull(unanswered.Unanswered);
+        // the member keeps both attempts' usage and its kept files' hashes on its own visit
+        Assert.Equal(Scripts.Usage(2).CostUsd + Scripts.Usage(3).CostUsd, unanswered.Cost);
+        Assert.Equal((Hash('a'), Hash('b')), (unanswered.PromptHash, unanswered.TranscriptHash));
+        Assert.Null(paused.PauseUsage);
+
+        // the attention entry for a pause inside a group names the group
+        AttentionEntry attention = Assert.Single(
+            await daemon.Services.GetRequiredService<AttentionService>().ListAsync(Principal.LocalOwner, Project, None), a => a.FlowRunId == flowRunId);
+        Assert.Equal("reviews", attention.Step);
+
+        DomainException withAnswer = await Assert.ThrowsAsync<DomainException>(() => FlowRunDriver.ResumeAsync(client, Project, flowRunId, null, "clean"));
+        Assert.Contains("a resume at a group takes no answer", withAnswer.Message, StringComparison.Ordinal);
+        await FlowRunDriver.ResumeAsync(client, Project, flowRunId, "Try the reviewer again.");
+        FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
+
+        Assert.Equal("reviewed", ended.Outcome);
+        Assert.Equal(["build", "reviewer-adversarial", "reviewer-conformance", "reviewer-adversarial"], executor.Spawns.Select(s => s.Agent));
+        // the same visit: no second group or member entry, one more spawn for the member run again
+        Assert.Equal(["build", "reviews", Adversarial, Conformance], ended.Steps.Select(s => s.Step));
+        Assert.Equal(4, ended.Spawns);
+        Assert.Equal("clean", ended.Steps[2].Answer?.GetProperty("verdict").GetString());
+        Assert.Equal(Scripts.Usage(2).CostUsd + Scripts.Usage(3).CostUsd + Scripts.Usage(5).CostUsd, ended.Steps[2].Cost);
+
+        await using (IQuerySession session = daemon.Services.GetRequiredService<IDocumentStore>().QuerySession(Project))
+        {
+            IReadOnlyList<IEvent> events = await session.Events.FetchStreamAsync(flowRunId, token: None);
+            AssertRefusedByABuildWithoutGroups(daemon, events);
+        }
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_member_whose_join_field_is_missing_pauses_the_group_naming_it_and_routes_nowhere_until_a_resume_enters_the_group_again()
+    {
+        using var temp = new TemporaryHome();
+        var executor = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
+        {
+            ["build"] = [Scripts.Answer("done", 1)],
+            ["reviewer-adversarial"] = [Review("clean", 2), Review("clean", 4)],
+            ["reviewer-conformance"] = [Review("clean", 3), Review("clean", 5)],
+        });
+        await using RunningDaemon daemon = await StartAsync(temp, executor);
+        using var client = new DaemonClient(temp.Home);
+        Flow flow = Reviewing();
+        flow = flow with { Steps = [.. flow.Steps.Select(s => s.Name == "reviews" ? s with { Join = "findings" } : s)] };
+        Guid flowRunId = await StartAsync(daemon, client, flow);
+
+        FlowRunView paused = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "paused");
+
+        Assert.Equal("reviews", paused.CurrentStep);
+        Assert.Equal(
+            $"Group step 'reviews' of flow 'reviewing' cannot join: the answer of member '{Adversarial}' holds no 'findings', the field the group joins on, so the group routes nowhere.",
+            paused.PauseReason);
+        Assert.Null(paused.Steps[1].Result);
+
+        await FlowRunDriver.ResumeAsync(client, Project, flowRunId, null);
+        FlowRunView again = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "paused");
+
+        // the resume entered the group as a new visit, with both members run again
+        Assert.Equal(["build", "reviews", Adversarial, Conformance, "reviews", Adversarial, Conformance], again.Steps.Select(s => s.Step));
+        Assert.Equal(5, again.Spawns);
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_member_whose_launched_agent_holds_the_edit_tool_pauses_before_its_launch_naming_the_member_and_the_agent()
+    {
+        using var temp = new TemporaryHome();
+        var executor = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
+        {
+            ["build"] = [Scripts.Answer("done", 1)],
+            ["reviewer-adversarial"] = [Review("clean", 2)],
+        });
+        await using RunningDaemon daemon = await StartAsync(temp, executor);
+        using var client = new DaemonClient(temp.Home);
+        Flow flow = Reviewing();
+        flow = flow with { Steps = [.. flow.Steps.Select(s => s.Name == Conformance ? Member(Conformance, "build", "build") : s)] };
+        Guid flowRunId = await StartAsync(daemon, client, flow);
+
+        FlowRunView paused = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "paused");
+
+        Assert.Equal(
+            $"Member '{Conformance}' of group step 'reviews' would launch agent 'build' (version {SoftwareAgents.Build.Hash}), which holds the edit tool; a group member's agent holds no edit tool, so it was not launched.",
+            paused.PauseReason);
+        Assert.Equal(FlowRunLevers.EditToolHeld(Conformance, "build"), paused.Lever);
+        // the reviewer, which holds shell and no edit tool, ran; the member holding edit launched nothing
+        Assert.Equal(["build", "reviewer-adversarial"], executor.Spawns.Select(s => s.Agent));
+        Assert.Null(paused.Steps[3].AgentHash);
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_group_whose_members_the_spawn_cap_cannot_cover_pauses_before_any_member_is_entered()
+    {
+        using var temp = new TemporaryHome();
+        var executor = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
+        {
+            ["reviewer-adversarial"] = [Review("clean", 1)],
+            ["reviewer-conformance"] = [Review("clean", 2)],
+        });
+        await using RunningDaemon daemon = await StartAsync(temp, executor);
+        using var client = new DaemonClient(temp.Home);
+        Flow flow = Reviewing(spawnCap: 1);
+        flow = flow with { Steps = [.. flow.Steps.Skip(1)] };
+        Guid flowRunId = await StartAsync(daemon, client, flow);
+
+        FlowRunView paused = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "paused");
+
+        Assert.Equal(
+            "Flow 'reviewing' has spawned 0 of its spawn cap of 1 agents; group step 'reviews' would spawn 2 more, so it launches none of them.",
+            paused.PauseReason);
+        Assert.Equal(FlowRunLevers.SpawnCapReached("reviewing"), paused.Lever);
+        Assert.Equal(["reviews"], paused.Steps.Select(s => s.Step));
+        Assert.Equal(0, paused.Spawns);
+        Assert.Empty(executor.Spawns);
+
+        await using (IQuerySession session = daemon.Services.GetRequiredService<IDocumentStore>().QuerySession(Project))
+        {
+            IReadOnlyList<IEvent> events = await session.Events.FetchStreamAsync(flowRunId, token: None);
+            Assert.Equal(["reviews", "reviews"], events.Select(e => e.Data switch
+            {
+                FlowRunStarted started => started.FirstStepMembers is null ? null : started.FirstStep,
+                FlowRunPaused pause => pause.Group,
+                _ => null,
+            }));
+            AssertRefusedByABuildWithoutGroups(daemon, events);
+        }
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_restart_mid_group_reattaches_the_running_member_and_runs_no_answered_member_again()
+    {
+        using var temp = new TemporaryHome();
+        var stalled = new GatedExecutor(new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
+        {
+            ["build"] = [Scripts.Answer("done", 1)],
+            ["reviewer-adversarial"] = [Review("clean", 2)],
+            ["reviewer-conformance"] = [Review("clean", 3)],
+        }))
+        {
+            FreeCollects = 2,
+        };
+        Guid flowRunId;
+        await using (RunningDaemon first = await StartAsync(temp, stalled))
+        {
+            using var client = new DaemonClient(temp.Home);
+            flowRunId = await StartAsync(first, client, Reviewing());
+            await stalled.Holding.WaitAsync(TestPatience.Bound);
+            FlowRunService flowRuns = first.Services.GetRequiredService<FlowRunService>();
+            await FlowRunDriver.UntilAsync(
+                async () => (await flowRuns.ShowAsync(Principal.LocalOwner, Project, flowRunId, None))?.OpenMember(Conformance)?.SessionId is not null,
+                "the running member's session is recorded");
+            await first.StopAsync(None);
+        }
+
+        var held = new GatedExecutor(stalled.Inner);
+        held.Open();
+        await using RunningDaemon second = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = held }, None);
+        using var again = new DaemonClient(temp.Home);
+
+        FlowRunView ended = await FlowRunDriver.UntilAsync(again, Project, flowRunId, "ended");
+
+        Assert.Equal("reviewed", ended.Outcome);
+        // one launch each: the answered member did not run again, and the running one was reattached
+        Assert.Equal(["build", "reviewer-adversarial", "reviewer-conformance"], held.Inner.Spawns.Select(s => s.Agent));
+        Assert.Contains(held.Inner.Reattaches, r => r.Handle.Agent == "reviewer-conformance");
+        Assert.Equal(3, ended.Spawns);
+
+        await second.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_members_session_records_only_on_its_own_visit_and_records_no_dispatch_outcome()
+    {
+        using var temp = new TemporaryHome();
+        var executor = new GatedExecutor(new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
+        {
+            ["build"] = [Scripts.Answer("done", 1)],
+            ["reviewer-adversarial"] = [Review("clean", 2)],
+            ["reviewer-conformance"] = [Review("clean", 3)],
+        }))
+        {
+            FreeCollects = 1,
+        };
+        await using RunningDaemon daemon = await StartAsync(temp, executor);
+        using var client = new DaemonClient(temp.Home);
+        Guid flowRunId = await StartAsync(daemon, client, Reviewing());
+        await executor.Holding.WaitAsync(TestPatience.Bound);
+        FlowRunService flowRuns = daemon.Services.GetRequiredService<FlowRunService>();
+        FlowRun? flowRun = null;
+        await FlowRunDriver.UntilAsync(
+            async () => (flowRun = await flowRuns.ShowAsync(Principal.LocalOwner, Project, flowRunId, None))?.OpenMember(Adversarial)?.SessionId is not null,
+            "the first member's session is recorded");
+        FlowRunStepEntry member = flowRun?.OpenMember(Adversarial) ?? throw new InvalidOperationException("No member.");
+        Guid launch = member.LaunchId ?? throw new InvalidOperationException("No launch.");
+        var principal = new Principal($"session:{launch}", Role.Agent, new SessionBinding(Project, flowRunId, launch));
+        SessionAccess access = Assert.Single(executor.Inner.Spawns, s => s.Agent == "reviewer-adversarial").Access ?? throw new InvalidOperationException("No access.");
+        Assert.Equal(principal, await daemon.Services.GetRequiredService<SessionTokens>().ResolveAsync(access.Token, None));
+        JsonElement clean = JsonDocument.Parse("""{"verdict":"clean"}""").RootElement.Clone();
+        Measurement spend = Scripts.Usage(1);
+
+        string rule = $"its launch is recorded on the visit of step '{Adversarial}', so it records nothing on step '{Conformance}'.";
+        DomainException answer = await Assert.ThrowsAsync<DomainException>(() => flowRuns.RecordAnswerAsync(
+            principal, Project, flowRunId, Conformance, "reviewer-conformance", Ids.New(), "hash", SoftwareAgents.ReviewerConformance.Model, clean, spend, null, null, None));
+        DomainException spawn = await Assert.ThrowsAsync<DomainException>(() => flowRuns.SpawnedAsync(
+            principal, Project, flowRunId, Conformance, "hash", SoftwareAgents.ReviewerConformance.Model, [], None));
+        DomainException session = await Assert.ThrowsAsync<DomainException>(() => flowRuns.SessionOpenedAsync(principal, Project, flowRunId, Conformance, Ids.New(), None));
+        DomainException usage = await Assert.ThrowsAsync<DomainException>(() => flowRuns.RecordUsageAsync(
+            principal, Project, flowRunId, Conformance, "reviewer-conformance", Ids.New(), spend, None));
+        DomainException outcome = await Assert.ThrowsAsync<DomainException>(() => flowRuns.RecordOutcomeAsync(
+            principal, Project, flowRunId, Ids.New(), new SystemStepAnswer.Done(clean), None));
+
+        Assert.All([answer, spawn, session, usage], refused => Assert.EndsWith(rule, refused.Message, StringComparison.Ordinal));
+        Assert.EndsWith("it records no dispatch's outcome, since a session is an agent step's and a dispatch a system step's.", outcome.Message, StringComparison.Ordinal);
+        FlowRun? after = await flowRuns.ShowAsync(Principal.LocalOwner, Project, flowRunId, None);
+        Assert.Null(after?.OpenMember(Conformance)?.LaunchId);
+
+        executor.Open();
+        FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
+        Assert.Equal("reviewed", ended.Outcome);
+        // the member's token stopped resolving once its visit no longer expected its launch
+        Assert.Null(await daemon.Services.GetRequiredService<SessionTokens>().ResolveAsync(access.Token, None));
+
+        await daemon.StopAsync(None);
+    }
+
+    /// <summary>
+    /// Holds every event recorded for a group visit or a member visit to the check a build without groups makes of a
+    /// peer's line (<c>LedgerImport</c>): its type must be one that build has, and that build's type of it must write
+    /// its data back member for member. Each such event fails one of the two, so that build refuses it; every other
+    /// event of the flow run passes both, so it reads as it did.
+    /// </summary>
+    private static void AssertRefusedByABuildWithoutGroups(RunningDaemon daemon, IReadOnlyList<IEvent> events)
+    {
+        IDocumentStore store = daemon.Services.GetRequiredService<IDocumentStore>();
+        int refused = 0;
+        foreach (IEvent recorded in events)
+        {
+            string data = store.Options.Serializer.ToJson(recorded.Data);
+            bool stored = BaseBuild.Types.TryGetValue(recorded.EventTypeName, out Type? type)
+                && JsonNode.DeepEquals(JsonNode.Parse(data), JsonNode.Parse(store.Options.Serializer.ToJson(store.Options.Serializer.FromJson(type, data))));
+            bool ofGroup = recorded.Data switch
+            {
+                GroupStepStarted or GroupMembersEntered or GroupJoined or AgentStepUnanswered => true,
+                FlowRunStarted started => started.FirstStepMembers is not null,
+                AgentStepSpawned { Group: not null } or AgentStepRespawned { Group: not null } or AgentStepSessionOpened { Group: not null }
+                    or AgentStepAnswered { Group: not null } or AgentStepUsageRecorded { Group: not null } => true,
+                FlowRunPaused paused => paused.Group is not null,
+                FlowRunResumed resumed => resumed.Group is not null,
+                _ => false,
+            };
+
+            Assert.True(ofGroup != stored, $"{recorded.EventTypeName} {data}: of a group {ofGroup}, stored by a build without groups {stored}.");
+            refused += ofGroup ? 1 : 0;
+        }
+
+        Assert.True(refused > 0, "The flow run recorded nothing for a group.");
+    }
+
+    private static async Task<RunningDaemon> StartAsync(TemporaryHome temp, IAgentExecutor executor)
+    {
+        RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
+        await RegisteredProjects.AddAsync(daemon, Project, None);
+        await Publishing.TypeAsync(daemon, Project, Source);
+        return daemon;
+    }
+
+    private static async Task<Guid> StartAsync(RunningDaemon daemon, DaemonClient client, Flow flow)
+    {
+        Guid parcelId = (await client.PostAsync<ParcelView>("/parcels", new ParcelAddRequest(Project, Source.Name, "Review a change", null), None)).Id;
+        await Publishing.FlowAsync(daemon, Project, flow);
+        return (await FlowRunDriver.StartAsync(client, Project, parcelId, flow.Name)).Id;
+    }
+
+    /// <summary>
+    /// The flow run event types the base commit's build has, by the name the store records each under, each as that
+    /// build wrote it: the ones this change gave a member are copied here as they were, and the rest are unchanged.
+    /// </summary>
+    private static class BaseBuild
+    {
+        public static readonly IReadOnlyDictionary<string, Type> Types = new Dictionary<string, Type>(StringComparer.Ordinal)
+        {
+            ["flow_run_started"] = typeof(FlowRunStartedBefore),
+            ["step_started"] = typeof(StepStarted),
+            ["agent_step_answered"] = typeof(AgentStepAnsweredBefore),
+            ["agent_step_respawned"] = typeof(AgentStepRespawnedBefore),
+            ["agent_step_session_opened"] = typeof(AgentStepSessionOpenedBefore),
+            ["agent_step_spawned"] = typeof(AgentStepSpawnedBefore),
+            ["agent_step_usage_recorded"] = typeof(AgentStepUsageRecordedBefore),
+            ["flow_run_ended"] = typeof(FlowRunEnded),
+            ["flow_run_paused"] = typeof(FlowRunPausedBefore),
+            ["flow_run_resumed"] = typeof(FlowRunResumedBefore),
+            ["flow_run_stopped"] = typeof(FlowRunStopped),
+            ["system_step_completed"] = typeof(SystemStepCompleted),
+            ["system_step_dispatched"] = typeof(SystemStepDispatched),
+        };
+    }
+
+    private sealed record FlowRunStartedBefore(
+        Guid FlowRunId, Guid ParcelId, string FlowName, int FlowVersion, string FlowHash, string StartedBy, string FirstStep,
+        StepKind FirstStepKind, string FirstStepPerformer, DateTimeOffset StartedAt, Guid? ParentFlowRunId = null, Guid? RootFlowRunId = null, int Depth = 0);
+
+    private sealed record AgentStepAnsweredBefore(
+        Guid FlowRunId, string Step, string Agent, string AgentHash, ModelSpec Model, JsonElement Answer, Measurement Measurement,
+        DateTimeOffset AnsweredAt, string? PromptHash = null, string? TranscriptHash = null);
+
+    private sealed record AgentStepRespawnedBefore(Guid FlowRunId, string Step, string Agent, DateTimeOffset RespawnedAt);
+
+    private sealed record AgentStepSessionOpenedBefore(Guid FlowRunId, string Step, Guid SessionId, DateTimeOffset OpenedAt);
+
+    private sealed record AgentStepSpawnedBefore(
+        Guid FlowRunId, string Step, string Agent, string? AgentHash, ModelSpec? Model, DateTimeOffset SpawnedAt, Guid? LaunchId = null,
+        IReadOnlyList<LaunchedSkill>? Skills = null);
+
+    private sealed record AgentStepUsageRecordedBefore(Guid FlowRunId, string Step, string Agent, Guid SessionId, Measurement Usage, DateTimeOffset RecordedAt);
+
+    private sealed record FlowRunPausedBefore(
+        Guid FlowRunId, string Reason, string Lever, string PausedBy, DateTimeOffset PausedAt, Measurement? Usage = null, Guid? DispatchId = null,
+        string? PromptHash = null, string? TranscriptHash = null);
+
+    private sealed record FlowRunResumedBefore(Guid FlowRunId, string ResumedBy, string Note, DateTimeOffset ResumedAt, string? Answer = null);
+}

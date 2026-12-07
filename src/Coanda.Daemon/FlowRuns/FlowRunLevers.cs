@@ -8,6 +8,18 @@ public static class FlowRunLevers
     /// <summary>Names the step a resume performs again.</summary>
     public static string PerformAgain(string step) => $"Resume the flow run to perform step '{step}' again.";
 
+    /// <summary>Names the members of group step <paramref name="group"/> a resume performs again, on the same visit: those with no answer.</summary>
+    public static string MembersAgain(string group, IEnumerable<string> members) =>
+        $"Resume the flow run to perform again the members of group step '{group}' with no answer ({string.Join(", ", members.Select(m => $"'{m}'"))}); the answers already recorded stand.";
+
+    /// <summary>Names the way out of a flow run at a group step that breaks a rule of a group: a resume pauses it again.</summary>
+    public static string GroupBroken(string group) =>
+        $"Stop the flow run; group step '{group}' breaks a rule of a group in the flow version the flow run keeps, so a resume pauses it again.";
+
+    /// <summary>Names what a person acts on when a group member's agent holds the edit tool: the agent as published, which a resume launches.</summary>
+    public static string EditToolHeld(string member, string agent) =>
+        $"Publish a version of agent '{agent}' without the edit tool and resume the flow run to perform member '{member}' again, or stop the flow run.";
+
     /// <summary>Names the way out of a flow run that has spawned as many agents as its flow allows: a resume cannot spawn another.</summary>
     public static string SpawnCapReached(string flow) =>
         $"Stop the flow run; flow '{flow}' allows no more spawns, so a resume cannot perform another agent step.";
