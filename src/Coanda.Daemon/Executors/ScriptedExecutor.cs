@@ -9,7 +9,9 @@ namespace Coanda.Daemon.Executors;
 /// agent steps run without a vendor or a network. The nth answer collected for an agent, counting
 /// answers collected after a resume, is that agent's nth entry; collecting a session again before
 /// it is resumed returns the same answer without advancing the count. It records every spawn,
-/// resume, send, and stop for a test to read back, and enforces no caps. It takes the same send-only
+/// resume, send, and stop for a test to read back, and enforces no caps. A collect answers at once, unless the test
+/// holds an agent's collects (<see cref="Hold"/>): each collect of that agent then waits, until the hold is released
+/// or the collect's token is cancelled, so a test can keep several sessions running at the same time. It takes the same send-only
 /// handle (<see cref="SessionHandle.ForInbox"/>) as any executor, recording each send to it without
 /// any session behind it, and refuses that handle for everything but a send.
 /// </summary>
@@ -24,6 +26,7 @@ public sealed class ScriptedExecutor(IReadOnlyDictionary<string, IReadOnlyList<S
     private readonly List<SessionHandle> stops = [];
     private readonly List<ScriptedReattach> reattaches = [];
     private readonly Dictionary<Guid, Measurement> lost = [];
+    private readonly Dictionary<string, ScriptedHold> holds = new(StringComparer.Ordinal);
 
     public IReadOnlyList<ScriptedSpawn> Spawns => Snapshot(spawns);
 
@@ -48,6 +51,7 @@ public sealed class ScriptedExecutor(IReadOnlyDictionary<string, IReadOnlyList<S
         CancellationToken cancellationToken) =>
         SpawnAsync(agent, context, workingDirectory, caps, answerSchema, credentialProfile, access, [], cancellationToken);
 
+    /// <summary>A spawn whose session files are in <see cref="SessionFolder.Root"/>.</summary>
     public ValueTask<SessionHandle> SpawnAsync(
         AgentDefinition agent,
         string context,
@@ -57,10 +61,24 @@ public sealed class ScriptedExecutor(IReadOnlyDictionary<string, IReadOnlyList<S
         CredentialProfile? credentialProfile,
         SessionAccess? access,
         IReadOnlyList<SessionSkill> skills,
+        CancellationToken cancellationToken) =>
+        SpawnAsync(agent, context, workingDirectory, caps, answerSchema, credentialProfile, access, skills, SessionFolder.Root, cancellationToken);
+
+    public ValueTask<SessionHandle> SpawnAsync(
+        AgentDefinition agent,
+        string context,
+        string workingDirectory,
+        SpawnCaps caps,
+        AnswerSchema answerSchema,
+        CredentialProfile? credentialProfile,
+        SessionAccess? access,
+        IReadOnlyList<SessionSkill> skills,
+        SessionFolder folder,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(agent);
         ArgumentNullException.ThrowIfNull(skills);
+        ArgumentNullException.ThrowIfNull(folder);
         cancellationToken.ThrowIfCancellationRequested();
 
         var handle = new SessionHandle(Ids.New(), agent.Name);
@@ -71,16 +89,56 @@ public sealed class ScriptedExecutor(IReadOnlyDictionary<string, IReadOnlyList<S
             {
                 // Left as the shared empty list when none was given, so a spawn of no skill equals one built without them.
                 Skills = skills.Count == 0 ? [] : [.. skills.Select(s => s.Name)],
+                Folder = folder,
             });
         }
 
         return ValueTask.FromResult(handle);
     }
 
-    public ValueTask<CollectedAnswer> CollectAsync(SessionHandle handle, CancellationToken cancellationToken)
+    /// <summary>
+    /// Holds every collect of <paramref name="agent"/>'s sessions from now on, until the hold returned is released;
+    /// a collect already returned is not held back. Holding an agent already held returns the same hold.
+    /// </summary>
+    public ScriptedHold Hold(string agent)
+    {
+        ArgumentNullException.ThrowIfNull(agent);
+        lock (gate)
+        {
+            if (!holds.TryGetValue(agent, out ScriptedHold? hold) || hold.Released)
+            {
+                hold = new ScriptedHold(agent);
+                holds[agent] = hold;
+            }
+
+            return hold;
+        }
+    }
+
+    /// <summary>
+    /// Collects the session's answer: at once, or once the hold on its agent is released when a test holds it; a
+    /// held collect whose token is cancelled first throws, collecting nothing.
+    /// </summary>
+    public async ValueTask<CollectedAnswer> CollectAsync(SessionHandle handle, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         RequireSpawned(handle, "collect from");
+        ScriptedHold? hold;
+        lock (gate)
+        {
+            hold = holds.GetValueOrDefault(RequireLive(handle).Handle.Agent);
+        }
+
+        if (hold is not null)
+        {
+            await hold.WaitAsync(handle.Id, cancellationToken);
+        }
+
+        return Collect(handle);
+    }
+
+    private CollectedAnswer Collect(SessionHandle handle)
+    {
         lock (gate)
         {
             Session session = RequireLive(handle);
@@ -100,7 +158,7 @@ public sealed class ScriptedExecutor(IReadOnlyDictionary<string, IReadOnlyList<S
                 collected[agent] = ordinal;
             }
 
-            return ValueTask.FromResult(session.Current);
+            return session.Current;
         }
     }
 

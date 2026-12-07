@@ -403,7 +403,8 @@ public static partial class ClaudeCodeInvocation
     /// <paramref name="profileDirectories"/>, the config directories of the node's profiles, and every
     /// directory the CLI may bind sessions' inboxes in (<see cref="InboxDirectories"/>). With
     /// <paramref name="confined"/>, they are a confined session's rules. With <paramref name="skills"/>,
-    /// they carry the session's skills root, into which no Edit or Write reaches.
+    /// they carry the session's skills root in its session folder (<paramref name="folder"/>, <see cref="SessionFolder.Root"/>
+    /// when none is given), into which no Edit or Write reaches.
     /// </summary>
     public static ToolGuardRules Guard(
         NodeHome home,
@@ -412,7 +413,8 @@ public static partial class ClaudeCodeInvocation
         IReadOnlyDictionary<string, string> inherited,
         IEnumerable<string> profileDirectories,
         bool confined = false,
-        bool skills = false)
+        bool skills = false,
+        SessionFolder? folder = null)
     {
         ArgumentNullException.ThrowIfNull(home);
         ArgumentNullException.ThrowIfNull(profileDirectories);
@@ -428,7 +430,7 @@ public static partial class ClaudeCodeInvocation
             .Distinct(StringComparer.Ordinal)];
         return new ToolGuardRules(Path.GetFullPath(home.Path), work, session, others, confined, InboxDirectories(inherited))
         {
-            SkillsRoot = skills ? SessionFiles.SkillsRootIn(work) : null,
+            SkillsRoot = skills ? (folder ?? SessionFolder.Root).SkillsRootIn(work) : null,
         };
     }
 
@@ -474,9 +476,12 @@ public static partial class ClaudeCodeInvocation
     /// none of them with the session: the persona file, the model and effort, the tools, the
     /// permission mode, no MCP servers, no setting sources, and the settings document, which carries
     /// the tools' pre-approval, the evidence that it was applied, and the session's tool guard, which
-    /// is a confined session's exactly when the agent declares itself confined.
+    /// is a confined session's exactly when the agent declares itself confined. The persona file is the one in the
+    /// session's folder (<paramref name="folder"/>, <see cref="SessionFolder.Root"/> when none is given), so every
+    /// process of a group member's session, a resume's included, is pointed at its own folder.
     /// </summary>
-    public static IReadOnlyList<string> SessionArguments(AgentDefinition agent, CredentialProfile? profile, ToolGuardRules guard, string coaExecutable)
+    public static IReadOnlyList<string> SessionArguments(
+        AgentDefinition agent, CredentialProfile? profile, ToolGuardRules guard, string coaExecutable, SessionFolder? folder = null)
     {
         ArgumentNullException.ThrowIfNull(agent);
         ArgumentNullException.ThrowIfNull(guard);
@@ -490,7 +495,7 @@ public static partial class ClaudeCodeInvocation
         IReadOnlyList<string> tools = ToolsOf(agent);
         return
         [
-            "--append-system-prompt-file", SessionFiles.PersonaFile,
+            "--append-system-prompt-file", (folder ?? SessionFolder.Root).PersonaFile,
             "--model", agent.Model.Model,
             "--effort", agent.Model.Effort,
             "--tools", string.Join(',', tools),
@@ -610,14 +615,37 @@ public static partial class ClaudeCodeInvocation
     /// <summary>
     /// The persona's five parts, as <see cref="Persona(AgentPersona)"/> renders them, followed, when
     /// <paramref name="skills"/> holds any, by <see cref="SkillLines"/>: the one block that tells the
-    /// session which skills it has. With no skills it is exactly the persona alone.
+    /// session which skills it has, and, for a session whose folder is a group member's (<paramref name="folder"/>),
+    /// by <see cref="FolderLines"/>, which names that folder. Every process of the session reads the persona file, a
+    /// resume's included, so each is told where its files are. With no skills and no member folder it is exactly the
+    /// persona alone.
     /// </summary>
-    public static string Persona(AgentPersona persona, IReadOnlyList<SessionSkill> skills)
+    public static string Persona(AgentPersona persona, IReadOnlyList<SessionSkill> skills, SessionFolder? folder = null)
     {
         ArgumentNullException.ThrowIfNull(skills);
-        return skills.Count == 0
+        SessionFolder within = folder ?? SessionFolder.Root;
+        string text = skills.Count == 0
             ? Persona(persona)
-            : Persona(persona) + SkillLines(skills);
+            : Persona(persona) + SkillLines(skills, within);
+        return within.IsRoot
+            ? text
+            : text + FolderLines(within);
+    }
+
+    /// <summary>
+    /// The block of a group member's persona file that names its session folder and the files in it, and says that
+    /// the other folders under <c>.coanda/members/</c> are other sessions' working in the same directory.
+    /// </summary>
+    public static string FolderLines(SessionFolder folder)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        return $"""
+
+            # Session files
+
+            Your session's files are in {folder.RelativePath}/ under your working directory: the parcel's record in {folder.ParcelFile}, this step's context in {folder.PromptFile}, and this persona in {folder.PersonaFile}. Other agents' sessions work in the same directory at the same time, each with a folder of its own under {SessionFiles.DirectoryName}/{SessionFolder.MembersFolder}/; leave their folders alone. Files an earlier step wrote for every session to read stay where that step put them, directly under {SessionFiles.DirectoryName}/.
+
+            """;
     }
 
     /// <summary>
@@ -626,15 +654,16 @@ public static partial class ClaudeCodeInvocation
     /// <c>SKILL.md</c> before it does work that skill covers. The skills are plain files under the
     /// session's skills root; nothing makes the CLI load them as skills of its own.
     /// </summary>
-    public static string SkillLines(IReadOnlyList<SessionSkill> skills)
+    public static string SkillLines(IReadOnlyList<SessionSkill> skills, SessionFolder? folder = null)
     {
         ArgumentNullException.ThrowIfNull(skills);
+        SessionFolder within = folder ?? SessionFolder.Root;
         var text = new StringBuilder();
         text.Append("\n# Skills\n\n");
         text.Append("You have the skills below, each a folder of files under your working directory. Before you do work that a skill covers, read its SKILL.md and follow it; it may point you at other files in its folder.\n\n");
         foreach (SessionSkill skill in skills)
         {
-            text.Append("- ").Append(skill.Name).Append(": ").Append(SessionFiles.SkillFileOf(skill.Name)).Append('\n');
+            text.Append("- ").Append(skill.Name).Append(": ").Append(within.SkillFileOf(skill.Name)).Append('\n');
         }
 
         return text.ToString();
@@ -643,14 +672,16 @@ public static partial class ClaudeCodeInvocation
     /// <summary>
     /// The prompt the session's first process receives: the context itself, so an agent that cannot
     /// read files still has it, the names of the two files that hold the parcel's record and the
-    /// context, and the answer schema the reply must end in.
+    /// context in the session's folder (<paramref name="folder"/>, <see cref="SessionFolder.Root"/> when none is given),
+    /// and the answer schema the reply must end in.
     /// </summary>
-    public static string Prompt(string context, AnswerSchema schema)
+    public static string Prompt(string context, AnswerSchema schema, SessionFolder? folder = null)
     {
         ArgumentNullException.ThrowIfNull(schema);
+        SessionFolder within = folder ?? SessionFolder.Root;
         var prompt = new StringBuilder();
         prompt.Append(context).Append("\n\n");
-        prompt.Append($"The parcel's record is in {SessionFiles.ParcelFile} and this context is in {SessionFiles.PromptFile}, both under your working directory.\n\n");
+        prompt.Append($"The parcel's record is in {within.ParcelFile} and this context is in {within.PromptFile}, both under your working directory.\n\n");
         prompt.Append("End your reply with your answer: exactly one JSON object, and nothing after it, with a \"verdict\" of ")
             .Append(string.Join(" or ", schema.Verdicts.Select(v => $"\"{v}\"")))
             .Append(". The object must be one that the '")

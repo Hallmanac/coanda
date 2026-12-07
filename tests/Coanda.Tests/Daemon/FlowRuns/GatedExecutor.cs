@@ -65,6 +65,9 @@ public sealed class GatedExecutor(ScriptedExecutor inner) : IAgentExecutor
     /// <summary>Called with each stop's handle before the stop is made, so a test can read what was recorded by then.</summary>
     public Func<SessionHandle, Task>? BeforeStop { get; init; }
 
+    /// <summary>How many collects have begun, whether they passed the gate or wait at it.</summary>
+    public int CollectsBegun => Volatile.Read(ref collects);
+
     /// <summary>Completes once the first session has been spawned.</summary>
     public Task Spawned => spawned.Task;
 
@@ -89,7 +92,7 @@ public sealed class GatedExecutor(ScriptedExecutor inner) : IAgentExecutor
     public void Open() => gate.TrySetResult();
 
     public async ValueTask<SessionHandle> SpawnAsync(
-        AgentDefinition agent, string context, string workingDirectory, SpawnCaps caps, AnswerSchema answerSchema, CredentialProfile? credentialProfile, SessionAccess? access, IReadOnlyList<SessionSkill> skills, CancellationToken cancellationToken)
+        AgentDefinition agent, string context, string workingDirectory, SpawnCaps caps, AnswerSchema answerSchema, CredentialProfile? credentialProfile, SessionAccess? access, IReadOnlyList<SessionSkill> skills, SessionFolder folder, CancellationToken cancellationToken)
     {
         if (Interlocked.Increment(ref spawnAttempts) <= FailingSpawns)
         {
@@ -101,7 +104,7 @@ public sealed class GatedExecutor(ScriptedExecutor inner) : IAgentExecutor
             await before(access);
         }
 
-        SessionHandle handle = await inner.SpawnAsync(agent, context, workingDirectory, caps, answerSchema, credentialProfile, access, skills, cancellationToken);
+        SessionHandle handle = await inner.SpawnAsync(agent, context, workingDirectory, caps, answerSchema, credentialProfile, access, skills, folder, cancellationToken);
         spawned.TrySetResult();
         return handle;
     }

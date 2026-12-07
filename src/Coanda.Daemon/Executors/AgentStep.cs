@@ -72,6 +72,7 @@ public static class AgentStep
             request.CredentialProfile,
             request.Access,
             request.Skills,
+            request.Folder,
             cancellationToken);
 
         bool handedOver = false;

@@ -16,7 +16,10 @@ public interface IAgentExecutor
     /// runs with its variables set. <paramref name="skills"/> are the skills the agent names, resolved
     /// from the modules switched on for the parcel's project; every process of the session, a
     /// resume's included, is given each of them and told it has them, and a process whose skills
-    /// cannot all be given is not started.
+    /// cannot all be given is not started. <paramref name="folder"/> is the folder under the work directory the
+    /// session's own files go into (<see cref="SessionFiles"/>): <see cref="SessionFolder.Root"/> for an agent step that
+    /// is no group's member, and a folder of its own for a member of a group visit, which every process of the
+    /// session, a resume's included, a resume after a daemon restart among them, writes into and is told of.
     /// </summary>
     ValueTask<SessionHandle> SpawnAsync(
         AgentDefinition agent,
@@ -27,6 +30,7 @@ public interface IAgentExecutor
         CredentialProfile? credentialProfile,
         SessionAccess? access,
         IReadOnlyList<SessionSkill> skills,
+        SessionFolder folder,
         CancellationToken cancellationToken);
 
     /// <summary>

@@ -39,6 +39,12 @@ public sealed record SourceReads(
     /// </summary>
     public IReadOnlyDictionary<Guid, Parcel> DerivedParcels { get; init; } = new Dictionary<Guid, Parcel>();
 
+    /// <summary>
+    /// The session folder the step's spawn writes its files into, where each session source's copies are given:
+    /// <see cref="SessionFolder.Root"/> for an agent step that is no group's member, a folder of its own for a member.
+    /// </summary>
+    public SessionFolder Folder { get; init; } = SessionFolder.Root;
+
     /// <summary>Nothing read: what a step whose sources name only steps needs.</summary>
     public static SourceReads None { get; } = new([], [], new HashSet<string>(StringComparer.OrdinalIgnoreCase), null, null);
 }

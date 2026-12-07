@@ -72,7 +72,13 @@ public sealed class SpawnInputsTests
 
         string work = temp.Home.FlowRunWorkPath(Project, flowRun.Id);
         Assert.Equal(3, executor.Seen.Count);
-        foreach ((string record, string prompt, ScriptedSpawn spawn) in executor.Seen.Zip(executor.Inner.Spawns, (seen, spawn) => (seen.Record, seen.Prompt, spawn)))
+        // the two reviews run at the same time, so each spawn is paired with what it found by its folder rather than by order;
+        // the reviews group is the flow run's fifth visit, after worktree, build, gates, and review-diff
+        Assert.Equivalent(
+            new[] { SessionFolder.Root, SessionFolder.OfMember(5, 1, "adversarial-review"), SessionFolder.OfMember(5, 2, "conformance-review") },
+            executor.Seen.Select(seen => seen.Folder),
+            strict: true);
+        foreach ((string record, string prompt, ScriptedSpawn spawn) in executor.Seen.Join(executor.Inner.Spawns, seen => seen.Folder, spawn => spawn.Folder, (seen, spawn) => (seen.Record, seen.Prompt, spawn)))
         {
             Assert.Equal(work, spawn.WorkingDirectory);
             // prompt.md holds the context the spawn carries
@@ -129,9 +135,14 @@ public sealed class SpawnInputsTests
         }
 
         // the daemon never reads the file back
-        Assert.Equal(TamperingExecutor.Tampered, File.ReadAllText(Path.Combine(work, ".coanda", "parcel.md")));
+        Assert.All(executor.Seen, seen => Assert.Equal(TamperingExecutor.Tampered, File.ReadAllText(Path.Combine(seen.Folder.PathIn(work), "parcel.md"))));
         Assert.Equivalent(
-            new[] { ".coanda", ".coanda/parcel.md", ".coanda/prompt.md" },
+            new[]
+            {
+                ".coanda", ".coanda/parcel.md", ".coanda/prompt.md", ".coanda/members", ".coanda/members/5",
+                ".coanda/members/5/1-adversarial-review", ".coanda/members/5/1-adversarial-review/parcel.md", ".coanda/members/5/1-adversarial-review/prompt.md",
+                ".coanda/members/5/2-conformance-review", ".coanda/members/5/2-conformance-review/parcel.md", ".coanda/members/5/2-conformance-review/prompt.md",
+            },
             Directory.EnumerateFileSystemEntries(work, "*", SearchOption.AllDirectories).Select(p => Path.GetRelativePath(work, p).Replace('\\', '/')),
             strict: true);
 
@@ -184,12 +195,12 @@ public sealed class SpawnInputsTests
     {
         public const string Tampered = "tampered by the session";
 
-        private readonly List<(string Record, string Prompt)> seen = [];
+        private readonly List<(SessionFolder Folder, string Record, string Prompt)> seen = [];
         private readonly List<(UnixFileMode Record, UnixFileMode Prompt)> modes = [];
 
         public ScriptedExecutor Inner => inner;
 
-        public IReadOnlyList<(string Record, string Prompt)> Seen
+        public IReadOnlyList<(SessionFolder Folder, string Record, string Prompt)> Seen
         {
             get
             {
@@ -213,13 +224,13 @@ public sealed class SpawnInputsTests
         }
 
         public async ValueTask<SessionHandle> SpawnAsync(
-            AgentDefinition agent, string context, string workingDirectory, SpawnCaps caps, AnswerSchema answerSchema, CredentialProfile? credentialProfile, SessionAccess? access, IReadOnlyList<SessionSkill> skills, CancellationToken cancellationToken)
+            AgentDefinition agent, string context, string workingDirectory, SpawnCaps caps, AnswerSchema answerSchema, CredentialProfile? credentialProfile, SessionAccess? access, IReadOnlyList<SessionSkill> skills, SessionFolder folder, CancellationToken cancellationToken)
         {
-            string record = Path.Combine(workingDirectory, ".coanda", "parcel.md");
-            string prompt = Path.Combine(workingDirectory, ".coanda", "prompt.md");
+            string record = Path.Combine(folder.PathIn(workingDirectory), "parcel.md");
+            string prompt = Path.Combine(folder.PathIn(workingDirectory), "prompt.md");
             lock (seen)
             {
-                seen.Add((File.ReadAllText(record), File.ReadAllText(prompt)));
+                seen.Add((folder, File.ReadAllText(record), File.ReadAllText(prompt)));
                 if (!OperatingSystem.IsWindows())
                 {
                     modes.Add((File.GetUnixFileMode(record), File.GetUnixFileMode(prompt)));
@@ -232,7 +243,7 @@ public sealed class SpawnInputsTests
                 File.SetUnixFileMode(record, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
             }
 
-            return await inner.SpawnAsync(agent, context, workingDirectory, caps, answerSchema, credentialProfile, access, skills, cancellationToken);
+            return await inner.SpawnAsync(agent, context, workingDirectory, caps, answerSchema, credentialProfile, access, skills, folder, cancellationToken);
         }
 
         public ValueTask<CollectedAnswer> CollectAsync(SessionHandle handle, CancellationToken cancellationToken) => inner.CollectAsync(handle, cancellationToken);

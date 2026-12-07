@@ -10,8 +10,8 @@ namespace Coanda.Testing.FakeClaude;
 /// unset, as a confined session's environment leaves it, from the file <see cref="ControlFile"/> in
 /// the directory it starts in. Every start
 /// appends one record to <c>records.jsonl</c> there, holding its arguments, environment, working
-/// directory, standard input, the persona file as it found it, and every entry under
-/// <c>.coanda/skills/</c> as it found them, then plays the entry of
+/// directory, standard input, the persona file its <c>--append-system-prompt-file</c> argument names as it found it,
+/// and every entry under the <c>skills/</c> folder beside that file as it found them, then plays the entry of
 /// <c>script.json</c> whose position is the number of starts before it (the last entry once they
 /// run out): a system init event, a rate-limit event, the entry's assistant events, and its result,
 /// printed the way Claude Code 2.1.318 prints them in print mode with stream-json output. An entry
@@ -225,7 +225,11 @@ public static class Program
             environment[(string)variable.Key] = (string?)variable.Value;
         }
 
-        string persona = Path.Combine(Directory.GetCurrentDirectory(), ".coanda", "persona.md");
+        // The persona file the arguments name, as the CLI reads it, and the skills root beside it in the same session folder.
+        int personaArgument = Array.IndexOf(args, "--append-system-prompt-file");
+        string persona = Path.GetFullPath(personaArgument >= 0 && personaArgument + 1 < args.Length
+            ? args[personaArgument + 1]
+            : Path.Combine(".coanda", "persona.md"));
         var record = new JsonObject
         {
             ["pid"] = Environment.ProcessId,
@@ -234,7 +238,7 @@ public static class Program
             ["workingDirectory"] = Directory.GetCurrentDirectory(),
             ["input"] = input,
             ["persona"] = File.Exists(persona) ? File.ReadAllText(persona) : null,
-            ["skills"] = Skills(Path.Combine(Directory.GetCurrentDirectory(), ".coanda", "skills")),
+            ["skills"] = Skills(Path.Combine(Path.GetDirectoryName(persona) ?? Directory.GetCurrentDirectory(), "skills")),
         };
         string path = Path.Combine(control, "records.jsonl");
         for (int attempt = 0; ; attempt++)

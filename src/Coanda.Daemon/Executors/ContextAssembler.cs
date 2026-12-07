@@ -378,8 +378,8 @@ public static class ContextAssembler
     /// holds no text, when the flow run field names no flow run of this project in this node's record,
     /// or when the named step has no visit on that flow run that recorded an agent answer. Otherwise one
     /// line for the prompt and one for the transcript, each naming the flow run, the step, the visit,
-    /// and the hash the answer recorded, and then either the path of the copy given under
-    /// <c>.coanda/</c> or why none was given. The text read from either field appears only fenced.
+    /// and the hash the answer recorded, and then either the path of the copy given in the step's session
+    /// folder (<see cref="SourceReads.Folder"/>) or why none was given. The text read from either field appears only fenced.
     /// </summary>
     private static IEnumerable<string> SessionLines(SessionSource source, int position, SourceReads reads)
     {
@@ -397,8 +397,8 @@ public static class ContextAssembler
                 [$"{label} flow run {none.FlowRunId} has no visit of step {Fences.Inline(none.Step)} that recorded an agent answer"],
             KeptSessionRead.Answered answered =>
             [
-                KeptFileLine(label, "prompt", answered, answered.Prompt, SessionFiles.SessionPromptFileOf(position)),
-                KeptFileLine(label, "transcript", answered, answered.Transcript, SessionFiles.SessionTranscriptFileOf(position)),
+                KeptFileLine(label, "prompt", answered, answered.Prompt, reads.Folder.SessionPromptFileOf(position)),
+                KeptFileLine(label, "transcript", answered, answered.Transcript, reads.Folder.SessionTranscriptFileOf(position)),
             ],
             _ => throw new InvalidOperationException("A session source read a state the assembler does not render."),
         };
