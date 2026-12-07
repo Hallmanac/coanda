@@ -604,7 +604,11 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
                 }
             }
         }
-        catch (Exception unended) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception) when (cancellationToken.IsCancellationRequested)
+        {
+            // The daemon is stopping, and the pause is recorded; the next start stops the sessions of a flow run that is not running.
+        }
+        catch (Exception unended)
         {
             logger.LogError(unended, "Flow run {FlowRun} could not end the sessions its group members were left running in.", Ids.Short(flowRunId));
         }
@@ -814,11 +818,20 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
             : entered.Count(member => member.SpawnsAgainOnResume);
         if (Interpreter.GroupPause(flow, flowRun.Position, launching) is { } held)
         {
-            await PauseAsync(
-                principal, project, flowRun.Id, held,
-                flow.GroupRefusal(group.Name) is null ? FlowRunLevers.SpawnCapReached(flow.Name) : FlowRunLevers.GroupBroken(group.Name),
-                cancellationToken);
-            await EndUnreattachedAsync(principal, project, flowRun, cancellationToken);
+            try
+            {
+                await PauseAsync(
+                    principal, project, flowRun.Id, held,
+                    flow.GroupRefusal(group.Name) is null ? FlowRunLevers.SpawnCapReached(flow.Name) : FlowRunLevers.GroupBroken(group.Name),
+                    cancellationToken);
+                await EndUnreattachedAsync(principal, project, flowRun, cancellationToken);
+            }
+            catch (Exception failed) when (failed is not DomainException && !cancellationToken.IsCancellationRequested)
+            {
+                ClaimAgain(flowRun);
+                throw;
+            }
+
             return false;
         }
 
@@ -856,7 +869,8 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
             {
                 // A refusal pauses the flow run (PauseOnRefusalAsync), and no member is run, so no watch would end the
                 // sessions reattached members hold. Any other failure leaves the flow run running for the next pass to
-                // reattach them; the pause after it fails again ends them (PauseFailedAsync).
+                // reattach them, claimed again so a person's pause or stop before that pass ends them (ClaimAgain);
+                // the pause after it fails again ends them too (PauseFailedAsync).
                 try
                 {
                     await EndUnreattachedAsync(principal, project, flowRun, cancellationToken);
@@ -868,10 +882,24 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
 
                 throw;
             }
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                ClaimAgain(flowRun);
+                throw;
+            }
 
             if (prepared is null)
             {
-                await EndUnreattachedAsync(principal, project, flowRun, cancellationToken);
+                try
+                {
+                    await EndUnreattachedAsync(principal, project, flowRun, cancellationToken);
+                }
+                catch (Exception failed) when (failed is not DomainException && !cancellationToken.IsCancellationRequested)
+                {
+                    ClaimAgain(flowRun);
+                    throw;
+                }
+
                 return false;
             }
 
@@ -935,6 +963,25 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
         if (await flowRuns.ShowAsync(principal, project, flowRun.Id, cancellationToken) is { } now)
         {
             await EndClaimedSessionAsync(principal, project, now, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Puts <paramref name="flowRun"/> back among the flow runs the start-up sweep claimed when its group visit's pass failed,
+    /// other than on a refusal, before it reattached the sessions its members were left running in. The flow run is still
+    /// running and the check advances it again, and a person's pause or stop that lands first is then seen by that pass,
+    /// which ends those sessions (<see cref="AdvanceAsync"/>) as no watch is there to.
+    /// </summary>
+    private void ClaimAgain(FlowRun flowRun)
+    {
+        if (!AwaitingSessions(flowRun).Any())
+        {
+            return;
+        }
+
+        lock (gate)
+        {
+            claimedAtStart.Add(flowRun.Id);
         }
     }
 
