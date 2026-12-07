@@ -297,23 +297,21 @@ public sealed record Flow
             (string Kind, string First, string Second) key = source switch
             {
                 null => throw new DomainException($"{at} as null; each source is an object naming the step it reads."),
-                { Type: not null, Flow: not null } or { Type: not null, Step: not null } or { Type: not null, Origin: not null }
-                    or { Origin: not null, Flow: not null } or { Origin: not null, Step: not null }
-                    or { Session: not null, Flow: not null } or { Session: not null, Step: not null }
-                    or { Session: not null, Type: not null } or { Session: not null, Origin: not null } => throw new DomainException(
-                        $"{at}, which names more than one kind; a source names one of a step, a flow and its step, a type, the origin, or a session."),
+                _ when KindsNamed(source) > 1 => throw new DomainException(
+                    $"{at}, which names more than one kind; a source names one of a step, a flow and its step, a type, the origin, the derived parcels, or a session."),
                 { Session: { } session } => (
                     "session",
                     PlainSourceName(at, "flow run field", session.FlowRunField ?? string.Empty),
                     PlainSourceName(at, "step field", session.StepField ?? string.Empty)),
                 { Type: { } type } => ("type", PlainSourceName(at, "type", type), string.Empty),
                 { Origin: true } => ("origin", string.Empty, string.Empty),
+                { Derived: true } => ("derived", string.Empty, string.Empty),
                 { Flow: { } flow, Step: null } => throw new DomainException(
                     $"{at}, which names the flow '{flow}' and no step; a source naming a flow names the step of it whose latest recording on the parcel its context carries."),
                 { Flow: { } flow, Step: { } flowStep } => ("flow", PlainSourceName(at, "flow", flow), PlainSourceName(at, "step", flowStep)),
                 { Step: { } name } when !string.IsNullOrWhiteSpace(name) => ("step", name, string.Empty),
                 _ => throw new DomainException(
-                    $"{at}, which names no kind; a source names a step of the flow (Step), a step of a named flow (Flow and Step), the open parcels of a type (Type), the parcel's origin (Origin true), or the kept session of an agent step two of the parcel's fields name (Session with FlowRunField and StepField)."),
+                    $"{at}, which names no kind; a source names a step of the flow (Step), a step of a named flow (Flow and Step), the open parcels of a type (Type), the parcel's origin (Origin true), the parcels this flow run derived (Derived true), or the kept session of an agent step two of the parcel's fields name (Session with FlowRunField and StepField)."),
             };
 
             ValidateLimit(at, key.Kind, source.Limit);
@@ -322,7 +320,9 @@ public sealed record Flow
             {
                 if (!seenOthers.Add(key))
                 {
-                    throw new DomainException($"{at}, which is the same as an earlier source; a step declares each source once.");
+                    throw new DomainException(key.Kind is "derived"
+                        ? $"{at}, which is a second derived source; a step declares the derived source once."
+                        : $"{at}, which is the same as an earlier source; a step declares each source once.");
                 }
 
                 continue;
@@ -349,19 +349,30 @@ public sealed record Flow
         }
     }
 
-    /// <summary>A source's declared limit, refused on any kind but a type or outside 1 to the ceiling.</summary>
+    /// <summary>
+    /// How many kinds a source names: a step, alone or with its flow, counts as one, and each of a type,
+    /// the origin, the derived parcels, and a session as one more when set.
+    /// </summary>
+    private static int KindsNamed(FlowSource source) =>
+        (source.Flow is not null || source.Step is not null ? 1 : 0)
+        + (source.Type is not null ? 1 : 0)
+        + (source.Origin is not null ? 1 : 0)
+        + (source.Derived is not null ? 1 : 0)
+        + (source.Session is not null ? 1 : 0);
+
+    /// <summary>A source's declared limit, refused on any kind but a type or the derived parcels, or outside 1 to the ceiling.</summary>
     private static void ValidateLimit(string at, string kind, int? limit)
     {
         switch ((kind, limit))
         {
             case (_, null):
                 return;
-            case (not "type", { } declared):
+            case (not ("type" or "derived"), { } declared):
                 throw new DomainException(
-                    $"{at}, which declares the limit {declared} on a source that is not a type source; only a type source declares how many open parcels it lists.");
+                    $"{at}, which declares the limit {declared} on a source that is neither a type source nor a derived source; only a type source or a derived source declares how many parcels it lists.");
             case (_, { } declared) when declared is < 1 or > FlowSource.LimitCeiling:
                 throw new DomainException(
-                    $"{at}, which declares the limit {declared}; a type source's limit is a whole number from 1 to {FlowSource.LimitCeiling}.");
+                    $"{at}, which declares the limit {declared}; a {kind} source's limit is a whole number from 1 to {FlowSource.LimitCeiling}.");
         }
     }
 
@@ -576,8 +587,9 @@ public sealed record Flow
 
     /// <summary>
     /// A source's hashed shape: <c>{ step }</c> as a step source always hashed, with the flow, the type,
-    /// the origin, the limit, and the session joining it only when set, so a flow whose sources name only
-    /// steps, or whose type sources declare no limit, or whose sources name no session, hashes as before.
+    /// the origin, the derived parcels, the limit, and the session joining it only when set, so a flow
+    /// whose sources name only steps, or whose type sources declare no limit, or whose sources name no
+    /// derived parcels or session, hashes as before.
     /// </summary>
     private static JsonNode? SourceNode(FlowSource? source)
     {
@@ -601,6 +613,11 @@ public sealed record Flow
         if (source.Origin is { } origin)
         {
             node["origin"] = origin;
+        }
+
+        if (source.Derived is { } derived)
+        {
+            node["derived"] = derived;
         }
 
         if (source.Limit is { } limit)
