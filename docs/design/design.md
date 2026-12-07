@@ -1704,6 +1704,7 @@ project,
 node,
 daemon,
 record,
+portal,
 and module, with `coa project module` for a project's modules (a top-level `coa module` for a node's
 modules is not built) and
 `coa definition` for drafting, publishing, and retiring a parcel type, flow, agent, or trigger),
@@ -1726,9 +1727,74 @@ cuts loses the record before a step's own findings. Their agents' personas say t
 or lesson at stage `recorded` binds, and that a type the project does not have, as where the record
 module is off, means the project keeps no such record in Coanda rather than an empty one.
 
-The portal: a local page served by the daemon on the loopback, for attention and walks first, not
-a kanban; reachable through the relay later. MCP: the registry over loopback streamable HTTP with a
-stdio shim, last.
+The portal: the owner's browser view of a node, a local page served by the daemon on the loopback,
+for attention and walks first, not a kanban; reachable through the relay later. It is built as its own
+track beside phases 5 and 6 (decision 654360d5, the portal row of `prototype-plan.md` section 3), and it
+adds no replicated shape before phase 6's shape wave. Its page is built from the `portal/` package, which
+the daemon never builds: `coa daemon run` serves the files of the `portal` directory beside the executable
+under `/portal/` and nowhere else, with no fallback outside that prefix, since the API's own routes sit at
+the root and a page route there would collide with them on reload. A path that names a dot segment, its
+percent-encoded form, a backslash, or anything still encoded is refused with a client error before the
+file system is read, a link inside the directory is never followed, and when the directory is absent
+every path there answers with one sentence saying the portal is not installed. Every answer under
+`/portal/` carries the content security policy `default-src 'none'; script-src 'self'; style-src 'self';
+img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none';
+frame-ancestors 'none'`, with `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and
+`Cross-Origin-Resource-Policy: same-origin`.
+
+Every call to the daemon, from any caller, passes two checks before any credential is read. Its Host
+header must be exactly `127.0.0.1` and the bound port, which is how the CLI and the composed modules
+already address the daemon, so a page served from another name that resolves to the loopback reaches
+nothing. An Origin header, when the call carries one, must be exactly `http://127.0.0.1` and the bound
+port, and `null` is refused like any other. A preflight is refused, and no answer carries any
+`Access-Control-` header, so no other origin is ever allowed. The daemon token is compared in constant
+time. Without a credential exactly three things answer: `GET /health`, which the CLI probes before it has
+read the token, `GET` and `HEAD` under `/portal/`, and the code exchange. The host's own line for each
+request, which quotes the query string, is not written to the daemon's log.
+
+A browser holds no credential of its own. `coa portal open` asks the daemon, with the daemon token itself,
+for a one-time code, and opens the default browser at `http://127.0.0.1:<port>/portal/` with the code in
+the address's fragment and nowhere else, since a browser sends a fragment to no server. The page posts the
+code to `POST /portal-sessions` and is answered with a portal session, which it keeps in memory and sends
+in the token header of each call. A code carries 128 random bits, is exchanged at most once, and is refused
+once a minute has passed since its mint; a second presentation is refused and writes a log line. A portal
+session carries 256 random bits and is refused twelve hours after its exchange however recently it was
+used, since a page that polls is never idle, so the cap is fixed from the exchange and is not an idle
+expiry. The daemon keeps only the hash of a code or a session, in memory, and writes neither, nor the hash
+of either, to the store, its log, or any other file, so no portal session survives a restart. A session is
+accepted only in the request header, never from a query string, a cookie, or a body, and the daemon sets
+no cookie, so a foreign page has nothing to ride. `coa portal close` ends every live portal session, so
+each is refused on its next call. The mint and the close answer only the daemon token itself: an agent
+step's session token, a module token, and a portal session are each refused, so a session holding a shell
+cannot run `coa portal open` to trade the Agent role for an owner's browser session (decision 0edae497's
+reading of a person's act alone), and a portal session can neither mint its own successor nor outlive a
+close.
+
+The code reaches the browser through the arguments of the system's opener (`open` on macOS, `xdg-open`
+elsewhere on Unix, the shell on Windows), which another local user can read for the moment it runs. That
+is accepted on a node one person uses, because the code works once and only within a minute of its mint:
+a code read and spent by someone else first leaves the owner's own exchange refused, and that second
+presentation is logged, so the owner sees it fail and runs `coa portal open` again.
+
+A call holding a portal session acts as the node's owner, and its `X-Coanda-Principal` header is not read,
+as it is not read for an agent step's session token. What a portal session may call is decided per endpoint
+in one table (`Api/Portal/PortalAllowlist.cs`), keyed by the matched endpoint's method and route pattern
+rather than by the text of the request's path, and attached to each endpoint as it is built. The table
+refuses by default: an endpoint it does not name, and a portal call that matches no endpoint, are refused,
+and a test fails while any endpoint the daemon maps carries no entry. A portal session may call
+`GET /attention`, `GET /attention/held`, `POST /flow-runs/{id}/resume`, and `POST /flow-runs/{id}/stop`, and
+nothing else; the daemon's stop, `node vouch`, `join`, recording an external event, drafting, publishing,
+and retiring definitions, attaching a window, the OpenAPI document, the code mint, and the close are among
+what it never reaches. An entry beyond these needs its own ruling, and the later screens' entries are
+ruled already: `daemon.status`, `node.show`, `project.list`, `project.show`, `flow-run.list`, and
+`flow-run.pause` for the fleet home and flow runs, then `parcel.list`, `parcel.show`, and `type.list` for
+parcels by stage. Every answer to a portal session carries `Cache-Control: no-store`. A portal call records
+exactly the events the same call holding the daemon token records and adds no event, document, table, or
+node configuration key; each one whose method is not GET writes one node-local log line naming the route
+and, where the route names one, the flow run, the only record of which acts came through a browser until
+the replicated mark of decision 0edae497 exists.
+
+MCP: the registry over loopback streamable HTTP with a stdio shim, last.
 
 ## 12. Integrations
 
@@ -2529,13 +2595,15 @@ schema-defined contract, with the Module principal, the dispatch id, module-owne
 settings, and the project reduced to a name plus a repos list (decision 6687d821); the event tag
 from the repos field in phase 3; the trigger-model work in phase 4; and in phase 6 the module
 boundary on the wire, supervision, install from the release archive, and verification against the
-registry key and the owner's root key (decision 6687d821).
+registry key and the owner's root key (decision 6687d821). Beside phases 5 and 6, as its own track outside
+phase 5's gate (decision 654360d5), the portal of section 11: first the daemon and `coa` side, then the
+`portal/` package with its needs-you screen, then its fleet home and flow runs, then parcels by stage.
 
 Fold-in (after the first version, in order): first, the private scope of section 6 (private parcels on
 the fleet chain, sharing, and sharing dependencies with notice), designed and not built, which the private
 scope row of `prototype-plan.md` section 3 builds right after phase 6's gate; then, before any module that
 is not in the release archive, the owner-signed path with per-node acceptance, module sharing through a ref, module
-export and install from a file, and the credential profile commands (section 14.12); then Jira and Linear, succession commands, portal,
+export and install from a file, and the credential profile commands (section 14.12); then Jira and Linear, succession commands,
 ledger move and forwarding ref, fork notices and three-way diff, courier binding, challenge and walk
 flows, export and import of definitions, service registration, MCP. Outside that order, the message lane of
 section 6, designed and not built, is folded in when a need shows, by the message lane row of
