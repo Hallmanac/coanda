@@ -88,6 +88,8 @@ public sealed class ModuleRoleRegistryTests
         ["node.join"] = Owner,
         ["daemon.status"] = Everyone,
         ["daemon.stop"] = People,
+        ["portal.open"] = Owner,
+        ["portal.close"] = Owner,
     };
 
     [Fact]
