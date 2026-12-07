@@ -50,7 +50,7 @@ internal sealed class SoftwareNode : IAsyncDisposable
         GitHub = github;
     }
 
-    /// <summary>A flow whose steps are the module's seven, each named as the build, merge, and discovery flows name it, every one ending on any verdict it answers.</summary>
+    /// <summary>A flow whose steps are the module's eight, each named as the build, merge, and discovery flows name it, every one ending on any verdict it answers.</summary>
     public static Flow Steps { get; } = new()
     {
         Name = "steps",
@@ -67,6 +67,7 @@ internal sealed class SoftwareNode : IAsyncDisposable
             Step("gated-merge", SoftwareSteps.GatedMerge, "merged", "pending", "behind"),
             Step("rebase", SoftwareSteps.Rebase, "done"),
             Step("checkout", SoftwareSteps.Checkout, "done"),
+            Step("pull-request-diff", SoftwareSteps.PullRequestDiff, "done"),
         ],
     };
 
