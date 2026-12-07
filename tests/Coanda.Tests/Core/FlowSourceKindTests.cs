@@ -79,6 +79,55 @@ public sealed class FlowSourceKindTests
     }
 
     [Fact]
+    public void A_flow_whose_sources_name_a_step_a_named_flow_a_type_and_the_origin_keeps_the_hash_it_had_before_session_sources()
+    {
+        Assert.Equal("8fa3c0c6fbb615b6", With(EveryKind).Hash);
+        Assert.Equal("9bc3cf903cac85dc", With([From("act"), OfType("decision", 7)]).Hash);
+    }
+
+    private static FlowSource OfSession(string flowRunField, string stepField) =>
+        new() { Session = new SessionSource { FlowRunField = flowRunField, StepField = stepField } };
+
+    [Fact]
+    public void A_session_source_validates_drafts_and_reads_back_with_the_same_fields_and_hash()
+    {
+        Flow declared = With([.. EveryKind, OfSession("flow-run", "step")]);
+
+        declared.Validate(Known);
+        Assert.Equal(declared.Hash, Drafted(declared).ContentHash);
+
+        string content = Flow.CanonicalJson(declared);
+        Flow read = Flow.FromJson(content);
+        Assert.Equal(declared.Steps[1].Sources, read.Steps[1].Sources);
+        Assert.Equal(declared.Hash, read.Hash);
+        Assert.Equal(content, Flow.CanonicalJson(read));
+        Assert.Equal(
+            """{"Session":{"FlowRunField":"flow-run","StepField":"step"}}""",
+            JsonNode.Parse(content)?["Steps"]?[1]?["Sources"]?[4]?.ToJsonString());
+    }
+
+    [Fact]
+    public void Session_sources_hash_apart_from_none_and_from_each_other_by_either_field()
+    {
+        string[] hashes =
+        [
+            With(EveryKind).Hash,
+            With([.. EveryKind, OfSession("flow-run", "step")]).Hash,
+            With([.. EveryKind, OfSession("run", "step")]).Hash,
+            With([.. EveryKind, OfSession("flow-run", "named-step")]).Hash,
+            With([.. EveryKind, OfSession("step", "flow-run")]).Hash,
+        ];
+
+        Assert.Equal(hashes.Length, hashes.Distinct(StringComparer.Ordinal).Count());
+    }
+
+    [Fact]
+    public void A_session_source_member_the_shape_does_not_define_is_refused_by_the_reader()
+    {
+        Assert.Contains("Flow", Assert.Throws<DomainException>(() => Flow.FromJson(WithSourcesJson("""[{"Session":{"FlowRunField":"run","StepField":"step","Flow":"f"}}]"""))).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Every_source_of_the_shipped_build_flow_holds_the_one_member_step()
     {
         JsonNode node = JsonNode.Parse(Flow.CanonicalJson(SoftwareFlows.Build)) ?? throw new InvalidOperationException("The flow wrote nothing.");
@@ -121,9 +170,9 @@ public sealed class FlowSourceKindTests
     }
 
     private const string NoKind =
-        "which names no kind; a source names a step of the flow (Step), a step of a named flow (Flow and Step), the open parcels of a type (Type), or the parcel's origin (Origin true).";
+        "which names no kind; a source names a step of the flow (Step), a step of a named flow (Flow and Step), the open parcels of a type (Type), the parcel's origin (Origin true), or the kept session of an agent step two of the parcel's fields name (Session with FlowRunField and StepField).";
 
-    private const string MoreThanOne = "which names more than one kind; a source names one of a step, a flow and its step, a type, or the origin.";
+    private const string MoreThanOne = "which names more than one kind; a source names one of a step, a flow and its step, a type, the origin, or a session.";
 
     [Theory]
     [InlineData("{}")]
@@ -145,6 +194,11 @@ public sealed class FlowSourceKindTests
     [InlineData("""{"Origin":true,"Flow":"f"}""")]
     [InlineData("""{"Origin":true,"Step":"act"}""")]
     [InlineData("""{"Origin":true,"Flow":"f","Step":"s"}""")]
+    [InlineData("""{"Session":{"FlowRunField":"run","StepField":"step"},"Step":"act"}""")]
+    [InlineData("""{"Session":{"FlowRunField":"run","StepField":"step"},"Flow":"f","Step":"s"}""")]
+    [InlineData("""{"Session":{"FlowRunField":"run","StepField":"step"},"Flow":"f"}""")]
+    [InlineData("""{"Session":{"FlowRunField":"run","StepField":"step"},"Type":"t"}""")]
+    [InlineData("""{"Session":{"FlowRunField":"run","StepField":"step"},"Origin":true}""")]
     public void A_source_naming_more_than_one_kind_is_refused_naming_the_flow_the_step_and_its_position(string source)
     {
         Assert.Equal($"Agent step 'judge' of flow 'sample' declares source 2, {MoreThanOne}", Refusal($"[{{\"Step\":\"act\"}},{source}]"));
@@ -167,6 +221,13 @@ public sealed class FlowSourceKindTests
     [InlineData("""{"Flow":"review","Step":"a.b"}""", "step", "a.b")]
     [InlineData("""{"Type":""}""", "type", "")]
     [InlineData("""{"Type":"de/cision"}""", "type", "de/cision")]
+    [InlineData("""{"Session":{"FlowRunField":"","StepField":"step"}}""", "flow run field", "")]
+    [InlineData("""{"Session":{"FlowRunField":null,"StepField":"step"}}""", "flow run field", "")]
+    [InlineData("""{"Session":{"StepField":"step"}}""", "flow run field", "")]
+    [InlineData("""{"Session":{"FlowRunField":"flow run","StepField":"step"}}""", "flow run field", "flow run")]
+    [InlineData("""{"Session":{"FlowRunField":"run","StepField":""}}""", "step field", "")]
+    [InlineData("""{"Session":{"FlowRunField":"run"}}""", "step field", "")]
+    [InlineData("""{"Session":{"FlowRunField":"run","StepField":"a.b"}}""", "step field", "a.b")]
     public void A_name_that_is_not_plain_is_refused_naming_the_flow_the_step_and_its_position(string source, string what, string name)
     {
         Assert.Equal(
@@ -178,6 +239,7 @@ public sealed class FlowSourceKindTests
     [InlineData("""{"Flow":"review","Step":"act"}""")]
     [InlineData("""{"Type":"decision"}""")]
     [InlineData("""{"Origin":true}""")]
+    [InlineData("""{"Session":{"FlowRunField":"run","StepField":"step"}}""")]
     public void A_source_of_a_new_kind_declared_twice_is_refused_naming_the_flow_the_step_and_the_second_position(string source)
     {
         Assert.Equal(
@@ -195,6 +257,7 @@ public sealed class FlowSourceKindTests
     [InlineData("""{"Flow":"review","Step":"act"}""")]
     [InlineData("""{"Type":"decision"}""")]
     [InlineData("""{"Origin":true}""")]
+    [InlineData("""{"Session":{"FlowRunField":"run","StepField":"step"}}""")]
     public void A_system_step_declaring_a_source_of_a_new_kind_is_refused_as_before(string source)
     {
         JsonNode node = JsonNode.Parse(Flow.CanonicalJson(With([]))) ?? throw new InvalidOperationException("The flow wrote nothing.");
@@ -263,6 +326,7 @@ public sealed class FlowSourceKindTests
     [InlineData("""{"Step":"act","Limit":5}""")]
     [InlineData("""{"Flow":"review","Step":"act","Limit":5}""")]
     [InlineData("""{"Origin":true,"Limit":5}""")]
+    [InlineData("""{"Session":{"FlowRunField":"run","StepField":"step"},"Limit":5}""")]
     public void Drafting_a_source_of_another_kind_declaring_a_limit_is_refused_naming_the_step_the_position_and_the_rule(string source)
     {
         Assert.Equal(
