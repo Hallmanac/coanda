@@ -1,5 +1,5 @@
 // Imports a project's rendered hall9k decisions and lessons as decision and lesson parcels at `recorded`,
-// through `coa`. The README beside this folder's parent says how to run it and why running it again is safe.
+// through `coa`. The README in this folder's parent says how to run it and why running it again is safe.
 //
 // It reads and checks both files completely before its first write. For each entry it then skips the entry
 // when the project already holds a parcel of its type, open or closed, whose `original-id` is the entry's id;
@@ -275,6 +275,24 @@ internal sealed partial class RecordFile
                 Problem("the entry has no text between its heading and its first bullet line.");
             }
 
+            // Past the first bullet an entry holds only its labelled bullets, each at most once; any other line
+            // would otherwise be dropped from the parcel, so it is refused instead.
+            if (firstBullet >= 0)
+            {
+                foreach ((string line, int stray) in body[firstBullet..].Select((l, i) => (l, index + 2 + firstBullet + i)))
+                {
+                    if (line.Trim().Length > 0 && Array.FindIndex(BulletLabels, label => line.StartsWith(label, StringComparison.Ordinal)) < 0)
+                    {
+                        Problem($"line {stray} follows the entry's first bullet line and is not a Recorded, Origin incident, or Supersedes line.");
+                    }
+                }
+
+                foreach (string label in BulletLabels.Where(label => bullets.Count(b => b.StartsWith(label, StringComparison.Ordinal)) > 1))
+                {
+                    Problem($"the entry has more than one '{label.Trim()}' line.");
+                }
+            }
+
             string? recordedLine = bullets.FirstOrDefault(b => Recorded().IsMatch(b));
             Match recorded = Recorded().Match(recordedLine ?? string.Empty);
             string originalDate = string.Empty;
@@ -380,6 +398,9 @@ internal sealed partial class RecordFile
     private static bool IsHeading(string line) => line.StartsWith("## ", StringComparison.Ordinal);
 
     private static bool IsBullet(string line) => line.StartsWith("- ", StringComparison.Ordinal);
+
+    /// <summary>How each line an entry may hold after its first bullet line begins.</summary>
+    private static readonly string[] BulletLabels = ["- Recorded ", "- Origin incident:", "- Supersedes:"];
 
     /// <summary>The heading of the section a rendered decisions file closes with, naming ended entries by citation.</summary>
     private const string EndedHeading = "## Ended";
