@@ -27,7 +27,11 @@ public sealed class CheckoutFlowRunTests
     private const string CarryForward = """{"verdict":"carry-forward","summary":"Nothing to derive yet."}""";
 
     private const string TwoTasks =
-        """{"verdict":"derive","summary":"Two tasks.","parcels":[{"type":"task","title":"One"},{"type":"task","title":"Two"}]}""";
+        """
+        {"verdict":"derive","summary":"Two tasks.","parcels":[
+        {"type":"task","title":"One","fields":{"objective":{"text":"One is done."},"criteria":{"items":["One can be seen done."]},"non-goals":{"items":["Not two."]}}},
+        {"type":"task","title":"Two","fields":{"objective":{"text":"Two is done."},"criteria":{"items":["Two can be seen done."]},"non-goals":{"items":["Not one."]}}}]}
+        """;
 
     private static ScriptedExecutor Discovering(string answer) => new(new Dictionary<string, IReadOnlyList<ScriptEntry>>
     {
