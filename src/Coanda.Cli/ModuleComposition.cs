@@ -6,9 +6,10 @@ using Coanda.Modules.Software.GitHub;
 namespace Coanda.Cli;
 
 /// <summary>
-/// The one place the executable composes the modules its daemon hosts: it builds the software module,
-/// gives it its options, and hands it to the daemon with the modules a new project is switched on for
-/// when the node configuration names none.
+/// The one place the executable composes the modules its daemon hosts: it builds the software module and
+/// gives it its options, composes the record module, which has no code of its own, as the SDK's stock
+/// module, and hands both to the daemon with the modules a new project is switched on for when the node
+/// configuration names none.
 /// The daemon names no module, and neither does any command, so this is the only file in the executable
 /// that names a module's types. <c>coa daemon run</c> starts its daemon through it, and so does every test
 /// that starts one.
@@ -19,8 +20,14 @@ internal static class ModuleComposition
     public static readonly TimeSpan DefaultGatesCommandLimit = TimeSpan.FromMinutes(60);
 
     /// <summary>
+    /// The name the record module is hosted as, which ships the decision and lesson parcel types and no
+    /// code: the name its <c>module.json</c> gives it, and the name a project switches it on by.
+    /// </summary>
+    public const string RecordModule = "record";
+
+    /// <summary>
     /// The modules a project registered on this node is switched on for when the node configuration names
-    /// none: the software module alone.
+    /// none: the software module alone, so the record module stays off until an owner switches it on.
     /// </summary>
     public static readonly IReadOnlyList<string> DefaultModules = [SoftwareSteps.Module];
 
@@ -31,8 +38,15 @@ internal static class ModuleComposition
     public static string SoftwareModulePath => Path.Combine(AppContext.BaseDirectory, "modules", SoftwareSteps.Module);
 
     /// <summary>
-    /// <paramref name="options"/> with the software module composed ahead of any module they already
-    /// compose, built as <paramref name="software"/> says. The modules a new project is switched on for
+    /// Where the build puts the record module's <c>module.json</c> and definitions folder: under
+    /// <c>modules/record/</c> beside the executable's assembly, copied there from the module's project.
+    /// </summary>
+    public static string RecordModulePath => Path.Combine(AppContext.BaseDirectory, "modules", RecordModule);
+
+    /// <summary>
+    /// <paramref name="options"/> with the software module, built as <paramref name="software"/> says, and
+    /// the record module, as the SDK's stock module built from <see cref="RecordModulePath"/>, composed ahead
+    /// of any module they already compose. The modules a new project is switched on for
     /// are those the options already name, which are the node configuration's <c>defaultModules</c>, or
     /// <see cref="DefaultModules"/> when they name none; an empty list is kept as none. A gates command
     /// limit or a base move interval that is not positive is refused here, before any daemon starts.
@@ -60,7 +74,7 @@ internal static class ModuleComposition
             }));
         return options with
         {
-            ComposedModules = [composed, .. options.ComposedModules],
+            ComposedModules = [composed, ComposedModule.Stock(RecordModule, RecordModulePath), .. options.ComposedModules],
             DefaultModules = options.DefaultModules ?? DefaultModules,
         };
     }

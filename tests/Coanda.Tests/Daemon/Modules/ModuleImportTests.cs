@@ -63,6 +63,13 @@ public sealed class ModuleImportTests
         { DefinitionKind.Trigger, "rebase-on-base-moved", "a206f63bacc89ce3" },
     };
 
+    /// <summary>The two types the record module brings, with the content hashes they first shipped with.</summary>
+    public static TheoryData<DefinitionKind, string, string> RecordHashes() => new()
+    {
+        { DefinitionKind.ParcelType, "decision", "a39649b5102b7b29" },
+        { DefinitionKind.ParcelType, "lesson", "c61c50dacf582721" },
+    };
+
     private static async Task StartAndStopAsync(NodeHome home, DaemonOptions? options = null) =>
         await StartAndStopAsync(home, options ?? new DaemonOptions(), new SoftwareHosting());
 
@@ -114,15 +121,24 @@ public sealed class ModuleImportTests
     }
 
     [Fact]
-    public async Task The_software_module_brings_exactly_the_thirteen_definitions_and_nothing_else_is_imported()
+    public async Task The_software_module_brings_exactly_the_thirteen_definitions_the_record_module_its_two_types_and_nothing_else_is_imported()
     {
         using var temp = new TemporaryHome();
         await StartAndStopAsync(temp.Home);
 
+        List<Definition> held = await InNodeAsync(temp.Home);
         Assert.Equivalent(
             HashesOnMain().Select(row => ((DefinitionKind)row[0], (string)row[1], (string)row[2])),
-            (await InNodeAsync(temp.Home)).Select(d => (d.Kind, d.Name, d.ContentHash)),
+            held.Where(d => d.Module == SoftwareDefinitions.Manifest.Name).Select(d => (d.Kind, d.Name, d.ContentHash)),
             strict: true);
+        Assert.Equivalent(
+            RecordHashes().Select(row => ((DefinitionKind)row[0], (string)row[1], (string)row[2])),
+            held.Where(d => d.Module == RecordDefinitions.Manifest.Name).Select(d => (d.Kind, d.Name, d.ContentHash)),
+            strict: true);
+        Assert.Equal(HashesOnMain().Count + RecordHashes().Count, held.Count);
+        Assert.All(
+            held.Where(d => d.Module == RecordDefinitions.Manifest.Name),
+            d => Assert.Equal((DefinitionScope.Module, DefinitionStatus.Published, 1, RecordDefinitions.Manifest.Version), (d.Scope, d.Status, d.VersionNumber, d.ModuleVersion)));
     }
 
     [Fact]
@@ -164,7 +180,7 @@ public sealed class ModuleImportTests
         await StartAndStopAsync(temp.Home, options);
 
         List<Definition> held = await InNodeAsync(temp.Home);
-        Assert.Equal(HashesOnMain().Count + 1, held.Count);
+        Assert.Equal(HashesOnMain().Count + RecordHashes().Count + 1, held.Count);
         Definition next = Assert.Single(held, d => d.Name == "review-on-assignment" && d.VersionNumber == 2);
         Assert.Equal((SoftwareFlows.ReviewOnAssignment with { Budget = 4m }).Hash, next.ContentHash);
         Assert.Equal(("software", SoftwareDefinitions.Manifest.Version), (next.Module, next.ModuleVersion));
@@ -191,7 +207,7 @@ public sealed class ModuleImportTests
         await StartAndStopAsync(temp.Home, options);
 
         List<Definition> held = await InNodeAsync(temp.Home);
-        Assert.Equal(HashesOnMain().Count + 1, held.Count);
+        Assert.Equal(HashesOnMain().Count + RecordHashes().Count + 1, held.Count);
         Assert.DoesNotContain(held, d => d.Name == "review-on-assignment" && d.VersionNumber == 3);
         await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
         await RegisteredProjects.AddAsync(store, "alpha", None);
@@ -325,7 +341,7 @@ public sealed class ModuleImportTests
         List<Definition> held = await InNodeAsync(temp.Home);
         Definition article = Assert.Single(held, d => d.Module == "cms");
         Assert.Equal(("article", 1, "1.0.0", DefinitionScope.Module), (article.Name, article.VersionNumber, article.ModuleVersion, article.Scope));
-        Assert.Equal(HashesOnMain().Count + 1, held.Count);
+        Assert.Equal(HashesOnMain().Count + RecordHashes().Count + 1, held.Count);
     }
 
     [Fact]
@@ -356,7 +372,7 @@ public sealed class ModuleImportTests
         Assert.All(
             held.Where(d => d.Module == "tracker"),
             d => Assert.Equal((DefinitionScope.Module, DefinitionStatus.Published, 1, "2.1.0"), (d.Scope, d.Status, d.VersionNumber, d.ModuleVersion)));
-        Assert.Equal(HashesOnMain().Count + 2, held.Count);
+        Assert.Equal(HashesOnMain().Count + RecordHashes().Count + 2, held.Count);
     }
 
     [Fact]

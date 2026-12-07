@@ -68,9 +68,15 @@ code, and `decisions.md` in its worktree carries the binding rules.
   it in process until phase 6.
   Its `module.json` and its `definitions` folder (one JSON file per type, flow, and agent) are copied
   to `modules/software/` beside `coa`, from where the daemon imports the definitions in module scope at start.
+- `src/Coanda.Modules.Record`: the record module, which has no code of its own: a `module.json` named
+  `record` and a `definitions` folder holding the `decision` and `lesson` parcel types and no flow, agent,
+  or trigger, copied to `modules/record/` beside `coa`. The executable composes it as the SDK's stock
+  module (`StockModule`), and it stays off for a project until an owner switches it on. Its `README.md`
+  says why a recorded decision or lesson sits in a stage that is not terminal.
 - `schemas/module/v1`: the module API's JSON schemas, with `index.json` naming each call's documents.
 - `src/Coanda.Cli`: the `coa` executable, thin; also hosts the daemon under `coa daemon`, and is the
   only project that references a module: `ModuleComposition.cs` builds the software module, gives it
-  its options, and hands it to the daemon with the modules a new project is switched on for.
+  its options, composes the record module as a stock module, and hands both to the daemon with the
+  modules a new project is switched on for.
   `tests/Coanda.Tests/ProjectReferenceTests.cs` holds every project to its allowed references.
 - `tests/Coanda.Tests`: unit tests. No test creates a branch or touches GitHub.
