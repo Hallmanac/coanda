@@ -26,8 +26,10 @@ public sealed class SpawnInputsTests
 
         await FlowRunDriver.UntilAsync(client, Project, (await FlowRunDriver.BoundAsync(client, Project, parcel.Id)).Id, "ended");
 
+        // the two reviews run at the same time as one group step, so they share what the build step left, each rounded down to the cent
         decimal budget = SoftwareFlows.Build.Budget;
-        Assert.Equal([budget, budget - Scripts.Usage(1).CostUsd, budget - Scripts.Usage(1).CostUsd - Scripts.Usage(2).CostUsd], executor.Spawns.Select(s => s.Caps.CostCeilingUsd));
+        decimal share = Math.Floor((budget - Scripts.Usage(1).CostUsd) / 2 * 100m) / 100m;
+        Assert.Equal([budget, share, share], executor.Spawns.Select(s => s.Caps.CostCeilingUsd));
 
         await daemon.StopAsync(None);
     }

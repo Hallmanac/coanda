@@ -23,7 +23,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Coanda.Tests.Daemon.FlowRuns;
 
 /// <summary>
-/// A group step in a flow run on the scripted executor: its members run one after another, each answer is recorded
+/// A group step in a flow run on the scripted executor: its members run at the same time, each answer is recorded
 /// on its own visit, the group routes on the joined result, and every pause at a group resumes only what is left.
 /// </summary>
 public sealed class GroupStepFlowRunTests
@@ -86,7 +86,7 @@ public sealed class GroupStepFlowRunTests
     private static string Hash(char c) => FileHash.Prefix + new string(c, 64);
 
     [Fact]
-    public async Task Both_members_run_in_order_and_a_mixed_join_routes_to_the_fix_which_reads_a_member_and_the_group()
+    public async Task Both_members_run_and_a_mixed_join_routes_to_the_fix_which_reads_a_member_and_the_group()
     {
         using var temp = new TemporaryHome();
         var executor = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
@@ -104,7 +104,9 @@ public sealed class GroupStepFlowRunTests
 
         Assert.Equal("fixed", ended.Outcome);
         Assert.Equal(["build", "reviews", Adversarial, Conformance, "fix"], ended.Steps.Select(s => s.Step));
-        Assert.Equal(["build", "reviewer-adversarial", "reviewer-conformance", "fix"], executor.Spawns.Select(s => s.Agent));
+        // the members launch together, in whichever order their launches reach the executor
+        Assert.Equal(["build", "fix"], [executor.Spawns[0].Agent, executor.Spawns[^1].Agent]);
+        Assert.Equal(["reviewer-adversarial", "reviewer-conformance"], executor.Spawns.Skip(1).Take(2).Select(s => s.Agent).Order(StringComparer.Ordinal));
         Assert.Equal([null, null, "reviews", "reviews", null], ended.Steps.Select(s => s.Group));
         Assert.Equal("group-step", ended.Steps[1].Kind);
         Assert.Equal("clean", ended.Steps[2].Answer?.GetProperty("verdict").GetString());
@@ -181,8 +183,8 @@ public sealed class GroupStepFlowRunTests
         Assert.Equal("reviews", paused.CurrentStep);
         Assert.StartsWith($"Group step 'reviews' has no answer from member '{Adversarial}' (", paused.PauseReason, StringComparison.Ordinal);
         Assert.Equal(FlowRunLevers.MembersAgain("reviews", [Adversarial]), paused.Lever);
-        // the member after the one with no answer still ran
-        Assert.Equal(["build", "reviewer-adversarial", "reviewer-conformance"], executor.Spawns.Select(s => s.Agent));
+        // the sibling of the member with no answer still ran
+        Assert.Equal(["build", "reviewer-adversarial", "reviewer-conformance"], executor.Spawns.Select(s => s.Agent).Order(StringComparer.Ordinal));
         FlowRunStepView unanswered = paused.Steps[2];
         Assert.Null(unanswered.Answer);
         Assert.NotNull(unanswered.Unanswered);
@@ -202,7 +204,8 @@ public sealed class GroupStepFlowRunTests
         FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
 
         Assert.Equal("reviewed", ended.Outcome);
-        Assert.Equal(["build", "reviewer-adversarial", "reviewer-conformance", "reviewer-adversarial"], executor.Spawns.Select(s => s.Agent));
+        Assert.Equal("reviewer-adversarial", executor.Spawns[^1].Agent);
+        Assert.Equal(4, executor.Spawns.Count);
         // the same visit: no second group or member entry, one more spawn for the member run again
         Assert.Equal(["build", "reviews", Adversarial, Conformance], ended.Steps.Select(s => s.Step));
         Assert.Equal(4, ended.Spawns);
@@ -273,8 +276,10 @@ public sealed class GroupStepFlowRunTests
             $"Member '{Conformance}' of group step 'reviews' would launch agent 'build' (version {SoftwareAgents.Build.Hash}), which holds the edit tool; a group member's agent holds no edit tool, so it was not launched.",
             paused.PauseReason);
         Assert.Equal(FlowRunLevers.EditToolHeld(Conformance, "build"), paused.Lever);
-        // the reviewer, which holds shell and no edit tool, ran; the member holding edit launched nothing
-        Assert.Equal(["build", "reviewer-adversarial"], executor.Spawns.Select(s => s.Agent));
+        // every member's agent is resolved before any member launches, so neither the member holding edit nor the
+        // reviewer beside it, which holds shell and no edit tool, launched
+        Assert.Equal(["build"], executor.Spawns.Select(s => s.Agent));
+        Assert.Null(paused.Steps[2].AgentHash);
         Assert.Null(paused.Steps[3].AgentHash);
 
         await daemon.StopAsync(None);
@@ -324,39 +329,38 @@ public sealed class GroupStepFlowRunTests
     public async Task A_restart_mid_group_reattaches_the_running_member_and_runs_no_answered_member_again()
     {
         using var temp = new TemporaryHome();
-        var stalled = new GatedExecutor(new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
+        var scripted = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
         {
             ["build"] = [Scripts.Answer("done", 1)],
             ["reviewer-adversarial"] = [Review("clean", 2)],
             ["reviewer-conformance"] = [Review("clean", 3)],
-        }))
-        {
-            FreeCollects = 2,
-        };
+        });
+        ScriptedHold conformance = scripted.Hold("reviewer-conformance");
         Guid flowRunId;
-        await using (RunningDaemon first = await StartAsync(temp, stalled))
+        await using (RunningDaemon first = await StartAsync(temp, scripted))
         {
             using var client = new DaemonClient(temp.Home);
             flowRunId = await StartAsync(first, client, Reviewing());
-            await stalled.Holding.WaitAsync(TestPatience.Bound);
+            await conformance.WaitingAsync(1).WaitAsync(TestPatience.Bound);
             FlowRunService flowRuns = first.Services.GetRequiredService<FlowRunService>();
             await FlowRunDriver.UntilAsync(
-                async () => (await flowRuns.ShowAsync(Principal.LocalOwner, Project, flowRunId, None))?.OpenMember(Conformance)?.SessionId is not null,
-                "the running member's session is recorded");
+                async () => (await flowRuns.ShowAsync(Principal.LocalOwner, Project, flowRunId, None)) is { } flowRun
+                    && flowRun.OpenMember(Conformance)?.SessionId is not null
+                    && flowRun.OpenMember(Adversarial)?.IsRecorded == true,
+                "the running member's session and its sibling's answer are recorded");
             await first.StopAsync(None);
         }
 
-        var held = new GatedExecutor(stalled.Inner);
-        held.Open();
-        await using RunningDaemon second = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = held }, None);
+        conformance.Release();
+        await using RunningDaemon second = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = scripted }, None);
         using var again = new DaemonClient(temp.Home);
 
         FlowRunView ended = await FlowRunDriver.UntilAsync(again, Project, flowRunId, "ended");
 
         Assert.Equal("reviewed", ended.Outcome);
         // one launch each: the answered member did not run again, and the running one was reattached
-        Assert.Equal(["build", "reviewer-adversarial", "reviewer-conformance"], held.Inner.Spawns.Select(s => s.Agent));
-        Assert.Contains(held.Inner.Reattaches, r => r.Handle.Agent == "reviewer-conformance");
+        Assert.Equal(["build", "reviewer-adversarial", "reviewer-conformance"], scripted.Spawns.Select(s => s.Agent).Order(StringComparer.Ordinal));
+        Assert.Contains(scripted.Reattaches, r => r.Handle.Agent == "reviewer-conformance");
         Assert.Equal(3, ended.Spawns);
 
         await second.StopAsync(None);
@@ -382,8 +386,11 @@ public sealed class GroupStepFlowRunTests
         FlowRunService flowRuns = daemon.Services.GetRequiredService<FlowRunService>();
         FlowRun? flowRun = null;
         await FlowRunDriver.UntilAsync(
-            async () => (flowRun = await flowRuns.ShowAsync(Principal.LocalOwner, Project, flowRunId, None))?.OpenMember(Adversarial)?.SessionId is not null,
-            "the first member's session is recorded");
+            async () => (flowRun = await flowRuns.ShowAsync(Principal.LocalOwner, Project, flowRunId, None)) is { } read
+                && read.OpenMember(Adversarial)?.SessionId is not null
+                && read.OpenMember(Conformance)?.SessionId is not null,
+            "both members' sessions are recorded");
+        FlowRunStepEntry sibling = flowRun?.OpenMember(Conformance) ?? throw new InvalidOperationException("No sibling.");
         FlowRunStepEntry member = flowRun?.OpenMember(Adversarial) ?? throw new InvalidOperationException("No member.");
         Guid launch = member.LaunchId ?? throw new InvalidOperationException("No launch.");
         var principal = new Principal($"session:{launch}", Role.Agent, new SessionBinding(Project, flowRunId, launch));
@@ -405,8 +412,9 @@ public sealed class GroupStepFlowRunTests
 
         Assert.All([answer, spawn, session, usage], refused => Assert.EndsWith(rule, refused.Message, StringComparison.Ordinal));
         Assert.EndsWith("it records no dispatch's outcome, since a session is an agent step's and a dispatch a system step's.", outcome.Message, StringComparison.Ordinal);
+        // the sibling's visit still holds its own launch and session, and nothing the forged writes named
         FlowRun? after = await flowRuns.ShowAsync(Principal.LocalOwner, Project, flowRunId, None);
-        Assert.Null(after?.OpenMember(Conformance)?.LaunchId);
+        Assert.Equal((sibling.LaunchId, sibling.SessionId), (after?.OpenMember(Conformance)?.LaunchId, after?.OpenMember(Conformance)?.SessionId));
 
         executor.Open();
         FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
