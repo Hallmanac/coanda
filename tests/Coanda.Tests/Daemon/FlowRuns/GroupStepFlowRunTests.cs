@@ -4,6 +4,8 @@ using Coanda.Cli;
 using Coanda.Cli.Commands;
 using Coanda.Core;
 using Coanda.Core.Agents;
+using Coanda.Core.Definitions;
+using Coanda.Core.Definitions.Events;
 using Coanda.Core.FlowRuns;
 using Coanda.Core.FlowRuns.Events;
 using Coanda.Core.Flows;
@@ -367,7 +369,87 @@ public sealed class GroupStepFlowRunTests
     }
 
     [Fact]
-    public async Task A_members_session_records_only_on_its_own_visit_and_records_no_dispatch_outcome()
+    public async Task A_group_an_import_stored_unvalidated_that_breaks_a_rule_pauses_naming_the_rule_and_enters_and_spawns_no_member()
+    {
+        using var temp = new TemporaryHome();
+        var executor = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
+        {
+            ["reviewer-adversarial"] = [Review("clean", 1)],
+            ["reviewer-conformance"] = [Review("clean", 2)],
+        });
+        await using RunningDaemon daemon = await StartAsync(temp, executor);
+        using var client = new DaemonClient(temp.Home);
+
+        // The conformance reviewer reads its sibling's answer, which drafting refuses; the flow is stored as an import
+        // stores it, never validated here.
+        Flow reviewing = Reviewing();
+        Flow broken = reviewing with
+        {
+            Steps = [.. reviewing.Steps.Skip(1).Select(step => step.Name == Conformance ? step with { Sources = [new FlowSource { Step = Adversarial }] } : step)],
+        };
+        string? rule = broken.GroupRefusal("reviews");
+        Assert.EndsWith("a member reads neither its siblings nor its group.", rule, StringComparison.Ordinal);
+        Assert.Equal(rule, Assert.Throws<DomainException>(() => broken.Validate(new HashSet<string>(StringComparer.Ordinal))).Message);
+        await StoreUnvalidatedAsync(daemon.Services.GetRequiredService<IDocumentStore>(), broken);
+        Guid parcelId = (await client.PostAsync<ParcelView>("/parcels", new ParcelAddRequest(Project, Source.Name, "Review a change", null), None)).Id;
+        Guid flowRunId = (await FlowRunDriver.StartAsync(client, Project, parcelId, broken.Name)).Id;
+
+        FlowRunView paused = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "paused");
+
+        Assert.Equal(rule, paused.PauseReason);
+        Assert.Equal(FlowRunLevers.GroupBroken("reviews"), paused.Lever);
+        Assert.Equal(["reviews"], paused.Steps.Select(s => s.Step));
+        Assert.Equal(0, paused.Spawns);
+        Assert.Empty(executor.Spawns);
+        await using (IQuerySession session = daemon.Services.GetRequiredService<IDocumentStore>().QuerySession(Project))
+        {
+            IReadOnlyList<IEvent> events = await session.Events.FetchStreamAsync(flowRunId, token: None);
+            Assert.DoesNotContain(events, e => e.Data is GroupMembersEntered or AgentStepSpawned or AgentStepRespawned or AgentStepSessionOpened);
+            Assert.Equal([typeof(FlowRunStarted), typeof(FlowRunPaused)], events.Select(e => e.Data.GetType()));
+        }
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_members_token_resolves_to_nothing_once_its_answer_is_recorded_while_its_sibling_still_runs()
+    {
+        using var temp = new TemporaryHome();
+        var scripted = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
+        {
+            ["build"] = [Scripts.Answer("done", 1)],
+            ["reviewer-adversarial"] = [Review("clean", 2)],
+            ["reviewer-conformance"] = [Review("clean", 3)],
+        });
+        ScriptedHold conformance = scripted.Hold("reviewer-conformance");
+        await using RunningDaemon daemon = await StartAsync(temp, scripted);
+        using var client = new DaemonClient(temp.Home);
+        Guid flowRunId = await StartAsync(daemon, client, Reviewing());
+        await conformance.WaitingAsync(1).WaitAsync(TestPatience.Bound);
+        FlowRunService flowRuns = daemon.Services.GetRequiredService<FlowRunService>();
+        await FlowRunDriver.UntilAsync(
+            async () => (await flowRuns.ShowAsync(Principal.LocalOwner, Project, flowRunId, None)) is { } flowRun
+                && flowRun.OpenMember(Adversarial)?.IsRecorded == true
+                && flowRun.OpenMember(Conformance)?.SessionId is not null,
+            "the first member's answer and the second member's session are recorded");
+        SessionTokens tokens = daemon.Services.GetRequiredService<SessionTokens>();
+        string TokenOf(string agent) => Assert.Single(scripted.Spawns, s => s.Agent == agent).Access?.Token ?? throw new InvalidOperationException("No access.");
+
+        Assert.Null(await tokens.ResolveAsync(TokenOf("reviewer-adversarial"), None));
+        Principal? running = await tokens.ResolveAsync(TokenOf("reviewer-conformance"), None);
+        Assert.Equal(flowRunId, running?.Session?.FlowRunId);
+        Assert.False(conformance.Released);
+
+        conformance.Release();
+        FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
+        Assert.Equal("reviewed", ended.Outcome);
+        Assert.Null(await tokens.ResolveAsync(TokenOf("reviewer-conformance"), None));
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_members_session_records_only_on_its_own_visit_and_moves_routes_or_ends_nothing()
     {
         using var temp = new TemporaryHome();
         var executor = new GatedExecutor(new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
@@ -407,11 +489,39 @@ public sealed class GroupStepFlowRunTests
         DomainException session = await Assert.ThrowsAsync<DomainException>(() => flowRuns.SessionOpenedAsync(principal, Project, flowRunId, Conformance, Ids.New(), None));
         DomainException usage = await Assert.ThrowsAsync<DomainException>(() => flowRuns.RecordUsageAsync(
             principal, Project, flowRunId, Conformance, "reviewer-conformance", Ids.New(), spend, None));
-        DomainException outcome = await Assert.ThrowsAsync<DomainException>(() => flowRuns.RecordOutcomeAsync(
-            principal, Project, flowRunId, Ids.New(), new SystemStepAnswer.Done(clean), None));
+        DomainException respawn = await Assert.ThrowsAsync<DomainException>(() => flowRuns.RespawnAsync(principal, Project, flowRunId, Conformance, None));
 
-        Assert.All([answer, spawn, session, usage], refused => Assert.EndsWith(rule, refused.Message, StringComparison.Ordinal));
-        Assert.EndsWith("it records no dispatch's outcome, since a session is an agent step's and a dispatch a system step's.", outcome.Message, StringComparison.Ordinal);
+        Assert.All([answer, spawn, session, usage, respawn], refused => Assert.EndsWith(rule, refused.Message, StringComparison.Ordinal));
+
+        // Moving, routing, or ending the flow run is the daemon's own: a member's session is refused each, whatever it names.
+        string bound = SessionScope.BoundRule(new SessionBinding(Project, flowRunId, launch));
+        (Func<Task> Write, string Refusal)[] daemonsOwn =
+        [
+            (() => flowRuns.StartStepAsync(principal, Project, flowRunId, "fix", None), "it moves its flow run to no step."),
+            (() => flowRuns.StartStepAsync(principal, Project, flowRunId, "reviews", None), "it moves its flow run to no step."),
+            (() => flowRuns.EndAsync(principal, Project, flowRunId, "reviewed", null, None), "it ends no flow run, its own included."),
+            (() => flowRuns.RecordResultAsync(principal, Project, flowRunId, "reviews", "open-pr", clean, None),
+                "it records no system step's result, since a session is an agent step's."),
+            (() => flowRuns.DispatchedAsync(principal, Project, flowRunId, "reviews", None),
+                "it records no system step's dispatch, since a session is an agent step's."),
+            (() => flowRuns.RecordOutcomeAsync(principal, Project, flowRunId, Ids.New(), new SystemStepAnswer.Done(clean), None),
+                "it records no dispatch's outcome, since a session is an agent step's and a dispatch a system step's."),
+            (() => flowRuns.EnterMembersAsync(principal, Project, flowRunId, None), "it enters no group's members."),
+            (() => flowRuns.JoinAsync(principal, Project, flowRunId, None), "it joins no group's answers."),
+            (() => flowRuns.UnansweredAsync(principal, Project, flowRunId, Conformance, "reviewer-conformance", "Not mine.", spend, null, null, null, None),
+                "it records no member's end without an answer."),
+            (() => flowRuns.UnansweredAsync(principal, Project, flowRunId, Adversarial, "reviewer-adversarial", "Nor my own.", spend, null, null, null, None),
+                "it records no member's end without an answer."),
+        ];
+        int recorded = await EventCountAsync(daemon, flowRunId);
+        foreach ((Func<Task> write, string refusal) in daemonsOwn)
+        {
+            DomainException refused = await Assert.ThrowsAsync<DomainException>(write);
+            Assert.Equal($"{bound}; {refusal}", refused.Message);
+        }
+
+        // a refused write appends nothing
+        Assert.Equal(recorded, await EventCountAsync(daemon, flowRunId));
         // the sibling's visit still holds its own launch and session, and nothing the forged writes named
         FlowRun? after = await flowRuns.ShowAsync(Principal.LocalOwner, Project, flowRunId, None);
         Assert.Equal((sibling.LaunchId, sibling.SessionId), (after?.OpenMember(Conformance)?.LaunchId, after?.OpenMember(Conformance)?.SessionId));
@@ -423,6 +533,27 @@ public sealed class GroupStepFlowRunTests
         Assert.Null(await daemon.Services.GetRequiredService<SessionTokens>().ResolveAsync(access.Token, None));
 
         await daemon.StopAsync(None);
+    }
+
+    private static async Task<int> EventCountAsync(RunningDaemon daemon, Guid flowRunId)
+    {
+        await using IQuerySession session = daemon.Services.GetRequiredService<IDocumentStore>().QuerySession(Project);
+        return (await session.Events.FetchStreamAsync(flowRunId, token: None)).Count;
+    }
+
+    /// <summary>
+    /// Records <paramref name="flow"/> as published in the project's scope directly, as a ledger import records a peer's
+    /// definition, so a flow drafting would refuse is held all the same.
+    /// </summary>
+    private static async Task StoreUnvalidatedAsync(IDocumentStore store, Flow flow)
+    {
+        Guid id = Ids.New();
+        DateTimeOffset at = DateTimeOffset.UnixEpoch;
+        var drafted = new DefinitionDrafted(
+            id, DefinitionKind.Flow, flow.Name, DefinitionScope.Project, Project, 1, Flow.CanonicalJson(flow), flow.Hash, null, "owner", at);
+        await using IDocumentSession session = store.LightweightSession(Project);
+        session.Events.StartStream<Definition>(id, drafted, new DefinitionPublished(id, "owner", at));
+        await session.SaveChangesAsync(None);
     }
 
     /// <summary>
