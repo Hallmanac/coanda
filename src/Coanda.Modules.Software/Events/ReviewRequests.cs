@@ -203,7 +203,11 @@ public sealed partial class ReviewRequests(
             null);
     }
 
-    /// <summary>A GitHub login: letters, digits, and hyphens, starting with a letter or digit, at most 39 of them, with a bot's <c>[bot]</c> after them.</summary>
-    [GeneratedRegex(@"\A[A-Za-z0-9][A-Za-z0-9\-]{0,38}(?:\[bot\])?\z")]
+    /// <summary>
+    /// A GitHub login: letters, digits, hyphens, and underscores, starting with a letter or digit, at most 39 of
+    /// them, with a bot's <c>[bot]</c> after them. The underscore is there for managed user accounts, whose logins
+    /// are a handle, an underscore, and the enterprise's short code.
+    /// </summary>
+    [GeneratedRegex(@"\A[A-Za-z0-9][A-Za-z0-9_\-]{0,38}(?:\[bot\])?\z")]
     private static partial Regex Login();
 }
