@@ -370,25 +370,20 @@ public sealed class FlowRunDeciderTests
     public void An_end_naming_a_closing_resolution_its_flow_neither_declares_nor_names_on_a_transition_to_end_is_refused()
     {
         Flow discovery = SoftwareFlows.Discovery;
-        Action end = () => FlowRunDecider.End(discovery, Started(discovery, "idea"), "stopped", "split", "owner", Now);
+        // archived is one of the idea's resolutions, but no ending of the discovery flow names it
+        Action end = () => FlowRunDecider.End(discovery, Started(discovery, "idea"), "stopped", "archived", "owner", Now);
 
         DomainException exception = Assert.Throws<DomainException>(end);
-        Assert.Equal("Flow 'discovery' closes its parcel at its end only with its declared closing resolution or one a transition to end names, not 'split'.", exception.Message);
+        Assert.Equal("Flow 'discovery' closes its parcel at its end only with its declared closing resolution or one a transition to end names, not 'archived'.", exception.Message);
     }
 
     [Fact]
     public void An_end_naming_a_closing_resolution_a_transition_to_end_names_is_accepted()
     {
+        // the discovery flow's gate names concluded on its stop
         Flow discovery = SoftwareFlows.Discovery;
-        Flow closing = discovery with
-        {
-            Steps = [.. discovery.Steps.Select(step => step with
-            {
-                Transitions = [.. step.Transitions.Select(t => t is { Target: Flow.End, Outcome: "stopped" } ? t with { Closes = "concluded" } : t)],
-            })],
-        };
 
-        (FlowRunEnded ended, _) = FlowRunDecider.End(closing, Started(closing, "idea"), "stopped", "concluded", "owner", Now);
+        (FlowRunEnded ended, _) = FlowRunDecider.End(discovery, Started(discovery, "idea"), "stopped", "concluded", "owner", Now);
 
         Assert.Equal("stopped", ended.Outcome);
     }
