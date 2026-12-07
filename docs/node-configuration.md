@@ -603,5 +603,7 @@ unconfigured, a flow run that reaches one of its steps pauses on that step witho
 naming each setting the module needs and the command that supplies it; once they have values, resume
 the flow run to perform the step.
 
-No module is hosted by the daemon yet, so until one is, these commands refuse every module, as one
-not switched on for the project or as one this node holds no settings schema for.
+The daemon hosts the software module, whose settings and profiles are described above, and the record
+module, which declares no settings, so `coa project module show` lists none for it and `coa project
+module set` refuses any name given for it. These commands refuse a module that is not switched on for
+the project, and one this node holds no settings schema for.
