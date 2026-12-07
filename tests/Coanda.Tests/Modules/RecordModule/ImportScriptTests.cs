@@ -173,6 +173,18 @@ public sealed class ImportScriptTests
         {new string('"', 15_001)}
 
         - Recorded 2026-11-03 18:18:46Z, at a shell, outside any run.
+
+        ## aaaaaaaa
+
+        Every gate runs:
+
+        - build
+        - test
+
+        - Recorded 2026-11-03 18:18:46Z, at a shell, outside any run.
+        - Origin incident: a first line
+        and a second.
+        - Recorded 2026-11-03 18:18:47Z, at a shell, outside any run.
         """;
 
     private static readonly string FreshDecisions = """
@@ -349,6 +361,10 @@ public sealed class ImportScriptTests
         Assert.Contains($"{badDecisions}:5: the Origin incident line has no text after its colon.", said, StringComparison.Ordinal);
         Assert.Contains($"{badDecisions}:12: the Supersedes line has no text after its colon.", said, StringComparison.Ordinal);
         Assert.Contains($"{badDecisions}:20: its claim weighs 30002 ", said, StringComparison.Ordinal);
+        Assert.Contains($"{badDecisions}:26: line 30 follows the entry's first bullet line and is not a Recorded, Origin incident, or Supersedes line.", said, StringComparison.Ordinal);
+        Assert.Contains($"{badDecisions}:26: line 31 follows ", said, StringComparison.Ordinal);
+        Assert.Contains($"{badDecisions}:26: line 35 follows ", said, StringComparison.Ordinal);
+        Assert.Contains($"{badDecisions}:26: the entry has more than one '- Recorded' line.", said, StringComparison.Ordinal);
         Assert.Empty(await ListAsync(temp.Home));
 
         // A project the record module is off for gets no parcel.
