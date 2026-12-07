@@ -30,8 +30,12 @@ public sealed class FlowRunStoreTests
         return document.RootElement.Clone();
     }
 
-    /// <summary>Starts a build flow run and runs it through its worktree system step into the build agent step, answered.</summary>
-    private static async Task<FlowRun> RunToAnsweredBuildAsync(FlowRunService flowRuns, Guid parcelId)
+    /// <summary>
+    /// Starts a build flow run and runs it through its worktree system step into the build agent step, answered
+    /// with <paramref name="answer"/> when one is given, and with the prompt and transcript hashes given.
+    /// </summary>
+    private static async Task<FlowRun> RunToAnsweredBuildAsync(
+        FlowRunService flowRuns, Guid parcelId, string? answer = null, string? promptHash = null, string? transcriptHash = null)
     {
         CancellationToken none = CancellationToken.None;
         FlowRun flowRun = await flowRuns.StartAsync(Owner, Project, parcelId, "build", none);
@@ -42,7 +46,7 @@ public sealed class FlowRunStoreTests
         await flowRuns.SessionOpenedAsync(Owner, Project, flowRun.Id, "build", session, none);
         return await flowRuns.RecordAnswerAsync(
             Owner, Project, flowRun.Id, "build", "build", session, "agenthash1", Model,
-            Json("""{"verdict":"done","files":3,"notes":{"nested":true}}"""), Spend, null, null, none);
+            Json(answer ?? """{"verdict":"done","files":3,"notes":{"nested":true}}"""), Spend, promptHash, transcriptHash, none);
     }
 
     [Fact]
@@ -241,5 +245,96 @@ public sealed class FlowRunStoreTests
         Assert.Equal([Ids.Short(flowRun.Id), "build v1", "paused", "build"], FlowRunRendering.ListRow(row).Take(4));
 
         await daemon.StopAsync(none);
+    }
+
+    [Fact]
+    public async Task Flow_run_show_and_the_view_carry_the_prompt_and_transcript_hashes_an_answer_recorded_after_the_steps_entries()
+    {
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, CancellationToken.None);
+        await RegisteredProjects.AddAsync(daemon, Project, CancellationToken.None);
+        using var client = new DaemonClient(temp.Home);
+        FlowRunService flowRuns = daemon.Services.GetRequiredService<FlowRunService>();
+        CancellationToken none = CancellationToken.None;
+        string promptHash = FileHash.Of("the prompt"u8.ToArray());
+        string transcriptHash = FileHash.Of("the transcript"u8.ToArray());
+
+        ParcelView parcel = await client.PostAsync<ParcelView>("/parcels", new ParcelAddRequest(Project, "task", "Hash me", null), none);
+        FlowRun flowRun = await RunToAnsweredBuildAsync(
+            flowRuns, parcel.Id, """{"verdict":"done","tasks":["first","second"]}""", promptHash, transcriptHash);
+        await flowRuns.PauseAsync(Owner, Project, flowRun.Id, "Held to read.", "Resume it.", none);
+
+        // The wire carries the hashes as promptHash and transcriptHash, exactly as recorded, and null on the system step.
+        JsonElement steps = await StepsOnTheWireAsync(daemon, flowRun.Id, none);
+        Assert.Equal(JsonValueKind.Null, steps[0].GetProperty("promptHash").ValueKind);
+        Assert.Equal(JsonValueKind.Null, steps[0].GetProperty("transcriptHash").ValueKind);
+        Assert.Equal(promptHash, steps[1].GetProperty("promptHash").GetString());
+        Assert.Equal(transcriptHash, steps[1].GetProperty("transcriptHash").GetString());
+        Assert.StartsWith("sha256:", promptHash, StringComparison.Ordinal);
+
+        FlowRunView view = await FlowRunLookup.FindAsync(client, Project, Ids.Short(flowRun.Id), none);
+        IReadOnlyList<string> lines = FlowRunRendering.Show(view);
+        int start = lines.ToList().IndexOf("Steps");
+        Assert.Equal(
+            [
+                "  worktree  system-step software/worktree  verdict=done  path=/tmp/wt  reused=false",
+                "  build  agent-step build  verdict=done  tokens 1200, cost $0.42, 63s",
+                "    tasks[1]  first",
+                "    tasks[2]  second",
+                $"    prompt {promptHash}",
+                $"    transcript {transcriptHash}",
+            ],
+            lines.Skip(start + 1));
+
+        await daemon.StopAsync(none);
+    }
+
+    [Fact]
+    public async Task An_answer_recorded_without_hashes_carries_null_for_both_and_flow_run_show_prints_no_hash_line()
+    {
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, CancellationToken.None);
+        await RegisteredProjects.AddAsync(daemon, Project, CancellationToken.None);
+        using var client = new DaemonClient(temp.Home);
+        FlowRunService flowRuns = daemon.Services.GetRequiredService<FlowRunService>();
+        CancellationToken none = CancellationToken.None;
+
+        ParcelView parcel = await client.PostAsync<ParcelView>("/parcels", new ParcelAddRequest(Project, "task", "No hashes", null), none);
+        FlowRun flowRun = await RunToAnsweredBuildAsync(flowRuns, parcel.Id, """{"verdict":"done","tasks":["only"]}""");
+        await flowRuns.PauseAsync(Owner, Project, flowRun.Id, "Held to read.", "Resume it.", none);
+
+        JsonElement steps = await StepsOnTheWireAsync(daemon, flowRun.Id, none);
+        Assert.Equal(2, steps.GetArrayLength());
+        Assert.All(
+            steps.EnumerateArray(),
+            step => Assert.Equal(
+                (JsonValueKind.Null, JsonValueKind.Null),
+                (step.GetProperty("promptHash").ValueKind, step.GetProperty("transcriptHash").ValueKind)));
+
+        FlowRunView view = await FlowRunLookup.FindAsync(client, Project, Ids.Short(flowRun.Id), none);
+        Assert.All(view.Steps, step => Assert.Equal((null, null), (step.PromptHash, step.TranscriptHash)));
+        IReadOnlyList<string> lines = FlowRunRendering.Show(view);
+        int start = lines.ToList().IndexOf("Steps");
+        Assert.Equal(
+            [
+                "  worktree  system-step software/worktree  verdict=done  path=/tmp/wt  reused=false",
+                "  build  agent-step build  verdict=done  tokens 1200, cost $0.42, 63s",
+                "    tasks[1]  only",
+            ],
+            lines.Skip(start + 1));
+
+        await daemon.StopAsync(none);
+    }
+
+    /// <summary>The <c>steps</c> member of the flow run's view as the loopback API writes it, read as raw JSON.</summary>
+    private static async Task<JsonElement> StepsOnTheWireAsync(RunningDaemon daemon, Guid flowRunId, CancellationToken cancellationToken)
+    {
+        using var http = new HttpClient { BaseAddress = new Uri(daemon.Info.BaseAddress) };
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/flow-runs/{flowRunId}?project={Project}");
+        request.Headers.Add(DaemonHost.TokenHeader, daemon.Info.Token);
+        using HttpResponseMessage response = await http.SendAsync(request, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        using JsonDocument view = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+        return view.RootElement.GetProperty("steps").Clone();
     }
 }

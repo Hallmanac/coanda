@@ -61,7 +61,7 @@ public sealed class FlowRunRenderingTests
             ["tasks"] = new[] { new Dictionary<string, object> { [entryName] = text } },
         });
         DateTimeOffset at = new(2026, 11, 20, 9, 10, 0, TimeSpan.Zero);
-        var step = new FlowRunStepView("build", "agent-step", "build", at, null, null, answer, null, null, at, null);
+        var step = new FlowRunStepView("build", "agent-step", "build", at, null, null, answer, null, null, at, null, null, null);
         return new FlowRunView(
             Guid.Parse("0192a3b4-0000-7000-8000-00000000abcd"), "alpha", Guid.Parse("0192a3b4-0000-7000-8000-00000000ef01"),
             "build", 1, "hash", "paused", "build", 0, "brian", at, at, [step],
