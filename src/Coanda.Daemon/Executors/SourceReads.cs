@@ -7,7 +7,12 @@ namespace Coanda.Daemon.Executors;
 /// What a step's sources of the newer kinds read from this node's record, gathered in the step's
 /// project before <see cref="ContextAssembler.Assemble"/> renders them, so the rendering stays a pure
 /// function of what was read. Each member holds only what a source the step declares needs; a step
-/// whose sources name only steps reads <see cref="None"/>.
+/// whose sources name only steps reads <see cref="None"/>. A derived source's list is not read here: it
+/// comes from the derive-parcels results on the flow run's own visits, every parcel id they name, each
+/// once, in derive order, of which the source lists the most recently derived up to its limit (the type
+/// source's default of 50 when it declares none) after a line counting the earlier ones left out. Only
+/// those listed parcels are read (<see cref="DerivedParcels"/>); a listed one the record does not hold
+/// renders as one line saying so, and a flow run that derived nothing as one line saying that.
 /// </summary>
 /// <param name="FlowRuns">Every flow run on the step's parcel, the current one included, in the order <c>FlowRunService.ListAsync</c> returns them.</param>
 /// <param name="Parcels">The project's parcels, read when a type source's type resolves.</param>
@@ -26,6 +31,13 @@ public sealed record SourceReads(
     /// step's sources counting from 1; empty when it declares none.
     /// </summary>
     public IReadOnlyDictionary<int, KeptSessionRead> Sessions { get; init; } = new Dictionary<int, KeptSessionRead>();
+
+    /// <summary>
+    /// The parcels a derived source lists (<see cref="ContextAssembler.DerivedListed"/>) that this node's
+    /// record holds within the step's project, by id; a listed id it lacks renders as not in the record.
+    /// Empty when the step declares no derived source.
+    /// </summary>
+    public IReadOnlyDictionary<Guid, Parcel> DerivedParcels { get; init; } = new Dictionary<Guid, Parcel>();
 
     /// <summary>Nothing read: what a step whose sources name only steps needs.</summary>
     public static SourceReads None { get; } = new([], [], new HashSet<string>(StringComparer.OrdinalIgnoreCase), null, null);

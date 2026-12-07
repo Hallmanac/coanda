@@ -5,6 +5,7 @@ using Coanda.Core.Definitions;
 using Coanda.Core.Flows;
 using Coanda.Core.FlowRuns;
 using Coanda.Core.Parcels;
+using Coanda.Daemon.FlowRuns;
 
 namespace Coanda.Daemon.Executors;
 
@@ -18,7 +19,12 @@ namespace Coanda.Daemon.Executors;
 /// after those, each source the step declares, in the step's order: a step of the same flow on one
 /// line holding its latest recorded visit on this flow run or saying it has not run on this flow run
 /// yet; a step of a named flow on one line holding its latest recording on this parcel or saying none
-/// was made; the open parcels of a named type; the parcel's origin; and a session source's kept prompt
+/// was made; the open parcels of a named type; the parcel's origin; the parcels the flow run derived
+/// (<see cref="DerivedLines"/>), which are the ids its derive-parcels results list, each once, in derive
+/// order, at most the source's limit or the type source's default of the most recently derived, under a
+/// first line counting them and a line counting any earlier ones left out, each laid out as the origin
+/// parcel is with its resolution or that it is still open, a parcel the record lacks and a flow run that
+/// derived nothing each in one line saying so; and a session source's kept prompt
 /// and transcript, each on its own line naming where its verified copy was given or stating why none
 /// was (<see cref="SessionLines"/>). Each value is folded onto its
 /// own line, so a title, a field value, or a recorded answer holding a line break cannot start a
@@ -69,7 +75,7 @@ public static class ContextAssembler
     /// <param name="parcel">The parcel the step's flow run is on.</param>
     /// <param name="step">The step about to spawn.</param>
     /// <param name="visits">Every visit of the flow run the step runs on, in the order entered (<see cref="FlowRun.Steps"/>).</param>
-    /// <param name="reads">What the step's sources of a named flow, a type, or the origin read from this node's record.</param>
+    /// <param name="reads">What the step's sources of a named flow, a type, the origin, the derived parcels, or a session read from this node's record.</param>
     public static string Assemble(Parcel parcel, FlowStep step, IReadOnlyList<FlowRunStepEntry> visits, SourceReads reads) =>
         AssembleCapped(parcel, step, visits, reads).Text;
 
@@ -108,6 +114,7 @@ public static class ContextAssembler
             .. step.Sources.SelectMany((source, index) => source switch
             {
                 { Session: { } session } => SessionLines(session, index + 1, reads),
+                { Derived: true } => DerivedLines(visits, source.Limit ?? FlowSource.DefaultLimit, reads),
                 { Flow: null, Type: null, Origin: null, Step: { } own } => [SourceLine(own, visits)],
                 { Flow: { } flow } => [NamedFlowLine(flow, source.Step ?? string.Empty, reads.FlowRuns)],
                 { Type: { } type } => TypeLines(type, source.Limit ?? FlowSource.DefaultLimit, parcel.Id, reads),
@@ -312,6 +319,59 @@ public static class ContextAssembler
 
         return [.. fromParcel, .. fromRun];
     }
+
+    /// <summary>
+    /// The parcels a derived source lists: of every parcel the flow run derived (<see cref="DerivedParcelsWait.Children(IReadOnlyList{FlowRunStepEntry})"/>),
+    /// in derive order, the last <paramref name="limit"/>, which are the most recently derived; and how many
+    /// derived before them are left out.
+    /// </summary>
+    /// <param name="visits">Every visit of the flow run, in the order entered (<see cref="FlowRun.Steps"/>).</param>
+    /// <param name="limit">The derived source's declared limit, or <see cref="FlowSource.DefaultLimit"/>.</param>
+    public static (IReadOnlyList<Guid> Listed, int LeftOut) DerivedListed(IReadOnlyList<FlowRunStepEntry> visits, int limit)
+    {
+        IReadOnlyList<Guid> derived = DerivedParcelsWait.Children(visits);
+        int left = Math.Max(0, derived.Count - limit);
+        return ([.. derived.Skip(left)], left);
+    }
+
+    /// <summary>
+    /// A derived source's lines. One line when the flow run derived no parcel. Otherwise a first line
+    /// saying how many parcels it lists and that they are in derive order, then, when more were derived
+    /// than <paramref name="limit"/>, a line counting the earlier ones left out, and then each listed
+    /// parcel (<see cref="DerivedListed"/>) as the origin source renders the parcel it came from: one line
+    /// with its id, type, stage, title, and its resolution after a label or, in the assembler's own words,
+    /// that it is still open, and then every field it holds. A listed parcel not in <paramref name="reads"/>
+    /// is one line saying it is not in this node's record.
+    /// </summary>
+    private static IEnumerable<string> DerivedLines(IReadOnlyList<FlowRunStepEntry> visits, int limit, SourceReads reads)
+    {
+        string label = $"{SourceLabel} derived parcels:";
+        (IReadOnlyList<Guid> listed, int left) = DerivedListed(visits, limit);
+        if (listed.Count == 0)
+        {
+            return [$"{label} this flow run derived no parcel"];
+        }
+
+        string parcelLabel = $"{SourceLabel} derived parcel:";
+        return
+        [
+            $"{label} listing {Counted(listed.Count, "parcel")} this flow run derived, in derive order",
+            .. left > 0 ? [$"- {Counted(left, "earlier derived parcel")} {(left == 1 ? "was" : "were")} left out"] : Array.Empty<string>(),
+            .. listed.SelectMany(id => reads.DerivedParcels.GetValueOrDefault(id) is { } child
+                ?
+                [
+                    $"{parcelLabel} parcel {child.Id}, type {Fences.Inline(child.TypeName)}, stage {Fences.Inline(child.Stage)}, title {Fences.Inline(child.Title)}, {Ending(child)}",
+                    .. HeldFieldLines(child, string.Empty),
+                ]
+                : (string[])[$"{parcelLabel} parcel {id} is not in this node's record"]),
+        ];
+    }
+
+    /// <summary>How a derived parcel stands: its resolution after a label of the assembler's own, or that it is still open.</summary>
+    private static string Ending(Parcel parcel) =>
+        parcel.Resolution is { } resolution
+            ? $"resolution {Fences.Inline(resolution)}"
+            : "still open";
 
     /// <summary>
     /// A session source's lines. One line, in the assembler's own words, when a named field is unset or
