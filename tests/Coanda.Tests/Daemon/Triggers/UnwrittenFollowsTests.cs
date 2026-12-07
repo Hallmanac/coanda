@@ -195,6 +195,54 @@ public sealed class UnwrittenFollowsTests
     }
 
     [Fact]
+    public async Task A_closing_follower_left_unwritten_stays_behind_a_closing_follower_of_an_earlier_end_already_waiting()
+    {
+        using var temp = new TemporaryHome();
+        (Guid parcelId, Guid ended) = await SeedEndAsync(temp, withTrigger: false, CloseSource, CloseAfter);
+
+        // Only the second write fails: the seeded end's waiting followers are written to the queue, and the closing
+        // follower of the later end, held behind them, is kept unwritten.
+        int writes = 0;
+        Guid afterSource;
+        await using (RunningDaemon first = await StartFailingAsync(temp, _ => Interlocked.Increment(ref writes) == 2))
+        {
+            using var client = new DaemonClient(temp.Home);
+            IDocumentStore store = first.Services.GetRequiredService<IDocumentStore>();
+            await ParcelTitledAsync(client, "Marker");
+            Assert.Equal([AfterSourceToo.Name, CloseSource.Name], (await QueueAsync(store, parcelId))?.Pending.Select(p => p.Flow));
+            afterSource = (await FlowRunDriver.FollowerAsync(client, Project, parcelId, ended, AfterSource.Name)).Id;
+
+            await FinishAsync(client, afterSource);
+            await ReleaseHandledAsync(first, parcelId, afterSource);
+            await FlowRunDriver.FollowerAsync(client, Project, parcelId, ended, AfterSourceToo.Name);
+            await FlowRunDriver.UntilAsync(
+                async () => (await KeptAsync(store, parcelId))?.Pending.SequenceEqual([new PendingFollow(afterSource, CloseAfter.Name, true)]) == true,
+                "the later end's closing follower is kept unwritten");
+            Assert.Equal(
+                [new PendingFollow(ended, CloseSource.Name, true)],
+                Assert.Single((await KeptAsync(store, parcelId))?.Ends ?? []).ClosingAhead);
+            await first.StopAsync(None);
+        }
+
+        await using RunningDaemon second = await Daemons.StartAsync(temp.Home, None);
+        using var again = new DaemonClient(temp.Home);
+        IDocumentStore restarted = second.Services.GetRequiredService<IDocumentStore>();
+        await FlowRunDriver.UntilAsync(
+            async () => await KeptAsync(restarted, parcelId) is null
+                && (await QueueAsync(restarted, parcelId))?.Pending.Select(p => p.Flow).SequenceEqual([CloseSource.Name, CloseAfter.Name]) == true,
+            "the closing follower left unwritten is queued behind the earlier end's closing follower");
+
+        FlowRunView afterSourceToo = (await FlowRunDriver.OfParcelAsync(again, Project, parcelId)).Single(f => f.FlowName == AfterSourceToo.Name);
+        await FinishAsync(again, afterSourceToo.Id);
+        FlowRunView closeSource = await FlowRunDriver.FollowerAsync(again, Project, parcelId, ended, CloseSource.Name);
+        await FinishAsync(again, closeSource.Id);
+
+        Assert.Equal("closed", (await ParcelAsync(again, parcelId)).Stage);
+        Assert.Equal([Source.Name, AfterSource.Name, AfterSourceToo.Name, CloseSource.Name], await FlowNamesAsync(again, parcelId));
+        await second.StopAsync(None);
+    }
+
+    [Fact]
     public async Task A_follower_left_unwritten_on_a_parcel_whose_claim_is_not_yet_held_at_start_is_decided_once_it_is()
     {
         using var temp = new TemporaryHome();
