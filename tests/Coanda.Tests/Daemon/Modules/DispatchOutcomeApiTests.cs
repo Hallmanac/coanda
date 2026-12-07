@@ -219,7 +219,7 @@ public sealed class DispatchOutcomeApiTests
     }
 
     [Fact]
-    public async Task A_request_carrying_neither_a_done_nor_a_paused_outcome_or_a_done_with_no_result_is_refused_and_records_nothing()
+    public async Task A_request_carrying_neither_a_done_nor_a_paused_outcome_or_a_done_with_no_result_or_no_verdict_is_refused_and_records_nothing()
     {
         await using ModuleNode node = await ModuleNode.StartAsync();
         (_, Guid flowRunId, Guid dispatchId) = await node.DispatchedAsync(On);
@@ -230,10 +230,12 @@ public sealed class DispatchOutcomeApiTests
         string running = await node.RefusedAsync(token, HttpMethod.Post, path, new { project = On, dispatchId, outcome = new { answer = "running" } });
 
         string resultless = await node.RefusedAsync(token, HttpMethod.Post, path, new { project = On, dispatchId, outcome = new { answer = "done" } });
+        string verdictless = await node.RefusedAsync(token, HttpMethod.Post, path, new { project = On, dispatchId, outcome = new { answer = "done", result = new { tonnage = 5 } } });
 
         Assert.Equal($"Dispatch {Ids.Short(dispatchId)} is recorded with its outcome, a result or a pause; the request carries neither.", none);
         Assert.Equal(none, running);
         Assert.Equal($"Dispatch {Ids.Short(dispatchId)} is recorded done with its result document; the request gives none.", resultless);
+        Assert.Equal($"Dispatch {Ids.Short(dispatchId)} is recorded done with its result's verdict; the request's result gives none.", verdictless);
         await AssertNothingRecordedAsync(node.Services, On, flowRunId);
     }
 
