@@ -56,7 +56,11 @@ public static class StepTargets
     /// as the module that owns it, so a later step on the task acts on the same repo; and a parcel whose type
     /// version declares no repos field acts on the project's only repo. A project with more than one repo
     /// and an empty field, a field naming a repo the project does not have, and a field naming more than
-    /// one repo each pause with a lever that names the field. The primary branch is the one the module's
+    /// one repo each pause with a lever that names the field. Two pauses have a lever that stops the flow
+    /// run instead, since performing the step again would pause the same way: a project with no repos
+    /// (<see cref="Levers.NoRepos"/>), whatever the field holds, and a parcel whose type version declares no
+    /// repos field in a project with more than one repo (<see cref="Levers.NoReposField"/>), which nothing
+    /// can name the repo for while the parcel keeps that version. The primary branch is the one the module's
     /// setting names for the repo; when it names none, it is the branch the repo's remote reports as its
     /// default as the step runs (<see cref="ProjectClones.DefaultBranchAsync"/>), read afresh each time and
     /// recorded nowhere. A remote that reports no default branch the module accepts pauses with a lever
