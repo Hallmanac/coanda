@@ -32,7 +32,9 @@ public interface IModule
 
     /// <summary>
     /// feed: core events the module's describe subscribes to, in sequence order. The module has handled
-    /// the delivery once this completes; one that throws has failed it, and the core passes it over.
+    /// the delivery once this completes; one that throws has failed it, and the core delivers it again
+    /// after waits that double each time, passing it over with an error in its log only after its sixth
+    /// attempt fails, the one exception to delivery at least once.
     /// </summary>
     Task FeedAsync(FeedDelivery delivery, CancellationToken cancellationToken);
 }

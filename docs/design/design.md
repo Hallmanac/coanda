@@ -1328,8 +1328,14 @@ describe declares the core event kinds the module subscribes to (parcel entered 
 ended, stopped, paused, field set), and the core delivers them in sequence order with a per-module
 position kept in the node tenant, as the trigger loop keeps its own, at least once, under the
 module's idempotency obligation, only from projects the module is switched on for and narrowed by
-its per-project settings. On a node where a module's position has never been written, the feed
-starts at the head of the record, so the module is delivered nothing recorded before its feed first
+its per-project settings. The one exception to at least once is a delivery the module keeps failing.
+A failed delivery is tried again after waits that double each time (1, 2, 4, 8, and 16 seconds), and
+the module's later events wait behind it while no other module's do; once its sixth attempt fails, the
+feed passes the event over with an error in the daemon's log that names it, so one failing event never
+holds a module's feed for good. A delivery that does not meet the feed delivery schema is passed over on
+its first attempt, since another would fail the same way. A daemon stop during a wait leaves the
+position before the event, and the next start delivers it again from its first attempt. On a node
+where a module's position has never been written, the feed starts at the head of the record, so the module is delivered nothing recorded before its feed first
 ran, unless its describe answer asks for its feed from the beginning (`feedFrom`), in which case the
 feed starts at the beginning of the record and delivers every event of a subscribed kind the record
 already held, in sequence order, before what comes after; a module that keeps a read model in its own
