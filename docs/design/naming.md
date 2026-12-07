@@ -49,8 +49,10 @@ built, its entry says so.
   session before the step ends; it is settled as a word but not built, so no flow can declare one
   yet, and the Claude Code executor cannot send a live session a further message.
 - human step: A human step is a step a person performs, with the flow run waiting until the person
-  records it; it is settled as a word but not built, and today the nearest thing is the
-  wait-for-human system step, which pauses the flow run with a lever until a person resumes it.
+  records it. The wait-for-human system step pauses the flow run with a lever until a person resumes
+  it, records the person's answer on the resume, and the flow routes on that answer; this is what the
+  first version plan's phase 4 calls the human step. A human step as a step kind of its own, beside
+  the agent step and the system step, is settled as a word but not built.
 - system step: A system step is a step with no agent, which the daemon performs itself or, when a
   module brings it, dispatches to that module, such as worktree, gates, open-pr, gated-merge,
   rebase, timer, wait-for-human, wait-for-external-event, move-parcel, derive-parcels,

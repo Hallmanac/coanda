@@ -48,11 +48,13 @@ worktrees, pull requests, and the code host are the software engineering module'
 ## 3. What is kept from hall9k
 
 Everything hall9k learned carries over; what changes is where it lives and how it is expressed.
-Kept as kernel behaviour: hash arbitration for claims, the generation fence (local to a node),
-adopt-on-restart, pause with a lever, two-tier identity with three replication scopes, vouches,
-revocation, and succession by ranked keys. Kept in the software engineering module rather than the
-kernel (section 14.10): worktree per build, two-lens fresh-context review as the build flow's two
-reviewer agents, and the pre-approved gated merge with the head-commit guard. Decisions and lessons
+Kept as kernel behaviour: hash arbitration for claims, adopt-on-restart, pause with a lever,
+two-tier identity, vouches, revocation, and succession by ranked keys. hall9k's generation fence is
+not built. Replication has two scopes: a project's tenant replicates to the project, and the node's
+tenant never leaves the node. Owner-scope and module-scope definitions are held in the node tenant
+only, and fleet replication of owner scope to the owner's other nodes is not built (sections 6 and 9).
+Kept in the software engineering module rather than the kernel (section 14.10): worktree per build,
+two-lens fresh-context review as the build flow's two reviewer agents, and the pre-approved gated merge with the head-commit guard. Decisions and lessons
 are kept too, but not as kernel behaviour: each is a parcel of its own type, the decision type and
 the lesson type, which the bundled record module ships, and recording, superseding, and distilling
 them are flows (decision 833d8902).
@@ -69,8 +71,8 @@ original ids and dates.
 ## 4. The parts
 
 1. The store: one SQLite database per node, Marten's API through Fisher, the daemon as sole writer.
-2. The kernel: the meta-model for parcels, relations, claims, placement, budget, identity, and the
-   core system steps.
+2. The kernel: the meta-model for parcels, relations, claims, budget, identity, and the
+   core system steps. Placement on a node is not built.
 3. Definitions: parcel types, flows, agents, and triggers, as aggregates in the store, with scopes
    and forks (decision fa75e412).
 4. The interpreter: a pure function from a flow, the current position, and the last
@@ -115,8 +117,9 @@ with it. A flow whose content names a software step without the prefix is curren
 dispatches, records, and routes its steps under their `software/` names. For a flow written before
 the build flow ended at the open pull request, whose open-pr step is named without the `software/`
 prefix and routes on `done` and not on `opened`, the daemon records `done` where the software module
-answers `opened`; this mapping is permanent, since such a flow version keeps its content and its
-content hash. Agent content stored before an agent carried its answer schema as content, which
+answers `opened`. Such a flow version keeps its content and its content hash, so the mapping stays
+until no stored flow run or agent in a live node home names the earlier form, which is the ending
+condition the engine vocabulary test's exception for it records. Agent content stored before an agent carried its answer schema as content, which
 names one of the schemas `build`, `review`, `fix`, or `discovery` and holds no schema content, is current too: it reads and keeps the content
 hash it was stored under, and the daemon validates its answers against the document the release
 shipped under that name, from a frozen map of those four that serves such content and nothing else.
@@ -126,8 +129,9 @@ a second node database and merges across files); Postgres (a server to run for o
 
 ## 6. Transport and trust
 
-Each node exports the events it authored, filtered by replication scope (private never leaves the
-node; fleet goes to the owner's nodes; team goes to the project), as JSONL: one event per line,
+Each node exports the events it authored in each project's tenant, which replicates to the project;
+the node's own tenant, which holds owner-scope and module-scope definitions, is never exported, and
+fleet replication of owner scope to the owner's other nodes is not built. The export is JSONL: one event per line,
 in monthly segment files, on a ref named for the node, `refs/coanda/nodes/<node-id>`. Peers fetch,
 read lines past their last imported sequence, and import idempotently on origin plus sequence. The
 files are a wire format; SQLite is the truth. Events go on the wire once; there are no envelopes
@@ -524,7 +528,7 @@ pure pass-through or an encrypted store-and-forward buffer it cannot read is sti
 
 There are no locks or leases. Contention is settled by hash arbitration, the lowest line hash among claims
 that did not see each other, with a publish-and-fetch round before a node acts on its claim (the claim,
-above); the publish-and-fetch seam and the generation fence stay local to a node.
+above); the publish-and-fetch seam stays local to a node. hall9k's generation fence is not built.
 
 ## 7. Flows, flow runs, triggers, and the interpreter
 
@@ -548,7 +552,9 @@ gates,
 review diff,
 open PR,
 gated merge,
-and rebase (section 14.10). Each step has transitions: a table of answer field equals value,
+rebase,
+checkout,
+and pull-request diff (section 14.10). Each step has transitions: a table of answer field equals value,
 visited fewer than N times, go to step, else pause. Caps are mandatory per transition and per flow
 (budget, spawns); the daemon refuses to load a flow without them. hall9k's task run is one
 flow: build, three reviews, fix, two reviews, fix, until clean or capped. Its plan run is a
@@ -581,9 +587,12 @@ for the project that subscribe to field-set events, as any field-set event does.
 
 A trigger is a definition, drafted, published, scoped, and forked like the others, and a module
 may ship one (decision d97f5f86). It is an event subscription: an event kind plus equality filters,
-data that routes and never computes (decision fa75e412). A parcel entering a stage on this node, a
-schedule tick, a manual start, another flow run's typed outcome, or an external event a module
-reports, such as a PR assigned to a person. A trigger starts a flow run of the flow it names, on a
+data that routes and never computes (decision fa75e412). The event kind a trigger definition names is
+one of three: an external event kind a module reports, such as a PR assigned to a person; a flow run's
+end (`flow-run-ended`); or a pause, through attention (`attention`). A parcel entering a stage starts a
+flow through its type's binding and not through a trigger, so a trigger that names `parcel-entered` is
+refused; a person starts a flow by hand, and a flow follows another's typed outcome by composition, not
+by a trigger. Nothing records a schedule tick. A trigger starts a flow run of the flow it names, on a
 new parcel of a type it names or on the parcel the event names (section 14.4). Once events replicate, a node
 triggers only on its own events or on parcels it holds: on a parcel it holds, whichever node recorded the
 event; on an unclaimed parcel, only an event it recorded; on a parcel another node's claim wins, never; and it
@@ -680,8 +689,8 @@ the ended flow run's id, or the pause's event id, which every node gives them al
 creates records the same name as its origin, so the same cause creates it once on any node, and one created
 on a flow run's end or on a pause also records a derived-from relation to that flow run's parcel and that
 flow run. Subscriptions, the per-project records that created a parcel from an external event before
-triggers were definitions, stay in force: one already in the store, recorded on this node or imported, is still listed and still fires on an external event this node recorded, but no new
-subscription can be recorded. If matching needs judgment, the flow starts with an agent step that
+triggers were definitions, stay in force: one already in the store, recorded on this node or imported, still fires on an external event this node recorded, but no new
+subscription can be recorded, and no surface lists one. If matching needs judgment, the flow starts with an agent step that
 may answer "not for me".
 
 Flows compose: a flow declares a typed outcome (PR opened, report produced, parcels
@@ -748,11 +757,14 @@ bindings: a gate before a transition and a flow after it. Those two extension po
 whole middleware story.
 
 The kernel fixes the meta-model and nothing below it: identity and provenance, claim with hash
-arbitration, placement on a node, budget, and generic relations
+arbitration, budget, and generic relations
 (derived-from,
 blocked-by,
 stacked-on,
-member-of). An epic is member-of with a name. A type declares which types it may
+member-of). Placement on a node is not built. Derived-from and blocked-by are the relation kinds
+built; stacked-on and member-of are named and not yet built. A kind is added when a shipped flow
+consumes it, and adding one needs no rebuild, because a relation stores its kind as text. An epic
+would be member-of with a name, once member-of is built. A type declares which types it may
 derive. A blocked-by holds back the start of the flow a parcel's type binds to the stage it enters:
 while any parcel blocking it at the entry has not released it, the flow waits, and it starts once the last
 of them does. A blocker releases its dependents only on a resolution its type lists as releasing, and on any
@@ -828,10 +840,15 @@ work; publishing needs an owner-role principal. This is how an agent proposes a 
 draft) without it taking effect until a person publishes it. It is not a parcel lifecycle and is not
 called one.
 
-Three scopes, nearest wins by name: project (shared with teammates through the project ledger),
-owner (fleet-replicated to every node and project the owner holds), and module (imported from an
-installed module at install, once per node, read-only, versioned with the module; decision
-836ec405). A customization of a module's definition is a fork that records its base: the definition's
+Three scopes, nearest wins by name: project (held in the project's tenant and shared with teammates
+through the project ledger), owner (the owner's across every project they hold on the node), and module
+(imported from an installed module at install, once per node, read-only, versioned with the module;
+decision 836ec405). Owner-scope and module-scope definitions are held in the node tenant only, which
+never replicates, so an owner-scope definition exists on the node that drafted it alone; fleet
+replication of owner scope to the owner's other nodes is not built. The import refuses a line that
+drafts a definition in module or owner scope (section 6), because no sound peer sends one while those
+scopes live in the node tenant; that refusal would need another look if owner scope ever travels in a
+project ledger. A customization of a module's definition is a fork that records its base: the definition's
 name, the module name and module version, and the base's content hash. The content hash, with the
 name and module, is what identifies the base on another node; the module version is recorded for
 the reader but not matched. One module version can hold more than one content of a definition, and
@@ -976,8 +993,20 @@ and its module and with performing the step again as the lever, so the new spawn
 each skill's current content. Only the content hash is compared, never the module's version. The parcel keeps its stage; its live flow run is where the pause and the lever
 are found, and a resume performs the step again with a new spawn. hall9k's fifteen marker-line
 grammars do not exist. Agent sessions load no MCP server until the structured server shape is
-designed (section 9), so the adapter renders none, and the vendor's own MCP configuration is not
-loaded either.
+designed: drafting or importing an agent that names an MCP server is refused (section 9), so the
+adapter renders none, and the vendor's own MCP configuration is not loaded either.
+
+A confined agent's session (section 9) is given, of its agent's tools, read, search, and edit only,
+never shell or web. Its file tools reach only the flow run's work path and the session's own
+conversation directory, and the tool guard refuses any other tool and any other path. Its environment
+holds only an allowed list of the variables the daemon inherited, such as the path, the home directory,
+the user's name, the temporary directory, and the locale, and it carries no session token, so a
+confined session has no principal to call `coa` with.
+
+A step's prompt as sent and its session's transcript are kept compressed on the node that ran the
+step. The step's event, the agent step's answer or the pause, records the hash of each, and never the
+files themselves, so a file never travels in the ledger; a session source (section 9) gives a later step
+a copy only when it matches the hash.
 
 Spawn takes a credential profile. A node holds named profiles per vendor; a project carries a
 node-local, never-replicated setting naming its profile; a binding may override per agent. For
@@ -1066,10 +1095,14 @@ flow run,
 attention,
 window,
 agent,
+type,
 definition,
 project,
 node,
-and module, with `coa module` for a node's modules, `coa project module` for a project's, and
+daemon,
+record,
+and module, with `coa project module` for a project's modules (a top-level `coa module` for a node's
+modules is not built) and
 `coa definition` for drafting, publishing, and retiring a parcel type, flow, agent, or trigger),
 thin, calls the daemon and starts it when needed; verbs follow the registry. Beside that noun-first rule the CLI has one
 top-level verb, `coa join`, a first-run act like `coa project add`. Sessions talk back through it,
@@ -1202,8 +1235,9 @@ generic" is how a thing that belongs in a module gets into the engine.
 
 - **Mechanism in the engine, policy as data.** When a domain needs something only the engine can
   enforce, the engine gets the mechanism in a form with no domain noun in it, and the module or the
-  definition declares the policy as data. The engine enforces a confined tool set; the software
-  module's discovery agent definition says it is confined. The engine caps the parcels a trigger
+  definition declares the policy as data. The engine enforces a confined tool set, and an agent
+  definition declares it; the software module's discovery agent is the one shipped agent that is
+  confined. The engine caps the parcels a trigger
   creates in an hour; the trigger says the number.
 - **The engine never names a module.** The engine learns what a module brings from its describe
   answer and its definitions. A convenience on a core surface, such as `coa project add` taking a
@@ -1262,8 +1296,9 @@ may bring other capabilities later; steps are not the only verb.
 
 ### 14.3 The contract, core to module
 
-Four calls on the module, over HTTP and JSON on the loopback, with the module's address and a token
-in the environment the way an agent step's session gets its own (`SessionAccess`):
+Seven calls on the module, the seven that `schemas/module/v1/index.json` names (health, describe,
+dispatch, status, stop, feed, and watch), over HTTP and JSON on the loopback, with the module's address
+and a token in the environment the way an agent step's session gets its own (`SessionAccess`):
 
 - **health**: the daemon waits on it after starting the process.
 - **describe**: asked at install and again after every start; the running module's answer is what
@@ -1285,6 +1320,9 @@ in the environment the way an agent step's session gets its own (`SessionAccess`
   dispatching again, which is the executor seam's reattach applied to system steps; on unknown it
   dispatches again under the same id. A person's stop calls stop, and the daemon records nothing, as
   today. Status may carry free-text progress, shown to a person and never routed on.
+- **feed**: a delivery of the core events the module subscribes to (section 14.4, the feed).
+- **watch**: the watch requests for one project, which replace the module's set for that project
+  (section 14.4, watch requests).
 
 Dispatching a step again under the same dispatch id must be safe, and the module, not the daemon,
 guarantees it, because only the module can check the world. This is already practice in the software
@@ -1557,10 +1595,11 @@ artifact as owner-approved, which the record shows. An owner withdraws their own
 recording a revocation event, and their team's nodes stop the module.
 
 **Sharing.** The ledger carries a module's identity, never its bytes (section 6: large artifacts are
-referenced, never events). The switch-on record names module, version, hash, and approval; a node
-fetches the artifact by that record, from the registry for a registry-approved module or from a
+referenced, never events). The switch-on record holds module names only; version, hash, and approval
+are not recorded until install is built in phase 6. Once they are, a node will fetch the artifact by
+that record, from the registry for a registry-approved module or from a
 module ref in the project's own repos (`refs/coanda/modules/<name>/<version>`) for an owner-signed
-one, and refuses an artifact whose hash does not match. Offline, `coa module export` writes the
+one, and refuse an artifact whose hash does not match. Offline, `coa module export` writes the
 artifact directory as a module archive and `coa module install <file>` reads one. "Package" is not a
 Coanda word.
 
@@ -1673,15 +1712,16 @@ the worktree,
 gates,
 open-pr,
 gated-merge,
-and rebase steps and their recorded-heads helper (the review-diff step was added there
-later, never having lived in the daemon), in `Steps/` (before the move they lived
+and rebase steps and their recorded-heads helper (the review-diff, checkout, and pull-request-diff
+steps were added there later, never having lived in the daemon), in `Steps/` (before the move they lived
 in `src/Coanda.Daemon/SystemSteps/`, which now holds only the core steps); the step name list, in
 `SoftwareSteps.cs` (before the move, `src/Coanda.Core/Software/SoftwareSystemSteps.cs`); the shipped
 idea and task types with their lifecycles,
 the build,
 merge,
 discovery,
-and review-on-assignment flows,
+review-on-assignment,
+and rebase flows,
 and the five agents, which were C# in `src/Coanda.Core/Software/` and are now JSON in `definitions/`,
 one file per type, flow, and agent; the GitHub client, in `GitHub/` (before the move,
 `src/Coanda.Daemon/GitHub/`); and the worktree handling, in `Repositories/`: `WorktreeListing`,
@@ -1700,9 +1740,17 @@ no module acts on that end while a step of the flow run may still be running in 
 software half of the project record, the primary branch, build and test commands, and required
 checks, which `src/Coanda.Core/Projects/Project.cs` carried before the move, is now the module's
 replicated settings, named in `SoftwareSettings.cs`, with its GitHub account as a node-local
-credential profile. The task type gains a module-owned repos field. The shipped triggers, starting
-with review requested, have not moved yet: no shipped trigger exists, and triggers as module
-definitions are phase 4 work.
+credential profile. The task type gains a module-owned repos field. The module ships one trigger,
+`rebase-on-base-moved`, in `definitions/triggers/`: it starts the rebase flow on the parcel a
+`software/base-moved` event names. The module records that event for an open parcel whose pull request
+the primary branch has moved ahead of, while it holds a watch for that kind. Its second event kind is
+`software/review-requested`: it records one for each open pull request in one of the project's GitHub repos
+that asks the account the project's GitHub token acts as to review it, while it holds a watch for that
+kind; the event names no parcel, and no shipped trigger starts a flow on it yet. So at this commit the
+module ships five flows (build, merge, discovery, review-on-assignment, and rebase), one trigger
+(`rebase-on-base-moved`), two event kinds (`software/base-moved` and `software/review-requested`), and
+eight steps (worktree, gates, review-diff, open-pr, gated-merge, rebase, checkout, and pull-request-diff);
+no shipped flow uses the pull-request-diff step yet.
 
 What stays core: the system step seam and its nine core steps
 (move-parcel,
@@ -1744,7 +1792,7 @@ when a second language appears.
 
 ### 14.12 Order against the plan (Brian's ruling, 2026-11-04 17:42 EST)
 
-Carve now, wire in phase 5. Coanda is a first version that will replace hall9k, not a prototype, so
+Carve now, wire in phase 6. Coanda is a first version that will replace hall9k, not a prototype, so
 live data accrues from now on and a meta-model cannot be retrofitted under it (section 16); the
 model changes come first and the transport waits.
 
@@ -1762,13 +1810,14 @@ model changes come first and the transport waits.
 3. Phase 4 does the trigger-model work: triggers as definitions a module ships, a trigger that
    targets the parcel an event names, the external id with idempotent event recording, a matching
    event resuming a waiting step; the in-process module reports events through watch requests.
-4. Phase 5 puts the boundary on the wire: module mode, the HTTP and JSON contract, supervision with
+4. Phase 6, platform, puts the boundary on the wire: module mode, the HTTP and JSON contract, supervision with
    backoff and pausing, the feed over the wire, install from the release archive on first run,
    verification against the registry key and the owner's root key, doctor checking modules. Its gate
    is restated: the exit scenario on Windows with the software module installed as a separate
    artifact from the release archive, started and supervised by the daemon, verified against the
    registry key.
-5. After the first version, before any second module: the owner-signed path with per-node
+5. First after the first version, before any module that is not in the release archive (the first
+   version bundles three modules in its release archive): the owner-signed path with per-node
    acceptance, module sharing through a ref, export and install from a file, the credential profile
    commands.
 
@@ -1777,19 +1826,13 @@ three times in one day; supervision faults presenting as product faults; Windows
 twice), and deferring the carve-out with the wire (the tag, the triggers, and the Module principal
 are model changes phases 3 and 4 need).
 
-The two conditions that keep "later" from becoming "never": the phase 5 gate names the artifact and
+The two conditions that keep "later" from becoming "never": the phase 6 gate names the artifact and
 the process, and the adapter is allowed no call the schemas do not define. If either is dropped, the
 surviving case against this direction (the benefit accrues to domains that do not yet exist while
 the cost is paid now) wins.
 
-Note, 2026-11-18: the phase numbers in this section predate the re-phasing of that date, and
-prototype-plan.md section 3 now defines each phase. Phase 3 and the phases before it keep their
-numbers. The trigger-model work this section gives phase 4 is still phase 4, the engine for modules,
-in its shape and mechanism waves. The boundary on the wire that it gives phase 5, and the phase 5
-gate it restates and names in its last paragraph, are now phase 6, platform. The owner-signed path
-that item 5 places "before any second module" now comes first after the first version and before
-any module that is not in the release archive, because the first version bundles three modules in
-its release archive.
+The phase numbers in this section follow the re-phasing of 2026-11-18, which prototype-plan.md
+section 3 records.
 
 ### 14.13 What this unlocks and what it forecloses
 
