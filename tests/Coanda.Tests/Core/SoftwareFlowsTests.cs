@@ -52,7 +52,7 @@ public sealed class SoftwareFlowsTests
             "wait-for-human", "wait-for-external-event", "timer", "emit-outcome", "move-parcel", "derive-parcels", "deliver-to-window",
             "wait-for-derived-parcels", "set-field",
             "software/worktree", "software/gates", "software/review-diff", "software/open-pr", "software/gated-merge", "software/rebase",
-            "software/checkout",
+            "software/checkout", "software/pull-request-diff",
         ];
         Assert.Equivalent(expected, ShippedSystemSteps.Names, strict: true);
     }

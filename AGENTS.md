@@ -58,7 +58,9 @@ code, and `decisions.md` in its worktree carries the binding rules.
 - `src/Coanda.Modules.Software`: the software engineering module: the worktree, gates, review-diff,
   open-pr, gated-merge, and rebase steps, the checkout step (a read-only checkout of the primary branch,
   a detached worktree with no branch, for a flow run that only reads the code, as discovery does), the
-  GitHub client, and the worktrees they act on, which it cuts from
+  pull-request-diff step (a detached checkout of the head of the pull request a parcel names, refused
+  when that head is in another repository, with the pull request's diff and commit log written beside it
+  under `.coanda/` for a reviewer that cannot run git), the GitHub client, and the worktrees they act on, which it cuts from
   the core's clones at the work path each dispatch carries; it makes no clone. It removes a flow run's
   worktree, at the work path the core's flow run view shows, when the module feed delivers that flow
   run's end or stop, and at its start repairs every linked worktree of every clone (the core runs no

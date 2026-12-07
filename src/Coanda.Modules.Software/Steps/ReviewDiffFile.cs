@@ -26,11 +26,17 @@ public static class ReviewDiffFile
     private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
     /// <summary>Writes <paramref name="text"/> as the file in <paramref name="workPath"/>, replacing whatever is there.</summary>
-    public static void Write(string workPath, string text)
+    public static void Write(string workPath, string text) => Write(workPath, FileName, text);
+
+    /// <summary>
+    /// Writes <paramref name="text"/> as the file <paramref name="fileName"/> in <see cref="DirectoryName"/>
+    /// in <paramref name="workPath"/>, replacing whatever is at either path as this file's own write does.
+    /// </summary>
+    public static void Write(string workPath, string fileName, string text)
     {
         string directory = ReplaceLinkedDirectory(workPath);
         Directory.CreateDirectory(directory);
-        string path = Path.Combine(directory, FileName);
+        string path = Path.Combine(directory, fileName);
         File.Delete(path);
         var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
         if (!OperatingSystem.IsWindows())
@@ -44,12 +50,15 @@ public static class ReviewDiffFile
     }
 
     /// <summary>Removes the file from <paramref name="workPath"/>, if anything is there, without deleting through a link.</summary>
-    public static void Remove(string workPath)
+    public static void Remove(string workPath) => Remove(workPath, FileName);
+
+    /// <summary>Removes the file <paramref name="fileName"/> in <see cref="DirectoryName"/> from <paramref name="workPath"/>, if anything is there, without deleting through a link.</summary>
+    public static void Remove(string workPath, string fileName)
     {
         string directory = ReplaceLinkedDirectory(workPath);
         if (Directory.Exists(directory))
         {
-            File.Delete(Path.Combine(directory, FileName));
+            File.Delete(Path.Combine(directory, fileName));
         }
     }
 

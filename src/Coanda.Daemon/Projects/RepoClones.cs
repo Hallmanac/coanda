@@ -31,7 +31,8 @@ public sealed class RepoClones(IDocumentStore store, NodeHome home, ICommandRunn
     /// <c>refs/coanda/nodes/&lt;node&gt;/…</c> on the remote lands at <c>refs/coanda/fetched/nodes/&lt;node&gt;/…</c>.
     /// It is apart from <c>refs/heads/</c>, <c>refs/tags/</c>, <c>refs/remotes/</c>, the
     /// <c>refs/coanda/nodes/</c> this node writes its own ledger refs under, and the module's
-    /// <c>refs/coanda/rebase/</c>, so a fetch never moves a ref this node writes and no branch maps onto it.
+    /// <c>refs/coanda/rebase/</c> and <c>refs/coanda/pull-requests/</c>, so a fetch never moves a ref this
+    /// node writes and no branch maps onto it.
     /// </summary>
     public const string LedgerNamespace = "refs/coanda/fetched/nodes/";
 

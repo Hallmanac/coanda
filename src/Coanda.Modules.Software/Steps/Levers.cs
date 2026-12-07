@@ -29,6 +29,13 @@ public static class Levers
         $"Stop the flow run; performing step '{step}' again would find no '{SoftwareSettings.ReposField}' field to name the repo by and pause the same way, while a task that keeps a type version declaring the field, created under it or migrated onto it (coa parcel migrate), can name it.";
 
     /// <summary>
+    /// Names the way out of a flow run whose pull request's head is in a repository other than the one the
+    /// parcel works in: a pull request's head repository never changes, so performing the step again refuses it the same way.
+    /// </summary>
+    public static string HeadElsewhere(string step) =>
+        $"Stop the flow run; the pull request's head is in another repository, which never changes, so performing step '{step}' again would refuse it the same way.";
+
+    /// <summary>
     /// Names the way out of a flow run in a project with no repos: no command adds a repo to a registered
     /// project, so nothing can give the step a repo to act on, and the flow run is stopped.
     /// </summary>

@@ -35,6 +35,29 @@ public abstract record ReadOnlyCheckout
     public sealed record Refused(string Reason) : ReadOnlyCheckout;
 }
 
+/// <summary>What checking a pull request's head out for review came to: ready with its diff and log, or refused with a reason.</summary>
+public abstract record PullRequestCheckout
+{
+    private PullRequestCheckout()
+    {
+    }
+
+    /// <summary>
+    /// The flow run's work path is a worktree with a detached head at <paramref name="Head"/>, on no branch;
+    /// <paramref name="Diff"/> is the diff from <paramref name="Base"/>, the merge base of that head and the
+    /// pull request's base branch as just fetched, to the head, and <paramref name="Log"/> lists the commits
+    /// reachable from the head and not from that merge base (<see cref="ProjectClones.PullRequestLogFormat"/>).
+    /// </summary>
+    public sealed record Ready(string Head, string Base, string Diff, string Log) : PullRequestCheckout;
+
+    /// <summary>
+    /// No diff or log was produced, for <paramref name="Reason"/>. No worktree is left at the work path,
+    /// unless the reason is a clone the module cannot use, a worktree on a branch at the work path, which is
+    /// left as it is, or a diff or log that could not be produced from the checkout made.
+    /// </summary>
+    public sealed record Refused(string Reason) : PullRequestCheckout;
+}
+
 /// <summary>What pushing a flow run's branch came to: pushed at a head, or not pushed, for one of three reasons.</summary>
 public abstract record Push
 {
@@ -476,13 +499,209 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
             return new ReadOnlyCheckout.Refused(tracksCoanda);
         }
 
+        await WriteCheckoutAsync(clone, workPath, tip, unhooked, [], cancellationToken);
+        return new ReadOnlyCheckout.Ready(tip);
+    }
+
+    /// <summary>
+    /// Adds a worktree of the clone at <paramref name="workPath"/> with a detached head at
+    /// <paramref name="tip"/>, a commit the clone already holds, locked as <see cref="PopulatingReason"/>
+    /// until its files are all written. Every command runs under <paramref name="unhooked"/>, and the command
+    /// that writes the files runs with every configured filter driver emptied and with
+    /// <paramref name="writing"/> besides.
+    /// </summary>
+    private async Task WriteCheckoutAsync(
+        string clone,
+        string workPath,
+        string tip,
+        IReadOnlyDictionary<string, string> unhooked,
+        IReadOnlyList<(string Key, string Value)> writing,
+        CancellationToken cancellationToken)
+    {
         await git.RunAsync(
             Git.Against(clone, "worktree", "add", "--quiet", "--detach", "--no-checkout", "--lock", "--reason", PopulatingReason, workPath, tip) with { Environment = unhooked },
             cancellationToken);
         IReadOnlyDictionary<string, string> unfiltered = await UnfilteredEnvironmentAsync(workPath, unhooked, cancellationToken);
-        await git.RunAsync(Git.In(workPath, "read-tree", "--reset", "-u", "--no-recurse-submodules", tip) with { Environment = unfiltered }, cancellationToken);
+        await git.RunAsync(
+            Git.In(workPath, "read-tree", "--reset", "-u", "--no-recurse-submodules", tip) with { Environment = WithSettings(unfiltered, writing) },
+            cancellationToken);
         await git.RunAsync(Git.Against(clone, "worktree", "unlock", workPath) with { Environment = unhooked }, cancellationToken);
-        return new ReadOnlyCheckout.Ready(tip);
+    }
+
+    /// <summary>
+    /// The ref namespace in the node's clone that <see cref="CheckOutPullRequestAsync"/> fetches a pull
+    /// request's head and base branch into, which no other step reads.
+    /// </summary>
+    public static string PullRequestRefsOf(int number) => $"refs/coanda/pull-requests/{number}";
+
+    /// <summary>
+    /// The <c>git log</c> format of the log <see cref="CheckOutPullRequestAsync"/> produces. Each commit is
+    /// a record of a line <c>commit &lt;full commit id&gt;</c>, a line <c>author &lt;name&gt; &lt;&lt;email&gt;&gt;</c>,
+    /// a line <c>date &lt;author date in strict ISO 8601&gt;</c>, an empty line, and then every line of the
+    /// commit's full message indented by four spaces, an empty line of the message included; an empty line
+    /// ends the record. Only a record's first line starts with <c>commit </c> at the start of a line, since
+    /// every message line is indented.
+    /// </summary>
+    public const string PullRequestLogFormat = "commit %H%nauthor %an <%ae>%ndate %aI%n%n%w(0,4,4)%B%w(0,0,0)";
+
+    /// <summary>
+    /// Makes the flow run's work path, <paramref name="workPath"/>, a worktree of the clone of
+    /// <paramref name="repo"/> with a detached head at <paramref name="head"/>, the head GitHub reported for
+    /// pull request <paramref name="number"/>, and produces the pull request's diff and log from it. The head is
+    /// fetched by <c>refs/pull/&lt;number&gt;/head</c>, the ref GitHub keeps for the pull request on the
+    /// repository it targets, and the base branch <paramref name="baseBranch"/> beside it, both into
+    /// <see cref="PullRequestRefsOf"/> and nowhere else: the fetch writes no remote-tracking ref, no
+    /// <c>FETCH_HEAD</c>, and prunes nothing. A fetched head other than <paramref name="head"/> means the pull
+    /// request moved since it was inspected, and is refused. A commit that tracks <c>.coanda</c> in any
+    /// letter case, or files under it, is refused as <see cref="CheckOutPrimaryAsync"/> refuses one.
+    /// </summary>
+    /// <remarks>
+    /// Every git command runs under <see cref="UnhookedEnvironment"/>, and the files are written as
+    /// <see cref="CheckOutPrimaryAsync"/> writes them, with no filter run, and with <c>core.symlinks</c> false,
+    /// so a symbolic link the head tracks is written as a plain file holding the link's target. A work path
+    /// that already holds a fully written detached checkout at <paramref name="head"/> keeps it; one holding a
+    /// worktree on a branch is refused and left as it is; any other entry there is removed before the
+    /// checkout is made, and whenever the method refuses before a checkout is made, so no checkout of another
+    /// commit is ever left standing for this one. The diff runs from the merge base to the head with no color, no
+    /// external diff driver, no textconv, and <c>a/</c> and <c>b/</c> prefixes; the log lists, newest first
+    /// with no parent before its children, every commit reachable from the head and not from that merge base,
+    /// merges included, in <see cref="PullRequestLogFormat"/>, re-encoded as UTF-8, with no signature
+    /// shown and no mailmap applied. A base branch name the module does not act on (<see cref="Accepts"/>), a
+    /// repo with no usable clone, a fetch that fails, no merge base, and a diff or log that fails or prints more
+    /// than the runner keeps each come to <see cref="PullRequestCheckout.Refused"/>; any other failing git
+    /// command throws <see cref="GitCommandException"/>. Every command runs in the clone's one turn at git.
+    /// </remarks>
+    public async Task<PullRequestCheckout> CheckOutPullRequestAsync(
+        string project,
+        string repo,
+        int number,
+        string head,
+        string baseBranch,
+        string workPath,
+        CancellationToken cancellationToken)
+    {
+        string clone = RepoLayout.ClonePath(homePath, project, repo);
+        string named = $"pull request #{number}";
+        string headRef = $"{PullRequestRefsOf(number)}/head";
+        string baseRef = $"{PullRequestRefsOf(number)}/base";
+        using Held held = await LockAsync(clone, cancellationToken);
+        IReadOnlyDictionary<string, string> unhooked = UnhookedEnvironment(clone);
+        if (await UnusableAsync(project, repo, unhooked, cancellationToken) is { } unusable)
+        {
+            return new PullRequestCheckout.Refused(unusable);
+        }
+
+        EnsureExcluded(clone);
+        ListedWorktree? here = (await ListAsync(clone, unhooked, cancellationToken)).FirstOrDefault(w => !w.Bare && RealPath.Same(w.Path, workPath));
+        if (here is { Stale: false, Branch: { } branch })
+        {
+            return new PullRequestCheckout.Refused(
+                $"The work path {workPath} already holds a worktree of the node's clone of repo '{repo}' of project '{project}' on {branch}, which is no checkout of a pull request, so none is made there.");
+        }
+
+        if (!await AcceptsAsync(clone, baseBranch, unhooked, cancellationToken))
+        {
+            return await RefuseAsync(
+                $"{named} targets a base branch whose name the step does not act on: a name read from GitHub must pass git check-ref-format --branch and hold only ASCII letters, digits, '.', '_', '-', and '/'.");
+        }
+
+        // An empty --refmap keeps git from also updating the remote-tracking ref the clone's configured
+        // refspec maps a fetched branch to, which a pull request's base, a parcel's branch say, may have.
+        CommandLine fetch = Git.Against(
+            clone,
+            "fetch", "--no-tags", "--quiet", "--no-write-fetch-head", "--no-prune", "--refmap=", Git.Remote,
+            $"+refs/pull/{number}/head:{headRef}",
+            $"+refs/heads/{baseBranch}:{baseRef}") with { Environment = unhooked };
+        CommandResult fetched = await git.TryRunAsync(fetch, cancellationToken);
+        if (fetched is not { Succeeded: true, Truncated: false })
+        {
+            return await RefuseAsync(
+                $"{named} could not be fetched from the remote of the node's clone of repo '{repo}' of project '{project}': {new GitCommandException(fetch, fetched).Message}");
+        }
+
+        string tip = await CommitOfAsync(headRef);
+        if (!string.Equals(tip, head, StringComparison.OrdinalIgnoreCase))
+        {
+            return await RefuseAsync(
+                $"{named} moved after it was inspected: GitHub reported its head as {head}, and refs/pull/{number}/head fetched as {(tip.Length == 0 ? "no commit" : tip)}.");
+        }
+
+        if (await CoandaRefusalAsync(clone, tip, $"{named}'s head", unhooked, cancellationToken) is { } tracksCoanda)
+        {
+            return await RefuseAsync(tracksCoanda);
+        }
+
+        bool kept = here is { Stale: false, Locked: null, Branch: null, Head: { } checkedOut }
+            && string.Equals(checkedOut, tip, StringComparison.Ordinal);
+        if (!kept)
+        {
+            if (here is not null)
+            {
+                await RemoveEntryAsync(clone, here, unhooked, cancellationToken);
+            }
+
+            await WriteCheckoutAsync(clone, workPath, tip, unhooked, [("core.symlinks", "false")], cancellationToken);
+        }
+
+        try
+        {
+            string onto = await CommitOfAsync(baseRef);
+            CommandLine mergeBase = Git.Against(clone, "merge-base", tip, onto) with { Environment = unhooked };
+            CommandResult based = await git.TryRunAsync(mergeBase, cancellationToken);
+            string from = based.StandardOutput.Trim();
+            if (based is { ExitCode: 1, StandardError.Length: 0 })
+            {
+                return new PullRequestCheckout.Refused(
+                    $"the head of {named}, {tip}, and its base branch {baseBranch}, at {onto}, share no commit, so there is no merge base to diff from.");
+            }
+
+            if (based is not { Succeeded: true, Truncated: false } || from.Length == 0)
+            {
+                return new PullRequestCheckout.Refused(based.Succeeded
+                    ? $"{mergeBase.Display} named no commit."
+                    : new GitCommandException(mergeBase, based).Message);
+            }
+
+            string diff = await git.RunAsync(
+                Git.Against(clone, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", from, tip) with { Environment = unhooked },
+                cancellationToken);
+            string log = await git.RunAsync(
+                Git.Against(
+                    clone,
+                    "log", "--no-color", "--no-show-signature", "--no-mailmap", "--encoding=UTF-8", "--date-order",
+                    $"--format={PullRequestLogFormat}", tip, $"^{from}", "--") with { Environment = unhooked },
+                cancellationToken);
+            return new PullRequestCheckout.Ready(tip, from, diff, log);
+        }
+        catch (GitCommandException failed)
+        {
+            return new PullRequestCheckout.Refused(failed.Message);
+        }
+        catch (CommandNotStartedException unstarted)
+        {
+            return new PullRequestCheckout.Refused(OutputText.Redact(unstarted.Message));
+        }
+
+        async Task<string> CommitOfAsync(string reference)
+        {
+            CommandResult resolved = await git.TryRunAsync(
+                Git.Against(clone, "rev-parse", "--verify", "--quiet", $"{reference}^{{commit}}") with { Environment = unhooked },
+                cancellationToken);
+            return resolved.Succeeded
+                ? resolved.StandardOutput.Trim()
+                : string.Empty;
+        }
+
+        // Removes whatever entry the work path holds, so no checkout of another commit stands for this one.
+        async Task<PullRequestCheckout> RefuseAsync(string reason)
+        {
+            if (here is not null)
+            {
+                await RemoveEntryAsync(clone, here, unhooked, cancellationToken);
+            }
+
+            return new PullRequestCheckout.Refused(reason);
+        }
     }
 
     /// <summary>
@@ -490,14 +709,18 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
     /// may be: it tracks <c>.coanda</c> in any letter case, or files under it, where the daemon keeps
     /// its own files at a worktree's root.
     /// </summary>
-    private async Task<string?> CoandaRefusalAsync(string clone, string tip, string from, CancellationToken cancellationToken)
+    private async Task<string?> CoandaRefusalAsync(string clone, string tip, string from, CancellationToken cancellationToken) =>
+        await CoandaRefusalAsync(clone, tip, from, Git.Environment, cancellationToken);
+
+    /// <summary><see cref="CoandaRefusalAsync(string, string, string, CancellationToken)"/>, with its commands run under <paramref name="environment"/>.</summary>
+    private async Task<string?> CoandaRefusalAsync(string clone, string tip, string from, IReadOnlyDictionary<string, string> environment, CancellationToken cancellationToken)
     {
         // A path that differs from .coanda only in case is the same directory on a filesystem that
         // ignores case, the default on macOS and Windows, and git matches a pathspec's case exactly
         // whatever core.ignorecase says. So the commit's root entries are listed and compared without
         // regard to case, and only those that match are listed again for the paths under them.
         // -z lists each path verbatim, where the default quotes a path holding anything unusual.
-        string root = await git.RunAsync(Git.Against(clone, "ls-tree", "-z", "--name-only", tip), cancellationToken);
+        string root = await git.RunAsync(Git.Against(clone, "ls-tree", "-z", "--name-only", tip) with { Environment = environment }, cancellationToken);
         string[] matching = [.. root.Split('\0', StringSplitOptions.RemoveEmptyEntries).Where(n => string.Equals(n, ".coanda", StringComparison.OrdinalIgnoreCase))];
         if (matching.Length == 0)
         {
@@ -506,7 +729,7 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
 
         // A match the commit tracks as a file, a symbolic link or a submodule is listed as itself;
         // a directory, as the files under it.
-        string tracked = await git.RunAsync(Git.Against(clone, ["ls-tree", "-r", "-z", "--name-only", tip, "--", .. matching]), cancellationToken);
+        string tracked = await git.RunAsync(Git.Against(clone, ["ls-tree", "-r", "-z", "--name-only", tip, "--", .. matching]) with { Environment = environment }, cancellationToken);
         string[] paths = tracked.Split('\0', StringSplitOptions.RemoveEmptyEntries);
         string[] underCoanda = paths.Length > 0 ? paths : matching;
         return $"Commit {tip} of {from} tracks .coanda, in any letter case, or files under it, where the daemon keeps its own files at a worktree's root, so no worktree is made from it: {string.Join(", ", underCoanda)}.";
@@ -1082,9 +1305,12 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
     public static bool Accepts(string branch) =>
         branch.Length > 0 && branch.All(c => c is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '.' or '_' or '-' or '/');
 
-    private async Task<bool> AcceptsAsync(string clone, string branch, CancellationToken cancellationToken) =>
+    private Task<bool> AcceptsAsync(string clone, string branch, CancellationToken cancellationToken) =>
+        AcceptsAsync(clone, branch, Git.Environment, cancellationToken);
+
+    private async Task<bool> AcceptsAsync(string clone, string branch, IReadOnlyDictionary<string, string> environment, CancellationToken cancellationToken) =>
         Accepts(branch)
-        && (await git.TryRunAsync(Git.Against(clone, "check-ref-format", "--branch", branch), cancellationToken)).Succeeded;
+        && (await git.TryRunAsync(Git.Against(clone, "check-ref-format", "--branch", branch) with { Environment = environment }, cancellationToken)).Succeeded;
 
     /// <summary>
     /// Why the module cannot use the core's clone of the repo <paramref name="target"/> acts on, or null
@@ -1094,7 +1320,10 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
     public Task<string?> UnusableAsync(RepoTarget target, CancellationToken cancellationToken) =>
         UnusableAsync(target.Project, target.Repo, cancellationToken);
 
-    private async Task<string?> UnusableAsync(string project, string repo, CancellationToken cancellationToken)
+    private Task<string?> UnusableAsync(string project, string repo, CancellationToken cancellationToken) =>
+        UnusableAsync(project, repo, Git.Environment, cancellationToken);
+
+    private async Task<string?> UnusableAsync(string project, string repo, IReadOnlyDictionary<string, string> environment, CancellationToken cancellationToken)
     {
         string clone = RepoLayout.ClonePath(homePath, project, repo);
         if (!Directory.Exists(clone) && !File.Exists(clone))
@@ -1102,7 +1331,7 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
             return $"the node holds no clone of repo '{repo}' of project '{project}' at {clone}, where the daemon makes it; the next daemon start makes it there.";
         }
 
-        CommandResult check = await git.TryRunAsync(Git.Against(clone, "rev-parse", "--is-bare-repository"), cancellationToken);
+        CommandResult check = await git.TryRunAsync(Git.Against(clone, "rev-parse", "--is-bare-repository") with { Environment = environment }, cancellationToken);
         return check.Succeeded
             ? null
             : $"{clone} is where the node keeps its clone of repo '{repo}' of project '{project}', and git does not recognize what is there as a repository; move it aside, and the next daemon start makes the clone there.";
@@ -1223,8 +1452,11 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
         Diverged,
     }
 
-    private async Task<IReadOnlyList<ListedWorktree>> ListAsync(string clone, CancellationToken cancellationToken) =>
-        ListedWorktree.Parse(await git.RunAsync(Git.Against(clone, "worktree", "list", "--porcelain"), cancellationToken));
+    private Task<IReadOnlyList<ListedWorktree>> ListAsync(string clone, CancellationToken cancellationToken) =>
+        ListAsync(clone, Git.Environment, cancellationToken);
+
+    private async Task<IReadOnlyList<ListedWorktree>> ListAsync(string clone, IReadOnlyDictionary<string, string> environment, CancellationToken cancellationToken) =>
+        ListedWorktree.Parse(await git.RunAsync(Git.Against(clone, "worktree", "list", "--porcelain") with { Environment = environment }, cancellationToken));
 
     /// <summary>Removes a listed worktree after logging the paths of the uncommitted changes in it that the removal discards.</summary>
     private async Task DiscardAsync(string clone, ListedWorktree entry, Guid flowRunId, CancellationToken cancellationToken)
@@ -1261,21 +1493,25 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
     /// all git keeps of it, after it is unlocked when locked; any other is removed forcibly, its
     /// uncommitted changes and a lock included.
     /// </summary>
-    private async Task RemoveEntryAsync(string clone, ListedWorktree entry, CancellationToken cancellationToken)
+    private Task RemoveEntryAsync(string clone, ListedWorktree entry, CancellationToken cancellationToken) =>
+        RemoveEntryAsync(clone, entry, Git.Environment, cancellationToken);
+
+    /// <summary><see cref="RemoveEntryAsync(string, ListedWorktree, CancellationToken)"/>, with its commands run under <paramref name="environment"/>.</summary>
+    private async Task RemoveEntryAsync(string clone, ListedWorktree entry, IReadOnlyDictionary<string, string> environment, CancellationToken cancellationToken)
     {
         bool gone = entry.Prunable || entry.Locked is not null && !Directory.Exists(entry.Path);
         if (!gone)
         {
-            await git.RunAsync(Git.Against(clone, "worktree", "remove", "--force", "--force", entry.Path), cancellationToken);
+            await git.RunAsync(Git.Against(clone, "worktree", "remove", "--force", "--force", entry.Path) with { Environment = environment }, cancellationToken);
             return;
         }
 
         if (entry.Locked is not null)
         {
-            await git.RunAsync(Git.Against(clone, "worktree", "unlock", entry.Path), cancellationToken);
+            await git.RunAsync(Git.Against(clone, "worktree", "unlock", entry.Path) with { Environment = environment }, cancellationToken);
         }
 
-        await git.RunAsync(Git.Against(clone, "worktree", "prune"), cancellationToken);
+        await git.RunAsync(Git.Against(clone, "worktree", "prune") with { Environment = environment }, cancellationToken);
     }
 
     private static IEnumerable<string> Lines(string text) =>

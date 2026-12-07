@@ -50,12 +50,12 @@ public sealed class SoftwareDescribeTests
     }
 
     [Fact]
-    public void The_answer_lists_the_seven_steps_each_with_an_argument_and_a_result_schema_and_the_settings_schema()
+    public void The_answer_lists_the_eight_steps_each_with_an_argument_and_a_result_schema_and_the_settings_schema()
     {
         DescribeAnswer answer = SoftwareDescribe.Answer;
 
         Assert.Equal(
-            ["software/worktree", "software/gates", "software/review-diff", "software/open-pr", "software/gated-merge", "software/rebase", "software/checkout"],
+            ["software/worktree", "software/gates", "software/review-diff", "software/open-pr", "software/gated-merge", "software/rebase", "software/checkout", "software/pull-request-diff"],
             answer.Steps.Select(s => s.Name));
         Assert.All(answer.Steps, step =>
         {
@@ -76,7 +76,8 @@ public sealed class SoftwareDescribeTests
             .Where(s => s.SystemStep is { } name && !CoreSystemSteps.All.Contains(name))];
 
         Assert.NotEmpty(software);
-        Assert.Equivalent(SoftwareSteps.All, software.Select(s => s.SystemStep).Distinct());
+        // no shipped flow names the pull request diff step yet; the review-on-assignment flow will
+        Assert.Equivalent(SoftwareSteps.All.Where(s => s != SoftwareSteps.PullRequestDiff), software.Select(s => s.SystemStep).Distinct());
         foreach (FlowStep step in software)
         {
             StepDescription description = described[step.SystemStep ?? string.Empty];
@@ -106,6 +107,22 @@ public sealed class SoftwareDescribeTests
     public async Task The_checkout_result_names_the_commit_it_checked_out_and_no_branch_or_the_reason_it_made_none(string result, bool accepted)
     {
         StepDescription described = SoftwareDescribe.Answer.Steps.Single(s => s.Name == SoftwareSteps.Checkout);
+        JsonSchema schema = await JsonSchema.FromJsonAsync(described.ResultSchema.GetRawText(), None);
+
+        Assert.Equal(accepted, schema.Validate(result).Count == 0);
+    }
+
+    [Theory]
+    [InlineData("""{ "verdict": "done", "systemStep": "software/pull-request-diff", "pull-request": 7, "head": "abc", "base": "def" }""", true)]
+    [InlineData("""{ "verdict": "done", "systemStep": "software/pull-request-diff", "pull-request": "7", "head": "abc", "base": "def" }""", false)]
+    [InlineData("""{ "verdict": "done", "systemStep": "software/pull-request-diff", "pull-request": 0, "head": "abc", "base": "def" }""", false)]
+    [InlineData("""{ "verdict": "done", "systemStep": "software/pull-request-diff", "head": "abc", "base": "def" }""", false)]
+    [InlineData("""{ "verdict": "done", "systemStep": "software/pull-request-diff", "pull-request": 7, "head": "abc" }""", false)]
+    [InlineData("""{ "verdict": "done", "systemStep": "software/pull-request-diff", "pull-request": 7, "head": "abc", "base": "def", "reason": "both" }""", false)]
+    [InlineData("""{ "verdict": "failed", "systemStep": "software/pull-request-diff", "pull-request": 7, "head": "abc", "base": "def" }""", false)]
+    public async Task The_pull_request_diff_result_names_the_pull_request_the_head_it_checked_out_and_the_base_it_diffed_from(string result, bool accepted)
+    {
+        StepDescription described = SoftwareDescribe.Answer.Steps.Single(s => s.Name == SoftwareSteps.PullRequestDiff);
         JsonSchema schema = await JsonSchema.FromJsonAsync(described.ResultSchema.GetRawText(), None);
 
         Assert.Equal(accepted, schema.Validate(result).Count == 0);
