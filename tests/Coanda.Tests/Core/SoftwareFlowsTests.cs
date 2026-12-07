@@ -35,9 +35,9 @@ public sealed class SoftwareFlowsTests
     }
 
     [Fact]
-    public void The_five_shipped_flows_pass_validation_with_the_known_system_step_names()
+    public void The_six_shipped_flows_pass_validation_with_the_known_system_step_names()
     {
-        Assert.Equal(["build", "merge", "rebase", "discovery", "review-on-assignment"], SoftwareFlows.All.Select(f => f.Name));
+        Assert.Equal(["build", "merge", "rebase", "discovery", "review-on-assignment", "refine"], SoftwareFlows.All.Select(f => f.Name));
         foreach (Flow flow in SoftwareFlows.All)
         {
             flow.Validate(ShippedSystemSteps.Names);
@@ -67,6 +67,7 @@ public sealed class SoftwareFlowsTests
             ("rebase", "task", "rebased", ["rebased"]),
             ("discovery", "idea", "parcels-derived", ["carried-forward", "parcels-derived", "stopped"]),
             ("review-on-assignment", "task", "report-produced", ["report-produced"]),
+            ("refine", "task", "refined", ["needs-work", "refined"]),
         ];
 
         foreach ((string name, string accepts, string outcome, string[] endsWith) in expected)
@@ -456,10 +457,43 @@ public sealed class SoftwareFlowsTests
     }
 
     [Fact]
+    public void The_refine_flow_checks_the_task_out_read_only_then_runs_the_refine_agent_with_the_tasks_brief_and_origin_and_ends_on_either_verdict()
+    {
+        Flow refine = SoftwareFlows.Refine;
+
+        Assert.Equal(["checkout", "refine"], refine.Steps.Select(s => s.Name));
+        Assert.Equal(SoftwareSteps.Checkout, refine.First!.SystemStep);
+        Assert.Equal("refine", Next(refine, "checkout", "done"));
+
+        FlowStep step = refine.Step("refine")!;
+        Assert.Equal(("refine", "refine"), (step.Agent, step.AnswerSchema));
+        Assert.Equal(["objective", "criteria", "non-goals"], step.Fields);
+        Assert.Equal([new FlowSource { Origin = true }], step.Sources);
+
+        // ready ends with the flow's own outcome, refined, and not-ready with needs-work
+        FlowTransition ready = step.Transitions.Single(t => t.Value.GetString() == "ready");
+        FlowTransition notReady = step.Transitions.Single(t => t.Value.GetString() == "not-ready");
+        Assert.Equal((Flow.End, null, "refined"), (ready.Target, ready.Outcome, refine.Outcome));
+        Assert.Equal((Flow.End, "needs-work"), (notReady.Target, notReady.Outcome));
+        Assert.Equal(["ready", "not-ready"], step.Transitions.Select(t => t.Value.GetString()));
+
+        // the flow run leaves the task where it is and its brief as written
+        Assert.DoesNotContain(refine.Steps, s => s.SystemStep is CoreSystemSteps.MoveParcel or CoreSystemSteps.SetField or CoreSystemSteps.WaitForHuman);
+        Assert.Null(refine.Follow);
+    }
+
+    [Fact]
+    public void The_refine_flow_states_the_budget_and_spawn_cap_the_discovery_flow_states()
+    {
+        Assert.Equal((SoftwareFlows.Discovery.Budget, SoftwareFlows.Discovery.SpawnCap), (SoftwareFlows.Refine.Budget, SoftwareFlows.Refine.SpawnCap));
+        Assert.Equal((5m, 3), (SoftwareFlows.Refine.Budget, SoftwareFlows.Refine.SpawnCap));
+    }
+
+    [Fact]
     public void Every_shipped_flow_declares_a_budget_and_a_spawn_cap_and_hashes_distinctly()
     {
         Assert.All(SoftwareFlows.All, f => Assert.True(f.Budget > 0 && f.SpawnCap > 0));
-        Assert.Equal(5, SoftwareFlows.All.Select(f => f.Hash).Distinct().Count());
+        Assert.Equal(SoftwareFlows.All.Count, SoftwareFlows.All.Select(f => f.Hash).Distinct().Count());
         Assert.Equal(SoftwareFlows.All.Select(f => f.Hash), SoftwareDefinitions.Flows.Select(d => d.ContentHash));
     }
 

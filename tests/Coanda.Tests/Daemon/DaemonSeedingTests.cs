@@ -133,7 +133,7 @@ public sealed class DaemonSeedingTests
     }
 
     [Fact]
-    public async Task The_flow_list_endpoint_returns_exactly_the_five_shipped_flows_on_a_fresh_node_home()
+    public async Task The_flow_list_endpoint_returns_exactly_the_six_shipped_flows_on_a_fresh_node_home()
     {
         using var temp = new TemporaryHome();
 
@@ -142,7 +142,7 @@ public sealed class DaemonSeedingTests
             List<FlowView> flows = await FlowsAsync(client, "alpha");
 
             Assert.Equal(SoftwareFlows.All.OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase).Select(f => (f.Name, 1, f.Hash)), flows.Select(f => (f.Name, f.Version, f.Hash)));
-            Assert.Equivalent(new[] { "build", "merge", "rebase", "discovery", "review-on-assignment" }, flows.Select(f => f.Name), strict: true);
+            Assert.Equivalent(new[] { "build", "merge", "rebase", "discovery", "review-on-assignment", "refine" }, flows.Select(f => f.Name), strict: true);
 
             DomainException exception = await Assert.ThrowsAsync<DomainException>(() => client.GetAsync<List<FlowView>>("/flows?project=_node", CancellationToken.None));
             Assert.Contains("reserved for node-level records", exception.Message, StringComparison.Ordinal);
@@ -303,6 +303,7 @@ public sealed class DaemonSeedingTests
                 ("rebase", 1, "fcea4a4c035a0144"),
                 ("discovery", 1, "bbd29ddf11661414"),
                 ("review-on-assignment", 1, "fabaabb2eb82ff10"),
+                ("refine", 1, "234c40c4476b19d7"),
             },
             flows.Where(d => d.Name != "merge").Select(d => (d.Name, d.VersionNumber, d.ContentHash)),
             strict: true);
@@ -344,6 +345,7 @@ public sealed class DaemonSeedingTests
                 ("merge", 1, MergeHash),
                 ("rebase", 1, "fcea4a4c035a0144"),
                 ("review-on-assignment", 1, "fabaabb2eb82ff10"),
+                ("refine", 1, "234c40c4476b19d7"),
             },
             flows.Where(d => d.Name != "discovery").Select(d => (d.Name, d.VersionNumber, d.ContentHash)),
             strict: true);
@@ -385,8 +387,9 @@ public sealed class DaemonSeedingTests
 
     /// <summary>
     /// A store that holds the discovery agent as main shipped it before its confinement, unconfined with the
-    /// web tool, publishes the shipped one as its next version on the import a start performs, and the other
-    /// four agents keep their hashes. A store that also holds it as first confined, before its persona
+    /// web tool, publishes the shipped one as its next version on the import a start performs, the other
+    /// four agents it held keep their hashes, and the refine agent and the window, which it did not hold,
+    /// arrive as their first versions. A store that also holds it as first confined, before its persona
     /// described the checkout, as a node that ran that build does, publishes it as the version after that,
     /// and so does a store whose latest discovery version is the agent as it shipped before each task it
     /// proposes carried its fields.
@@ -437,7 +440,8 @@ public sealed class DaemonSeedingTests
                 ("reviewer-adversarial", 1, "282d8d44b1c51255"),
                 ("reviewer-conformance", 1, "8a5e994ba08f9e6f"),
                 ("fix", 1, "6052573ca3d9be35"),
-                // the window, which the store did not hold, as its first version
+                // the refine agent and the window, which the store did not hold, as their first versions
+                ("refine", 1, "6d6d2cefd88acea0"),
                 ("window", 1, "c72aa8e2c6021fb7"),
             },
             agents.Where(d => d.Name != "discovery").Select(d => (d.Name, d.VersionNumber, d.ContentHash)),

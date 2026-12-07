@@ -10,9 +10,9 @@ namespace Coanda.Tests.Core;
 public sealed class SoftwareAgentsTests
 {
     [Fact]
-    public void The_six_shipped_agents_exist_and_pass_validation()
+    public void The_seven_shipped_agents_exist_and_pass_validation()
     {
-        Assert.Equal(["build", "reviewer-adversarial", "reviewer-conformance", "fix", "discovery", "window"], SoftwareAgents.All.Select(a => a.Name));
+        Assert.Equal(["build", "reviewer-adversarial", "reviewer-conformance", "fix", "discovery", "refine", "window"], SoftwareAgents.All.Select(a => a.Name));
         foreach (AgentDefinition agent in SoftwareAgents.All)
         {
             Exception? refusal = Record.Exception(agent.Validate);
@@ -21,9 +21,9 @@ public sealed class SoftwareAgentsTests
     }
 
     [Fact]
-    public void The_discovery_agent_alone_declares_itself_confined_and_holds_only_the_read_and_search_tools()
+    public void The_discovery_and_refine_agents_alone_declare_themselves_confined_and_hold_only_the_read_and_search_tools()
     {
-        foreach (AgentDefinition agent in SoftwareAgents.All.Where(a => a.Name != "discovery"))
+        foreach (AgentDefinition agent in SoftwareAgents.All.Where(a => a.Name is not ("discovery" or "refine")))
         {
             Assert.False(agent.Confined, agent.Name);
             Assert.DoesNotContain("Confined", SoftwareDefinitions.Read("agents", agent.Name), StringComparison.Ordinal);
@@ -35,6 +35,11 @@ public sealed class SoftwareAgentsTests
         Assert.Contains("\"Confined\": true", SoftwareDefinitions.Read("agents", "discovery"), StringComparison.Ordinal);
         // so the adapter offers its session only the file reading tools, with no shell and no web tool
         Assert.Equal(["Read", "Glob", "Grep"], ClaudeCodeInvocation.ToolsOf(SoftwareAgents.Discovery));
+        // the refine agent reads a checkout of the task's repo the same way, and is held to the same tools
+        Assert.True(SoftwareAgents.Refine.Confined);
+        Assert.Equal(["read", "search"], SoftwareAgents.Refine.Tools);
+        Assert.Contains("\"Confined\": true", SoftwareDefinitions.Read("agents", "refine"), StringComparison.Ordinal);
+        Assert.Equal(["Read", "Glob", "Grep"], ClaudeCodeInvocation.ToolsOf(SoftwareAgents.Refine));
         // as main shipped it before an entry it proposes named its blockers, before each task it proposes carried its fields,
         // first confined, before its persona described the checkout, and before that, unconfined with the web tool, as
         // every node's earlier module version holds it
@@ -67,6 +72,48 @@ public sealed class SoftwareAgentsTests
         Assert.Equal("review", SoftwareAgents.ReviewerConformance.AnswerSchema);
         Assert.Equal("fix", SoftwareAgents.Fix.AnswerSchema);
         Assert.Equal("discovery", SoftwareAgents.Discovery.AnswerSchema);
+        Assert.Equal("refine", SoftwareAgents.Refine.AnswerSchema);
+    }
+
+    [Fact]
+    public void The_refine_agent_names_the_model_and_effort_the_discovery_agent_names()
+    {
+        Assert.Equal(SoftwareAgents.Discovery.Model, SoftwareAgents.Refine.Model);
+        Assert.Equal(("claude-code", "claude-opus-5-5", "high"), (SoftwareAgents.Refine.Model.Vendor, SoftwareAgents.Refine.Model.Model, SoftwareAgents.Refine.Model.Effort));
+    }
+
+    [Fact]
+    public void The_refine_agents_answer_requires_a_verdict_of_ready_or_not_ready_and_a_summary_that_is_not_blank()
+    {
+        AnswerSchema schema = SoftwareAgents.Refine.ResolveAnswerSchema();
+
+        Assert.Equal(["ready", "not-ready"], schema.Verdicts);
+        Assert.True(AnswerValidator.Validate(schema, """{"verdict":"ready","summary":"Every cited file exists."}""").IsValid);
+        Assert.True(AnswerValidator.Validate(schema, """{"verdict":"not-ready","summary":"The task has no criteria."}""").IsValid);
+        Assert.False(AnswerValidator.Validate(schema, """{"verdict":"ready"}""").IsValid);
+        Assert.False(AnswerValidator.Validate(schema, """{"verdict":"not-ready"}""").IsValid);
+        Assert.False(AnswerValidator.Validate(schema, """{"verdict":"ready","summary":""}""").IsValid);
+        Assert.False(AnswerValidator.Validate(schema, """{"verdict":"ready","summary":" \t\n "}""").IsValid);
+        Assert.False(AnswerValidator.Validate(schema, """{"verdict":"ready","summary":3}""").IsValid);
+        Assert.False(AnswerValidator.Validate(schema, """{"summary":"No verdict."}""").IsValid);
+        Assert.False(AnswerValidator.Validate(schema, """{"verdict":"done","summary":"Another verdict."}""").IsValid);
+    }
+
+    [Fact]
+    public void The_refine_persona_checks_the_cited_code_and_each_criterion_answers_not_ready_for_an_empty_task_and_forbids_edits_fields_and_moves()
+    {
+        AgentPersona persona = SoftwareAgents.Refine.Persona;
+
+        Assert.StartsWith(SoftwareAgents.ProjectGuidance, persona.Rules, StringComparison.Ordinal);
+        Assert.Contains("Your work path is the only place you read: read nothing outside your work path", persona.Rules, StringComparison.Ordinal);
+        Assert.Contains("Check each file, name, setting, and behaviour the task cites against the checkout", persona.Rules, StringComparison.Ordinal);
+        Assert.Contains("For each criterion, say whether someone who did not write it could check it from its own words", persona.Rules, StringComparison.Ordinal);
+        Assert.Contains("Answer \"not-ready\", saying what is missing, for a task that has no objective or no criteria", persona.Rules, StringComparison.Ordinal);
+        Assert.Contains("its origin when it was derived from another parcel", persona.Rules, StringComparison.Ordinal);
+
+        Assert.Contains("Do not edit files", persona.Prohibitions, StringComparison.Ordinal);
+        Assert.Contains("Do not set any of the task's fields", persona.Prohibitions, StringComparison.Ordinal);
+        Assert.Contains("do not move the task", persona.Prohibitions, StringComparison.Ordinal);
     }
 
     [Theory]
