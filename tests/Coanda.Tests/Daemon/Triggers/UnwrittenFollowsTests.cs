@@ -2,9 +2,11 @@ using Coanda.Cli;
 using Coanda.Core.Flows;
 using Coanda.Core.Parcels.Events;
 using Coanda.Core.Triggers;
+using Coanda.Daemon;
 using Coanda.Daemon.Api;
 using Coanda.Daemon.Api.Endpoints;
 using Coanda.Daemon.Store;
+using Coanda.Daemon.Transport;
 using Coanda.Daemon.Triggers;
 using Coanda.Tests.Daemon.FlowRuns;
 using Fisher;
@@ -29,6 +31,13 @@ public sealed class UnwrittenFollowsTests
     {
         Name = "close-after",
         Follow = new FlowFollow { Outcome = "approved", Flow = AfterSource.Name, DepthCap = 2 },
+    };
+
+    /// <summary>A follower of <see cref="TriggerFiring.Source"/>'s end whose own end closes the parcel.</summary>
+    private static readonly Flow CloseSource = Closing with
+    {
+        Name = "close-source",
+        Follow = new FlowFollow { Outcome = "approved", Flow = Source.Name, DepthCap = 1 },
     };
 
     /// <summary>A trigger on the end of <see cref="TriggerFiring.Source"/>, creating a parcel derived from it.</summary>
@@ -140,6 +149,90 @@ public sealed class UnwrittenFollowsTests
         Assert.Equal([Source.Name, AfterSource.Name, AfterSourceToo.Name, CloseAfter.Name], await FlowNamesAsync(again, parcelId));
         Assert.Equal("closed", (await ParcelAsync(again, parcelId)).Stage);
         Assert.Null(await QueueAsync(second.Services.GetRequiredService<IDocumentStore>(), parcelId));
+        await second.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_closing_follower_left_unwritten_closes_the_parcel_ahead_of_a_closing_follower_of_a_later_end()
+    {
+        using var temp = new TemporaryHome();
+        (Guid parcelId, Guid ended) = await SeedEndAsync(temp, withTrigger: false, CloseSource, CloseAfter);
+
+        // Only the first write fails: the later end's closing follower is written to the queue.
+        int writes = 0;
+        Guid afterSource;
+        await using (RunningDaemon first = await StartFailingAsync(temp, _ => Interlocked.Increment(ref writes) == 1))
+        {
+            using var client = new DaemonClient(temp.Home);
+            IDocumentStore store = first.Services.GetRequiredService<IDocumentStore>();
+            await ParcelTitledAsync(client, "Marker");
+            Assert.Equal(
+                [new PendingFollow(ended, AfterSourceToo.Name, false), new PendingFollow(ended, CloseSource.Name, true)],
+                (await KeptAsync(store, parcelId))?.Pending);
+            afterSource = (await FlowRunDriver.FollowerAsync(client, Project, parcelId, ended, AfterSource.Name)).Id;
+
+            await FinishAsync(client, afterSource);
+            await ReleaseHandledAsync(first, parcelId, afterSource);
+            Assert.Equal([CloseAfter.Name], (await QueueAsync(store, parcelId))?.Pending.Select(p => p.Flow));
+            await first.StopAsync(None);
+        }
+
+        await using RunningDaemon second = await Daemons.StartAsync(temp.Home, None);
+        using var again = new DaemonClient(temp.Home);
+        IDocumentStore restarted = second.Services.GetRequiredService<IDocumentStore>();
+        FlowRunView afterSourceToo = await FlowRunDriver.FollowerAsync(again, Project, parcelId, ended, AfterSourceToo.Name);
+        await FlowRunDriver.UntilAsync(
+            async () => (await QueueAsync(restarted, parcelId))?.Pending.Select(p => p.Flow).SequenceEqual([CloseSource.Name, CloseAfter.Name]) == true,
+            "the closing follower left unwritten is queued ahead of the later end's closing follower");
+
+        await FinishAsync(again, afterSourceToo.Id);
+        FlowRunView closeSource = await FlowRunDriver.FollowerAsync(again, Project, parcelId, ended, CloseSource.Name);
+        await FinishAsync(again, closeSource.Id);
+
+        Assert.Equal("closed", (await ParcelAsync(again, parcelId)).Stage);
+        Assert.Equal([Source.Name, AfterSource.Name, AfterSourceToo.Name, CloseSource.Name], await FlowNamesAsync(again, parcelId));
+        await second.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_follower_left_unwritten_on_a_parcel_whose_claim_is_not_yet_held_at_start_is_decided_once_it_is()
+    {
+        using var temp = new TemporaryHome();
+        (Guid parcelId, Guid ended) = await SeedEndAsync(temp, withTrigger: false);
+
+        Guid afterSource;
+        await using (RunningDaemon first = await StartFailingAsync(temp, _ => true))
+        {
+            using var client = new DaemonClient(temp.Home);
+            afterSource = await LeftUnwrittenAsync(first, client, parcelId, ended);
+            await first.StopAsync(None);
+        }
+
+        long through;
+        await using (IDocumentStore stopped = StoreConfiguration.Open(temp.Home.DatabasePath))
+        {
+            NodeIdentity identity = await NodeIdentity.EnsureAsync(temp.Home, None);
+            through = await new Seeded(stopped, identity).ClaimAsync(parcelId, fetched: false);
+        }
+
+        await using RunningDaemon second = await Daemons.StartAsync(temp.Home, None);
+        using var again = new DaemonClient(temp.Home);
+        IDocumentStore store = second.Services.GetRequiredService<IDocumentStore>();
+        await MarkAsync(store, "Marker again");
+        await ParcelTitledAsync(again, "Marker again");
+        Assert.Equal([AfterSourceToo.Name], (await KeptAsync(store, parcelId))?.Pending.Select(p => p.Flow));
+        Assert.Null(await QueueAsync(store, parcelId));
+
+        // A fetch after the push holds the parcel, and the running daemon decides the follower without another start.
+        await LedgerProgress.AdvanceAsync(store, Project, LedgerProgress.FetchedId, through, None);
+        await FlowRunDriver.UntilAsync(
+            async () => await KeptAsync(store, parcelId) is null
+                && (await QueueAsync(store, parcelId))?.Pending.Select(p => p.Flow).SequenceEqual([AfterSourceToo.Name]) == true,
+            "the follower left unwritten is written to the parcel's follow queue once the claim is held");
+
+        await FinishAsync(again, afterSource);
+        await FlowRunDriver.FollowerAsync(again, Project, parcelId, ended, AfterSourceToo.Name);
+        Assert.Equal([Source.Name, AfterSource.Name, AfterSourceToo.Name], await FlowNamesAsync(again, parcelId));
         await second.StopAsync(None);
     }
 
