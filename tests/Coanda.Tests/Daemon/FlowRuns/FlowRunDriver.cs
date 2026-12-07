@@ -101,14 +101,37 @@ public static class FlowRunDriver
         return follower ?? throw new InvalidOperationException("The wait ended with no follower.");
     }
 
+    /// <summary>The step at the head of the shipped merge flow that waits for a person's answer before the gated merge.</summary>
+    public const string MergeHold = "hold";
+
     /// <summary>
     /// Waits for the shipped merge flow's flow run that follows the build flow run <paramref name="buildId"/>
-    /// to end, which merges the pull request and closes the task, and returns it.
+    /// to pause at its hold, resumes it with the answer <c>merge</c>, and waits for it to end, which merges
+    /// the pull request and closes the task, and returns it.
     /// </summary>
     public static async Task<FlowRunView> MergedAsync(DaemonClient client, string project, Guid parcelId, Guid buildId)
     {
         FlowRunView merge = await FollowerAsync(client, project, parcelId, buildId, "merge");
+        await AnswerMergeAsync(client, project, merge.Id);
         return await UntilAsync(client, project, merge.Id, "ended");
+    }
+
+    /// <summary>
+    /// Waits for the merge flow run <paramref name="mergeId"/> to pause at its hold, failing if it pauses
+    /// anywhere else, and returns it as it waits there.
+    /// </summary>
+    public static async Task<FlowRunView> HeldAsync(DaemonClient client, string project, Guid mergeId)
+    {
+        FlowRunView held = await UntilAsync(client, project, mergeId, "paused");
+        Assert.Equal(MergeHold, held.CurrentStep);
+        return held;
+    }
+
+    /// <summary>Waits for the merge flow run <paramref name="mergeId"/> to pause at its hold and resumes it with the answer <c>merge</c>.</summary>
+    public static async Task<FlowRunView> AnswerMergeAsync(DaemonClient client, string project, Guid mergeId)
+    {
+        await HeldAsync(client, project, mergeId);
+        return await ResumeAsync(client, project, mergeId, null, "merge");
     }
 
     /// <summary>Waits until <paramref name="condition"/> holds, failing after the same patience.</summary>

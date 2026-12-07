@@ -143,6 +143,15 @@ public static class PreviousFlows
     }
 
     /// <summary>
+    /// The merge flow as main shipped it before its hold, which a store seeded then holds as its latest
+    /// merge version: today's, with the hold taken out, so the gated merge is first again.
+    /// </summary>
+    public static Flow MergeBeforeHold => SoftwareFlows.Merge with
+    {
+        Steps = [.. SoftwareFlows.Merge.Steps.Where(s => s.SystemStep != CoreSystemSteps.WaitForHuman)],
+    };
+
+    /// <summary>
     /// The merge flow before its rebase lap, written out as that build shipped it rather than
     /// derived from the current one: gated-merge answered merged or pending, and pending waited a
     /// minute and looked again, twenty times.

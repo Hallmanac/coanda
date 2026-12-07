@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Coanda.Cli;
+using Coanda.Core;
 using Coanda.Core.Flows;
 using Coanda.Core.Definitions;
 using Coanda.Core.Parcels;
@@ -27,8 +28,9 @@ namespace Coanda.Tests.Daemon.FlowRuns;
 /// The merge flow as the daemon runs it after a build: its waiting lap, its rebase lap, a close
 /// its parcel's gate refuses and the resume that then closes it, and a project whose QA flow sits
 /// between the build and its own merge. A lap test runs a project flow of the shipped merge's
-/// shape with a timer of a few milliseconds and smaller caps; the shipped flow's twenty-minute
-/// floor and its rebase lap's route and caps are checked from its data.
+/// shape, its hold included, with a timer of a few milliseconds and smaller caps; the shipped flow's
+/// twenty-minute floor and its rebase lap's route and caps are checked from its data. Every merge
+/// here starts at the shipped hold, which the harness answers with <c>merge</c>.
 /// </summary>
 public sealed class MergeFlowRunTests
 {
@@ -37,11 +39,16 @@ public sealed class MergeFlowRunTests
     private const int RebaseLaps = 2;
     private static readonly CancellationToken None = CancellationToken.None;
 
-    /// <summary>The shipped merge flow's shape with a short timer: <see cref="LapCap"/> laps, and a merged cap five above it.</summary>
+    /// <summary>The shipped merge flow's hold, which waits for a person's <c>merge</c> before the gated merge.</summary>
+    private static readonly FlowStep Hold =
+        SoftwareFlows.Merge.Step(FlowRunDriver.MergeHold) ?? throw new InvalidOperationException("The merge flow has no hold.");
+
+    /// <summary>The shipped merge flow's shape with a short timer: the shipped hold, <see cref="LapCap"/> laps, and a merged cap five above it.</summary>
     private static readonly Flow QuickLap = SoftwareFlows.Merge with
     {
         Steps =
         [
+            Hold,
             new FlowStep
             {
                 Name = "gated-merge",
@@ -59,13 +66,14 @@ public sealed class MergeFlowRunTests
     };
 
     /// <summary>
-    /// The shipped merge flow's shape, rebase lap included, with a short timer: six inspections,
-    /// <see cref="RebaseLaps"/> rebases, and a merged cap five above the pending cap.
+    /// The shipped merge flow's shape, its hold and rebase lap included, with a short timer: six
+    /// inspections, <see cref="RebaseLaps"/> rebases, and a merged cap five above the pending cap.
     /// </summary>
     private static readonly Flow QuickRebaseLap = SoftwareFlows.Merge with
     {
         Steps =
         [
+            Hold,
             new FlowStep
             {
                 Name = "gated-merge",
@@ -118,6 +126,58 @@ public sealed class MergeFlowRunTests
         new() { Field = "verdict", Value = FlowValue.Of(verdict), VisitCap = cap, Target = target };
 
     [Fact]
+    public async Task The_shipped_merge_waits_at_its_hold_for_the_answer_merge_and_a_resume_with_any_other_answer_or_none_inspects_nothing()
+    {
+        var github = new FakeGitHub();
+        await using Harness harness = await Harness.StartAsync(github, project: null);
+        (FlowRunView build, FlowRunView merge) = await harness.BuildThenHoldAsync("Wait for a person");
+
+        Assert.Equal(["hold"], merge.Steps.Select(s => s.Step));
+        Assert.Equal("Step 'hold' waits for a person.", merge.PauseReason);
+        Assert.Contains("coa parcel show", merge.Lever, StringComparison.Ordinal);
+        Assert.Contains("pull-request field", merge.Lever, StringComparison.Ordinal);
+        Assert.Contains("coa flow-run resume with --answer merge", merge.Lever, StringComparison.Ordinal);
+        Assert.Contains("coa flow-run stop to leave it unmerged", merge.Lever, StringComparison.Ordinal);
+        Assert.Contains("A stopped flow run cannot be resumed", merge.Lever, StringComparison.Ordinal);
+        Assert.Contains("moving the task back to build", merge.Lever, StringComparison.Ordinal);
+
+        await FlowRunDriver.ResumeAsync(harness.Client, Project, merge.Id, "no answer given");
+        FlowRunView unanswered = await FlowRunDriver.UntilAsync(harness.Client, Project, merge.Id, "paused");
+        Assert.Equal("hold", unanswered.CurrentStep);
+        Assert.Equal("Step 'hold' waits for a person's answer; resume with one of: 'merge'.", unanswered.PauseReason);
+
+        DomainException refused = await Assert.ThrowsAsync<DomainException>(
+            () => FlowRunDriver.ResumeAsync(harness.Client, Project, merge.Id, null, "stop"));
+        Assert.Equal("Step 'hold' takes no answer 'stop': it matches none of its transitions on 'answer'.", refused.Message);
+
+        FlowRunView still = await FlowRunDriver.ShowAsync(harness.Client, Project, merge.Id);
+        Assert.Equal(("paused", "hold"), (still.Status, still.CurrentStep));
+        Assert.All(still.Steps, s => Assert.Equal("hold", s.Step));
+        Assert.DoesNotContain(github.Requests, r => r.IsMergeTraffic);
+        ParcelView parcel = await harness.ParcelAsync(build.ParcelId);
+        Assert.Equal(("review", merge.Id), (parcel.Stage, parcel.LiveFlowRunId));
+    }
+
+    [Fact]
+    public async Task A_shipped_merge_stopped_at_its_hold_leaves_the_task_open_in_review_and_its_pull_request_unmerged()
+    {
+        var github = new FakeGitHub();
+        await using Harness harness = await Harness.StartAsync(github, project: null);
+        (FlowRunView build, FlowRunView merge) = await harness.BuildThenHoldAsync("Not this one");
+
+        await FlowRunDriver.StopAsync(harness.Client, Project, merge.Id, "not merging this one");
+        FlowRunView stopped = await FlowRunDriver.UntilAsync(harness.Client, Project, merge.Id, "stopped");
+
+        Assert.Null(stopped.Outcome);
+        Assert.All(stopped.Steps, s => Assert.Equal("hold", s.Step));
+        Assert.DoesNotContain(github.Requests, r => r.IsMerge);
+        ParcelView parcel = await harness.ParcelAsync(build.ParcelId);
+        Assert.Equal("review", parcel.Stage);
+        Assert.Null(parcel.Resolution);
+        Assert.Null(parcel.LiveFlowRunId);
+    }
+
+    [Fact]
     public async Task A_merge_waits_through_its_lap_while_checks_run_and_merges_once_they_pass()
     {
         var github = new FakeGitHub();
@@ -131,9 +191,9 @@ public sealed class MergeFlowRunTests
 
         (FlowRunView build, FlowRunView merge) = await harness.BuildThenMergeAsync("Wait for CI", "ended");
 
-        Assert.Equal(["gated-merge", "wait-for-checks", "gated-merge", "wait-for-checks", "gated-merge"], merge.Steps.Select(s => s.Step));
-        Assert.Equal("pending", merge.Steps[0].Result.GetValueOrDefault().GetProperty("verdict").GetString());
-        Assert.Contains("is in_progress", merge.Steps[0].Result.GetValueOrDefault().GetProperty("reason").GetString(), StringComparison.Ordinal);
+        Assert.Equal(["hold", "gated-merge", "wait-for-checks", "gated-merge", "wait-for-checks", "gated-merge"], merge.Steps.Select(s => s.Step));
+        Assert.Equal("pending", merge.Steps[1].Result.GetValueOrDefault().GetProperty("verdict").GetString());
+        Assert.Contains("is in_progress", merge.Steps[1].Result.GetValueOrDefault().GetProperty("reason").GetString(), StringComparison.Ordinal);
         Assert.Single(github.Requests, r => r.IsMerge);
         await harness.ExpectClosedAsync(build.ParcelId, merge.Id);
     }
@@ -191,10 +251,10 @@ public sealed class MergeFlowRunTests
 
         (FlowRunView build, FlowRunView merge) = await harness.BuildThenMergeAsync("Behind main", "ended", pr);
 
-        Assert.Equal(["gated-merge", "worktree", "rebase", "wait-for-checks", "gated-merge", "wait-for-checks", "gated-merge"], merge.Steps.Select(s => s.Step));
-        Assert.Equal("behind", merge.Steps[0].Result.GetValueOrDefault().GetProperty("verdict").GetString());
-        Assert.Equal(Rebased, merge.Steps[2].Result.GetValueOrDefault().GetProperty("head").GetString());
-        Assert.Equal("pending", merge.Steps[4].Result.GetValueOrDefault().GetProperty("verdict").GetString());
+        Assert.Equal(["hold", "gated-merge", "worktree", "rebase", "wait-for-checks", "gated-merge", "wait-for-checks", "gated-merge"], merge.Steps.Select(s => s.Step));
+        Assert.Equal("behind", merge.Steps[1].Result.GetValueOrDefault().GetProperty("verdict").GetString());
+        Assert.Equal(Rebased, merge.Steps[3].Result.GetValueOrDefault().GetProperty("head").GetString());
+        Assert.Equal("pending", merge.Steps[5].Result.GetValueOrDefault().GetProperty("verdict").GetString());
         Assert.Equal(Rebased, (string?)JsonNode.Parse(github.Requests.Single(r => r.IsMerge).Body ?? "{}")?["sha"]);
         Assert.Contains($"push --force-with-lease=refs/heads/{pr.Branch}:{ScriptedCommandRunner.PrimaryHead} origin {Rebased}:refs/heads/{pr.Branch}", runner.GitCalls);
         await harness.ExpectClosedAsync(build.ParcelId, merge.Id);
@@ -215,7 +275,7 @@ public sealed class MergeFlowRunTests
 
         (FlowRunView build, FlowRunView merge) = await harness.BuildThenMergeAsync("Falls behind while CI runs", "ended", pr);
 
-        Assert.Equal(["gated-merge", "wait-for-checks", "gated-merge", "worktree", "rebase", "wait-for-checks", "gated-merge"], merge.Steps.Select(s => s.Step));
+        Assert.Equal(["hold", "gated-merge", "wait-for-checks", "gated-merge", "worktree", "rebase", "wait-for-checks", "gated-merge"], merge.Steps.Select(s => s.Step));
         Assert.Equal(Rebased, (string?)JsonNode.Parse(github.Requests.Single(r => r.IsMerge).Body ?? "{}")?["sha"]);
         await harness.ExpectClosedAsync(build.ParcelId, merge.Id);
     }
@@ -231,7 +291,7 @@ public sealed class MergeFlowRunTests
 
         (FlowRunView build, FlowRunView merge) = await harness.BuildThenMergeAsync("Main moves at the last moment", "ended", pr);
 
-        Assert.Equal(["gated-merge", "worktree", "rebase", "wait-for-checks", "gated-merge"], merge.Steps.Select(s => s.Step));
+        Assert.Equal(["hold", "gated-merge", "worktree", "rebase", "wait-for-checks", "gated-merge"], merge.Steps.Select(s => s.Step));
         // both comparisons ran on each visit
         Assert.Equal(4, github.Requests.Where(r => r.IsCompare).Count());
         Assert.Equal(Rebased, (string?)JsonNode.Parse(github.Requests.Single(r => r.IsMerge).Body ?? "{}")?["sha"]);
@@ -301,7 +361,7 @@ public sealed class MergeFlowRunTests
         Assert.Equal(ByHand, rebuild.Steps[0].Result.GetValueOrDefault().GetProperty("head").GetString());
         Assert.Contains($"push --force-with-lease=refs/heads/{pr.Branch}:{ScriptedCommandRunner.PrimaryHead} origin {ByHand}:refs/heads/{pr.Branch}", runner.GitCalls);
         FlowRunView merged = await FlowRunDriver.MergedAsync(harness.Client, Project, build.ParcelId, rebuild.Id);
-        Assert.Equal(["gated-merge"], merged.Steps.Select(s => s.Step));
+        Assert.Equal(["hold", "gated-merge"], merged.Steps.Select(s => s.Step));
         Assert.Equal(ByHand, (string?)JsonNode.Parse(github.Requests.Single(r => r.IsMerge).Body ?? "{}")?["sha"]);
     }
 
@@ -369,6 +429,7 @@ public sealed class MergeFlowRunTests
         executor.Open();
         qa = await FlowRunDriver.UntilAsync(harness.Client, Project, qa.Id, "ended");
         FlowRunView merge = await FlowRunDriver.FollowerAsync(harness.Client, Project, parcel.Id, qa.Id, "merge");
+        await FlowRunDriver.AnswerMergeAsync(harness.Client, Project, merge.Id);
         merge = await FlowRunDriver.UntilAsync(harness.Client, Project, merge.Id, "ended");
 
         // the project's own merge replaces the shipped one by name
@@ -585,8 +646,9 @@ public sealed class MergeFlowRunTests
         }
 
         /// <summary>
-        /// Runs a task's build to its end and waits for the merge that follows to reach
-        /// <paramref name="status"/>; <paramref name="pullRequest"/>, when given, is told the task's branch.
+        /// Runs a task's build to its end, answers the hold of the merge that follows with <c>merge</c>,
+        /// and waits for it to reach <paramref name="status"/>; <paramref name="pullRequest"/>, when
+        /// given, is told the task's branch.
         /// </summary>
         public async Task<(FlowRunView Build, FlowRunView Merge)> BuildThenMergeAsync(string title, string status, RemotePullRequest? pullRequest = null)
         {
@@ -595,7 +657,18 @@ public sealed class MergeFlowRunTests
             FlowRunView build = await FlowRunDriver.BoundAsync(Client, Project, parcel.Id);
             build = await FlowRunDriver.UntilAsync(Client, Project, build.Id, "ended");
             FlowRunView merge = await FlowRunDriver.FollowerAsync(Client, Project, parcel.Id, build.Id, "merge");
+            await FlowRunDriver.AnswerMergeAsync(Client, Project, merge.Id);
             return (build, await FlowRunDriver.UntilAsync(Client, Project, merge.Id, status));
+        }
+
+        /// <summary>Runs a task's build to its end and waits for the merge that follows to pause at its hold.</summary>
+        public async Task<(FlowRunView Build, FlowRunView Merge)> BuildThenHoldAsync(string title)
+        {
+            ParcelView parcel = await FlowRunDriver.TaskAtBuildAsync(Client, Project, title);
+            FlowRunView build = await FlowRunDriver.BoundAsync(Client, Project, parcel.Id);
+            build = await FlowRunDriver.UntilAsync(Client, Project, build.Id, "ended");
+            FlowRunView merge = await FlowRunDriver.FollowerAsync(Client, Project, parcel.Id, build.Id, "merge");
+            return (build, await FlowRunDriver.HeldAsync(Client, Project, merge.Id));
         }
 
         public Task<ParcelView> ParcelAsync(Guid parcelId) =>

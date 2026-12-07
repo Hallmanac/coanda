@@ -14,6 +14,25 @@
   "Closes": "completed",
   "Steps": [
     {
+      "Name": "hold",
+      "Agent": null,
+      "AnswerSchema": null,
+      "SystemStep": "wait-for-human",
+      "Arguments": {
+        "lever": "Read the pull request first: coa parcel show prints the task's pull-request field. Then run coa flow-run resume with --answer merge to merge it, or run coa flow-run stop to leave it unmerged. A stopped flow run cannot be resumed, and starting the merge flow by hand merges nothing, so merging it through Coanda later takes moving the task back to build with coa parcel move, which runs a new build flow run."
+      },
+      "Transitions": [
+        {
+          "Field": "answer",
+          "Value": "merge",
+          "VisitCap": 1,
+          "Target": "gated-merge"
+        }
+      ],
+      "Fields": [],
+      "Sources": []
+    },
+    {
       "Name": "gated-merge",
       "Agent": null,
       "AnswerSchema": null,
