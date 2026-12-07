@@ -155,7 +155,8 @@ public sealed record DaemonOptions
 
     /// <summary>
     /// What the trigger loop awaits just before it writes the waiting follows of a flow run's end, given their parcel's
-    /// id; null, as <c>coa daemon run</c> leaves it, awaits nothing. Only a test supplies it, to fail that write.
+    /// id, whether at the end or when the next start decides again the follows a failed write left out; null, as
+    /// <c>coa daemon run</c> leaves it, awaits nothing. Only a test supplies it, to fail that write.
     /// </summary>
     internal Func<Guid, CancellationToken, Task>? FollowsDeferring { get; init; }
 
