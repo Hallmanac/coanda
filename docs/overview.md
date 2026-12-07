@@ -64,7 +64,8 @@ Phase 0: build from source with the .NET 11 SDK (`dotnet build`), then run
   goes through `coa project module`. Given no `--repo`, it registers the project with no repos and
   switches on the same default modules. A project with no repos has no repo to carry its ledger, so
   its record stays on the node and its parcels cannot be claimed.
-- `coa project module set <project> <module> <name> <value>`,
+- `coa project module on <project> <module>`, `coa project module off <project> <module>`,
+  `coa project module set <project> <module> <name> <value>`,
   `coa project module select-profile <project> <module> <profile>`,
   `coa project module show <project> <module>`
 - `coa parcel add`, `coa parcel list`, `coa parcel show <id>`, `coa parcel move <id> <stage>`,
