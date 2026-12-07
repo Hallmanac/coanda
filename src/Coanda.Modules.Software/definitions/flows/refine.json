@@ -1,0 +1,60 @@
+{
+  "Name": "refine",
+  "Accepts": [
+    "task"
+  ],
+  "Outcome": "refined",
+  "Budget": 5,
+  "SpawnCap": 3,
+  "Steps": [
+    {
+      "Name": "checkout",
+      "Agent": null,
+      "AnswerSchema": null,
+      "SystemStep": "software/checkout",
+      "Arguments": {},
+      "Transitions": [
+        {
+          "Field": "verdict",
+          "Value": "done",
+          "VisitCap": 5,
+          "Target": "refine"
+        }
+      ],
+      "Fields": [],
+      "Sources": []
+    },
+    {
+      "Name": "refine",
+      "Agent": "refine",
+      "AnswerSchema": "refine",
+      "SystemStep": null,
+      "Arguments": {},
+      "Transitions": [
+        {
+          "Field": "verdict",
+          "Value": "ready",
+          "VisitCap": 5,
+          "Target": "end"
+        },
+        {
+          "Field": "verdict",
+          "Value": "not-ready",
+          "VisitCap": 5,
+          "Target": "end",
+          "Outcome": "needs-work"
+        }
+      ],
+      "Fields": [
+        "objective",
+        "criteria",
+        "non-goals"
+      ],
+      "Sources": [
+        {
+          "Origin": true
+        }
+      ]
+    }
+  ]
+}

@@ -154,15 +154,16 @@ public sealed class StoreRebuiltTests
         //   the gate step, and the carried-forward and stopped end outcomes, and its derive-parcels step
         //   has come to name the step it derives from;
         // - the rebase flow and its trigger, which main never shipped, as their first versions;
+        // - the refine flow and the refine agent, which main never shipped, as their first versions;
         // - the window agent, which main never shipped, as its first version;
         // - and the record module's decision and lesson types, which main never shipped, as their first versions.
         List<Definition> held = await HeldAsync(store);
-        Assert.Equal(30, held.Count);
+        Assert.Equal(32, held.Count);
         Definition task = held.Where(d => d.Kind == DefinitionKind.ParcelType && d.Name == "task").MaxBy(d => d.VersionNumber)
             ?? throw new InvalidOperationException("No task type.");
         Assert.Equal((DefinitionScope.Module, SoftwareTypes.Task.Hash, DefinitionStatus.Published), (task.Scope, task.ContentHash, task.Status));
         List<Definition> agents = [.. held.Where(d => d.Kind == DefinitionKind.Agent && d.Scope == DefinitionScope.Module)];
-        Assert.All(SoftwareAgents.Steps, shipped => Assert.Equal(
+        Assert.All(SoftwareAgents.Steps.Where(a => StoredAgentHashes.ContainsKey(a.Name)), shipped => Assert.Equal(
             [(1, StoredAgentHashes[shipped.Name], DefinitionStatus.Published), (2, shipped.Hash, DefinitionStatus.Published)],
             agents.Where(d => d.Name == shipped.Name).OrderBy(d => d.VersionNumber).Select(d => (d.VersionNumber, d.ContentHash, d.Status))));
         Definition window = Assert.Single(agents, d => d.Name == SoftwareAgents.Window.Name);
@@ -184,6 +185,10 @@ public sealed class StoreRebuiltTests
         Assert.All([.. ideas, .. discoveries], d => Assert.Equal(DefinitionScope.Module, d.Scope));
         Definition rebase = Assert.Single(held, d => d.Kind == DefinitionKind.Flow && d.Name == "rebase");
         Assert.Equal((1, DefinitionScope.Module, SoftwareFlows.Rebase.Hash, DefinitionStatus.Published), (rebase.VersionNumber, rebase.Scope, rebase.ContentHash, rebase.Status));
+        Definition refineFlow = Assert.Single(held, d => d.Kind == DefinitionKind.Flow && d.Name == "refine");
+        Assert.Equal((1, DefinitionScope.Module, SoftwareFlows.Refine.Hash, DefinitionStatus.Published), (refineFlow.VersionNumber, refineFlow.Scope, refineFlow.ContentHash, refineFlow.Status));
+        Definition refineAgent = Assert.Single(agents, d => d.Name == "refine");
+        Assert.Equal((1, SoftwareAgents.Refine.Hash, DefinitionStatus.Published), (refineAgent.VersionNumber, refineAgent.ContentHash, refineAgent.Status));
         Definition trigger = Assert.Single(held, d => d.Kind == DefinitionKind.Trigger && d.Name == SoftwareDefinitions.RebaseOnBaseMoved.Name);
         Assert.Equal((1, DefinitionScope.Module, SoftwareDefinitions.RebaseOnBaseMoved.Hash), (trigger.VersionNumber, trigger.Scope, trigger.ContentHash));
         Definition[] record = [.. held.Where(d => d.Module == RecordDefinitions.Manifest.Name)];
@@ -191,7 +196,7 @@ public sealed class StoreRebuiltTests
             RecordDefinitions.All.Select(d => (d.Kind, d.Name, d.ContentHash, 1, DefinitionScope.Module)),
             record.Select(d => (d.Kind, d.Name, d.ContentHash, d.VersionNumber, d.Scope)),
             strict: true);
-        Definition[] started = [task, build, merge, rebase, trigger, ideas[1], discoveries[1], .. agents.Where(d => d.VersionNumber == 2), window, .. record];
+        Definition[] started = [task, build, merge, rebase, refineFlow, refineAgent, trigger, ideas[1], discoveries[1], .. agents.Where(d => d.VersionNumber == 2), window, .. record];
 
         // What main recorded in shipped scope the rebuild wrote as the software module's, at version 0.1.0, with the content and hash it was stored with.
         List<Definition> recorded = [.. held.Where(d => !started.Contains(d) && d.Scope == DefinitionScope.Module)];

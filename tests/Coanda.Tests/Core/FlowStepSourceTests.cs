@@ -161,18 +161,23 @@ public sealed class FlowStepSourceTests
     }
 
     [Fact]
-    public void The_shipped_build_flows_fix_step_reads_the_gates_and_both_reviews_the_discovery_flows_discover_step_reads_the_derive_result_and_the_latest_discovery_answer_and_no_other_shipped_step_declares_a_source()
+    public void The_shipped_build_flows_fix_step_reads_the_gates_and_both_reviews_the_discovery_flows_discover_step_reads_the_derive_result_and_the_latest_discovery_answer_the_refine_step_reads_the_origin_and_no_other_shipped_step_declares_a_source()
     {
         Assert.Equal(["gates", "adversarial-review", "conformance-review"], SoftwareFlows.Build.Step("fix")?.Sources.Select(s => s.Step));
         // the derive step's result comes first, so the reason a list was refused is kept by a context the cap cuts
         Assert.Equal(
             [new FlowSource { Step = "derive-parcels" }, new FlowSource { Flow = "discovery", Step = "discover" }],
             SoftwareFlows.Discovery.Step("discover")?.Sources);
+        Assert.Equal([new FlowSource { Origin = true }], SoftwareFlows.Refine.Step("refine")?.Sources);
 
         Assert.All(
-            SoftwareFlows.All.SelectMany(c => c.Steps.Where(s => !(c == SoftwareFlows.Build && s.Name == "fix") && !(c == SoftwareFlows.Discovery && s.Name == "discover"))),
+            SoftwareFlows.All.SelectMany(c => c.Steps.Where(s =>
+                !(c == SoftwareFlows.Build && s.Name == "fix")
+                && !(c == SoftwareFlows.Discovery && s.Name == "discover")
+                && !(c == SoftwareFlows.Refine && s.Name == "refine"))),
             s => Assert.True(s.Sources.Count == 0));
         SoftwareFlows.Build.Validate(ShippedSystemSteps.Names);
         SoftwareFlows.Discovery.Validate(ShippedSystemSteps.Names);
+        SoftwareFlows.Refine.Validate(ShippedSystemSteps.Names);
     }
 }
