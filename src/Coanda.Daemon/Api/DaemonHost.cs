@@ -177,7 +177,8 @@ public sealed class DaemonHost
                 .. options.SystemSteps,
             ],
             services.GetRequiredService<HostedModules>(),
-            services.GetRequiredService<IDocumentStore>()));
+            services.GetRequiredService<IDocumentStore>(),
+            services.GetRequiredService<ModuleSettingsService>()));
         builder.Services.AddSingleton<SessionTokens>();
         builder.Services.AddSingleton<ModuleTokens>();
         // Reads each hosted module's settings schema from its describe answer whenever it is asked.

@@ -23,7 +23,8 @@ namespace Coanda.Daemon.SystemSteps;
 /// that module's host adapter when the module is switched on for the flow run's project and describes
 /// the step. A flow run that started under an earlier flow version naming one of the five software steps
 /// unprefixed dispatches that step to the software module (<see cref="UnprefixedSoftwareSteps.CurrentName"/>). A step no
-/// switched-on module provides pauses naming it, a done result its step's result schema refuses pauses
+/// switched-on module provides pauses naming it, a step of a module that provides it but is unconfigured on this node
+/// pauses naming the settings the module needs, and is not dispatched, a done result its step's result schema refuses pauses
 /// as a step that threw does, and a missing or ill-kinded argument of a core step pauses.
 /// </summary>
 public sealed class FlowSystemSteps
@@ -31,13 +32,17 @@ public sealed class FlowSystemSteps
     private readonly Dictionary<string, IFlowSystemStep> systemSteps = new(StringComparer.Ordinal);
     private readonly HostedModules modules;
     private readonly IDocumentStore? store;
+    private readonly ModuleSettingsService? settings;
 
     /// <summary>
     /// The steps <paramref name="registered"/>, and the steps of <paramref name="modules"/>, which are
-    /// dispatched in a project whose record, read from <paramref name="store"/>, switches their module on.
-    /// With no modules or no store, only the registered steps are dispatched.
+    /// dispatched in a project whose record, read from <paramref name="store"/>, switches their module on,
+    /// once <paramref name="settings"/> says the module is configured there on this node. With no modules or
+    /// no store, only the registered steps are dispatched; with no settings, a module step is dispatched
+    /// without asking whether its module is configured.
     /// </summary>
-    public FlowSystemSteps(IEnumerable<IFlowSystemStep> registered, HostedModules? modules = null, IDocumentStore? store = null)
+    public FlowSystemSteps(
+        IEnumerable<IFlowSystemStep> registered, HostedModules? modules = null, IDocumentStore? store = null, ModuleSettingsService? settings = null)
     {
         foreach (IFlowSystemStep systemStep in registered)
         {
@@ -49,6 +54,7 @@ public sealed class FlowSystemSteps
 
         this.modules = modules ?? new HostedModules(new Dictionary<string, ModuleHostAdapter>());
         this.store = store;
+        this.settings = settings;
     }
 
     /// <summary>The names of the steps implemented here: the core's and any a test registered.</summary>
@@ -150,6 +156,11 @@ public sealed class FlowSystemSteps
         if (adapter is null)
         {
             return new SystemStepAnswer.Paused(unprovided ?? string.Empty, FlowRunLevers.PerformAgain(request.Step.Name));
+        }
+
+        if (await UnconfiguredAsync(request.Project, request.Step.Name, name, cancellationToken) is { } held)
+        {
+            return held;
         }
 
         DispatchAnswer answer = await adapter.DispatchAsync(request.ToContract(), cancellationToken);
@@ -268,6 +279,42 @@ public sealed class FlowSystemSteps
             ? (adapter, null)
             : (null, $"{unprovided}; it names module '{module}', which describes no such step.");
     }
+
+    /// <summary>
+    /// The pause a dispatch of the system step <paramref name="name"/>, at the flow step <paramref name="step"/>
+    /// of a flow run in <paramref name="project"/>, takes instead of reaching its module, when the module is
+    /// unconfigured there on this node; null when it is configured. The caller has established that the module
+    /// is switched on for the project, hosted here, and describes the step, which reading its state requires.
+    /// </summary>
+    private async Task<SystemStepAnswer.Paused?> UnconfiguredAsync(string project, string step, string name, CancellationToken cancellationToken)
+    {
+        string module = ModuleNames.PrefixOf(UnprefixedSoftwareSteps.CurrentName(name)) ?? string.Empty;
+        if (settings is null
+            || await settings.StateAsync(project, module, cancellationToken) is not { State: ModuleState.Unconfigured } configuration)
+        {
+            return null;
+        }
+
+        string needs = configuration.Missing.Count == 1
+            ? $"the setting {Listed(configuration.Missing)}"
+            : $"the settings {Listed(configuration.Missing)}";
+        string supplies = string.Join("; ", configuration.Missing.Select(setting => SupplyOf(project, module, setting)));
+        return new SystemStepAnswer.Paused(
+            $"Step '{step}' names the system step '{name}' of module '{module}', which is switched on for project '{project}' and unconfigured on this node, so the step was not dispatched; the module needs {needs}.",
+            $"{char.ToUpperInvariant(supplies[0])}{supplies[1..]}, then resume the flow run to perform step '{step}' again.");
+    }
+
+    /// <summary>The settings named, quoted, with "and" before the last.</summary>
+    private static string Listed(IReadOnlyList<string> names) =>
+        names.Count == 1
+            ? $"'{names[0]}'"
+            : $"{string.Join(", ", names.SkipLast(1).Select(n => $"'{n}'"))} and '{names[^1]}'";
+
+    /// <summary>What gives the module's setting <paramref name="setting"/> a value in the project, and the command that does it.</summary>
+    private static string SupplyOf(string project, string module, string setting) =>
+        setting == ModuleSettingsService.CredentialProfileName
+            ? $"select one of this node's credential profiles for module '{module}''s setting '{setting}' in project '{project}' (coa project module select-profile {project} {module} <profile>)"
+            : $"set module '{module}''s setting '{setting}' in project '{project}' (coa project module set {project} {module} {setting} <value>)";
 
     /// <summary>
     /// A module's done result as the flow run records it, once it meets its step's result schema, or the
