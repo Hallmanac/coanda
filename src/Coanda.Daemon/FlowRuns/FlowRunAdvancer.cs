@@ -104,6 +104,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
     private readonly Func<Guid, CancellationToken, Task>? advancing;
     private readonly Func<Guid, CancellationToken, Task>? reading;
     private readonly Func<Guid, CancellationToken, Task>? pausing;
+    private readonly Func<Guid, CancellationToken, Task>? preparingLaunches;
     private readonly ILogger<FlowRunAdvancer> logger;
     private readonly CancellationTokenSource stopping = new();
     private readonly Lock gate = new();
@@ -166,6 +167,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
         advancing = options.Advancing;
         reading = options.Reading;
         pausing = options.Pausing;
+        preparingLaunches = options.PreparingLaunches;
         this.flowRunWorkers = flowRunWorkers;
         this.logger = logger;
     }
@@ -556,7 +558,8 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
 
     /// <summary>
     /// Pauses a flow run whose advance failed again after the check advanced it again, naming its current step
-    /// and the failure, with the lever to perform that step again. True once the pause is recorded, or when the
+    /// and the failure, with the lever to perform that step again, then ends each session its open group visit's members
+    /// still await, since no pass of a paused flow run reattaches them; a failure to end one is logged. True once the pause is recorded, or when the
     /// flow run reads as no longer running and nothing is recorded; false, logged, when the pause failed, so the
     /// next check advances it again and, when that fails too, tries the pause again.
     /// </summary>
@@ -577,7 +580,6 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
                 $"Advancing the flow run at step '{now.CurrentStep}' failed, and failed again when it was advanced again: {failure}",
                 FlowRunLevers.PerformAgain(now.CurrentStep),
                 cancellationToken);
-            return true;
         }
         catch (Exception) when (cancellationToken.IsCancellationRequested)
         {
@@ -590,6 +592,24 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
                 Ids.Short(flowRunId), project, failure);
             return false;
         }
+
+        // No pass runs a paused flow run, so no watch would end the sessions its group members still hold.
+        try
+        {
+            if (await flowRuns.ShowAsync(principal, project, flowRunId, cancellationToken) is { } paused)
+            {
+                foreach (FlowRunStepEntry member in paused.OpenMembers.Where(entry => entry is { AwaitsLaunchedSession: true, SessionId: not null }))
+                {
+                    await EndClaimedSessionAsync(principal, project, paused, member, cancellationToken);
+                }
+            }
+        }
+        catch (Exception unended) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError(unended, "Flow run {FlowRun} could not end the sessions its group members were left running in.", Ids.Short(flowRunId));
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -832,9 +852,11 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
             {
                 prepared = await PrepareLaunchesAsync(principal, project, flowRun, flow, launches, running.Count, visitNumber, cancellationToken);
             }
-            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            catch (DomainException) when (!cancellationToken.IsCancellationRequested)
             {
-                // The flow run pauses on the failure's rule, and no member is run, so no watch would end the sessions reattached members hold.
+                // A refusal pauses the flow run (PauseOnRefusalAsync), and no member is run, so no watch would end the
+                // sessions reattached members hold. Any other failure leaves the flow run running for the next pass to
+                // reattach them; the pause after it fails again ends them (PauseFailedAsync).
                 try
                 {
                     await EndUnreattachedAsync(principal, project, flowRun, cancellationToken);
@@ -949,6 +971,11 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
     private async Task<FlowRun?> PrepareLaunchesAsync(
         Principal principal, string project, FlowRun flowRun, Flow flow, IReadOnlyList<MemberRun> launches, int sharing, int visitNumber, CancellationToken cancellationToken)
     {
+        if (preparingLaunches is { } preparing)
+        {
+            await preparing(flowRun.Id, cancellationToken);
+        }
+
         foreach (MemberRun launch in launches)
         {
             if (await StopLeftSessionAsync(principal, project, flowRun, launch.Step, cancellationToken) is not { } stopped)
