@@ -61,7 +61,9 @@ public sealed record FailedFollowStart(Guid ParentFlowRunId, string Flow, string
 
 /// <summary>
 /// A follow waiting to start: the ended flow run it follows, the flow that follows it, and whether
-/// that flow closes the parcel when it ends, which makes it wait behind every follow that does
-/// not. A follow recorded before the flag existed reads as not closing.
+/// that flow may close the parcel (<see cref="Coanda.Core.Flows.Flow.MayClose"/>), through its own
+/// closing resolution or one a transition to its end names, though some of its ends may not; a flow
+/// that may close waits behind every follow that may not. A follow recorded before the flag existed
+/// reads as one that may not close.
 /// </summary>
 public sealed record PendingFollow(Guid ParentFlowRunId, string Flow, bool Closes = false);
