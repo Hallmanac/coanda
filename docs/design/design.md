@@ -363,9 +363,16 @@ resolution its type lists as releasing, and with any resolution when its type li
 type version the blocker's record names. A blocker this node has not imported counts as open. A blocker
 closed with any other resolution, or under a type version this node does not hold, never releases the
 parcel, since no relation is removed and a closed parcel never closes again; the entry stops waiting at
-once and the parcel is held. The attention query lists a held parcel, naming the blocker and why it does
-not release, until a person starts the flow by hand or closes the parcel, and a later move of the parcel
-ends the hold as well. Its lever gives the `coa flow start` command only when the flow name and the
+once, whether that blocker closed during the wait or before the entry and whether or not its other blockers
+are still open, the bound flow does not start, and the parcel is held. A later close of any other blocker of
+that entry starts nothing, and nothing judges a hold again, even once a missing type version arrives. The
+attention query lists a held parcel apart from the paused flow runs and the held follows, with the stage it
+entered, the bound flow, each blocker that will not release it with the resolution it closed with (or that
+this node does not hold its type version), and each other blocker of the entry not yet closed in this node's
+record, until a flow run starts on the parcel (by hand or otherwise), it closes, or it moves. A person
+releases it by starting the bound flow by hand, which is not a stage entry and so is not held back by
+blockers, or closes it. Holding a parcel records no event, and a held parcel is never sent to a window nor
+fires a trigger. Its lever gives the `coa flow start` command only when the flow name and the
 project name are both plain names (letters, digits, hyphens, and underscores), since a person copies the
 command into a shell and neither name is quoted; otherwise the lever gives no command, names neither, and
 says that no command is given because one of them is not plain and that the parcel is released by starting
@@ -702,7 +709,7 @@ the queue, so every follow behind it waits, a closing one included, and the parc
 it; the next release of the parcel's live flow run starts it again, and when the daemon starts, a queue
 whose parcel has no live flow run proceeds as a release would make it. The queue keeps the message and
 time of such a follow's latest failed start beside it, and `coa attention list` shows it, apart from the
-paused flow runs and held parcels, as a follow held after a failed start, with its parcel, its flow, the
+paused flow runs and the held parcels, as a follow held after a failed start, with its parcel, its flow, the
 flow run whose end it follows, and that failure, until it starts or leaves the queue. A follow that waits
 only behind a live flow run or another follow, and whose start never failed, is not shown, and neither is
 a follow whose start was refused. A follow already started is
@@ -752,9 +759,10 @@ of them does. A blocker releases its dependents only on a resolution its type li
 resolution when its type lists none; the list belongs to the blocker's type, since only that type can check
 the names against its own resolutions. Only a node whose claims on the parcel let it start the flow judges
 this, and it never counts a blocker it cannot see, or one closed under a type version it does not hold, as
-having released it. A blocker closed in a way that never releases the parcel holds it: the flow does not
-start, and the attention query lists the parcel until a person starts the flow by hand or closes the
-parcel (section 6). A blocked-by recorded after the
+having released it. A blocker closed in a way that never releases the parcel holds it: the entry stops
+waiting, the flow does not start, and the attention query lists the parcel as held until a flow run starts
+on it, it closes, or it moves; a person releases it by starting the bound flow by hand, or closes it
+(section 6). A blocked-by recorded after the
 entry holds nothing back. A parcel a person creates lists no relation at its creation; a parcel the derive
 step creates may be created blocked by the parcels of earlier entries of the list it is derived from, in the
 save that creates it, so the order a list gives its entries travels as blocked-by relations. Such a relation
@@ -1038,9 +1046,10 @@ session through the vendor's inbound channel, with the batching wait
 and the bypass list as binding parameters. A person makes a session the window of a project with `coa window attach`,
 run from inside that session: the CLI asks the executor's adapter for the inbox the session exports,
 and the daemon keeps its address and token in the node tenant alone, never in a project's events.
-The deliver-to-window step takes no arguments; it sends every paused flow run and held parcel of the
-project's attention the window has not been sent in one message, oldest pause first, up to what one send
-accepts; a follow held after a failed start is listed by `coa attention list` but never sent. It answers
+The deliver-to-window step takes no arguments; it sends every paused flow run of the project's attention
+the window has not been sent in one message, oldest pause first, up to what one send accepts; a parcel held
+because a blocker closed without releasing it and a follow held after a failed start are listed by
+`coa attention list` but never sent, nor kept among the window's delivered entries. It answers
 done with the verdict `delivered`, `no-window`, `nothing-undelivered`, or `failed`. It never pauses,
 since its own pause would be attention to deliver, and it keeps no wait between failed deliveries,
 since a failed send spends nothing; `coa window show` reports the last delivery and the last failure.
