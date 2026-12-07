@@ -235,7 +235,7 @@ public sealed class ReviewDiffStepTests : IAsyncLifetime
     [Fact]
     public async Task A_repo_with_no_primary_branch_on_a_remote_whose_head_names_no_branch_pauses_naming_the_setting_and_writes_nothing()
     {
-        await node.Projects.AddAsync(Principal.LocalOwner, "bare", RegisteredProjects.Remote, [], None);
+        await node.Projects.AddAsync(Principal.LocalOwner, "bare", [RegisteredProjects.Remote], [], None);
         string pushed = await PushPrimaryAsync("base.txt", "the base line");
         await GitAsync(remote, "update-ref", "--no-deref", "HEAD", pushed);
         string bareClone = node.Home.RepoClonePath("bare", RegisteredProjects.Repo);

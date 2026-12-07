@@ -43,7 +43,7 @@ public sealed class SoftwareSettingsTests
     public async Task A_project_registered_with_the_branch_alone_runs_the_default_commands_and_names_no_check()
     {
         await using SoftwareNode node = await SoftwareNode.StartAsync();
-        await node.Projects.AddAsync(Owner, "beta", RegisteredProjects.Remote, RegisteredProjects.BranchOnly, None);
+        await node.Projects.AddAsync(Owner, "beta", [RegisteredProjects.Remote], RegisteredProjects.BranchOnly, None);
 
         ModuleSettingsShown shown = await ShowAsync(node, "beta");
 
@@ -62,7 +62,7 @@ public sealed class SoftwareSettingsTests
     public async Task The_required_checks_are_set_replaced_and_shown_exactly_as_given()
     {
         await using SoftwareNode node = await SoftwareNode.StartAsync();
-        await node.Projects.AddAsync(Owner, "team/coanda", RegisteredProjects.Remote, RegisteredProjects.BranchOnly, None);
+        await node.Projects.AddAsync(Owner, "team/coanda", [RegisteredProjects.Remote], RegisteredProjects.BranchOnly, None);
 
         await SetAsync(node, "team/coanda", SoftwareSettings.RequiredChecks, $"""["{Ubuntu}", "{Windows}"]""");
         ModuleSettingsShown shown = await SetAsync(node, "team/coanda", SoftwareSettings.RequiredChecks, """[" lint [fast] "]""");
@@ -89,7 +89,7 @@ public sealed class SoftwareSettingsTests
     public async Task A_blank_command_check_or_branch_is_refused_with_nothing_recorded(string name, string value, string failure)
     {
         await using SoftwareNode node = await SoftwareNode.StartAsync();
-        await node.Projects.AddAsync(Owner, "beta", RegisteredProjects.Remote, [], None);
+        await node.Projects.AddAsync(Owner, "beta", [RegisteredProjects.Remote], [], None);
 
         DomainException refused = await Assert.ThrowsAsync<DomainException>(() => SetAsync(node, "beta", name, value));
 

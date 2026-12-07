@@ -44,7 +44,7 @@ public static class RegisteredProjects
 
     /// <summary>Registers <paramref name="project"/> in a store opened without the daemon.</summary>
     public static Task<Project> AddAsync(IDocumentStore store, string project, CancellationToken cancellationToken) =>
-        ProjectServices.Software(store, TimeProvider.System).AddAsync(Principal.LocalOwner, project, Remote, Settings, cancellationToken);
+        ProjectServices.Software(store, TimeProvider.System).AddAsync(Principal.LocalOwner, project, [Remote], Settings, cancellationToken);
 
     /// <summary>
     /// Registers <paramref name="project"/> in a store opened without the daemon and switches on exactly
@@ -53,7 +53,7 @@ public static class RegisteredProjects
     public static async Task<Project> AddAsync(IDocumentStore store, string project, IReadOnlyList<string> modules, CancellationToken cancellationToken)
     {
         ProjectService projects = ProjectServices.Software(store, TimeProvider.System);
-        await projects.AddAsync(Principal.LocalOwner, project, Remote, Settings, cancellationToken);
+        await projects.AddAsync(Principal.LocalOwner, project, [Remote], Settings, cancellationToken);
         return await projects.SetModulesAsync(Principal.LocalOwner, project, modules, cancellationToken);
     }
 
@@ -63,5 +63,5 @@ public static class RegisteredProjects
 
     /// <summary>Registers <paramref name="project"/> through the running daemon's own project service with the module settings <paramref name="settings"/>.</summary>
     public static Task<Project> AddAsync(RunningDaemon daemon, string project, IReadOnlyList<ModuleSettingValue> settings, CancellationToken cancellationToken) =>
-        daemon.Services.GetRequiredService<ProjectService>().AddAsync(Principal.LocalOwner, project, Remote, settings, cancellationToken);
+        daemon.Services.GetRequiredService<ProjectService>().AddAsync(Principal.LocalOwner, project, [Remote], settings, cancellationToken);
 }

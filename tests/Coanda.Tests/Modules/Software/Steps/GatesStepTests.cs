@@ -71,7 +71,7 @@ public sealed class GatesStepTests : IAsyncLifetime
         await node.Projects.AddAsync(
             Principal.LocalOwner,
             "beta",
-            RegisteredProjects.Remote,
+            [RegisteredProjects.Remote],
             [RegisteredProjects.Setting(SoftwareSettings.Build, "make all"), RegisteredProjects.Setting(SoftwareSettings.Test, "make check")],
             None);
 
@@ -86,7 +86,7 @@ public sealed class GatesStepTests : IAsyncLifetime
     [Fact]
     public async Task The_gates_run_in_a_project_that_names_no_required_checks_and_no_primary_branch()
     {
-        await node.Projects.AddAsync(Principal.LocalOwner, "beta", RegisteredProjects.Remote, [], None);
+        await node.Projects.AddAsync(Principal.LocalOwner, "beta", [RegisteredProjects.Remote], [], None);
 
         Result(await DispatchAsync("beta", Ids.New()), "done");
 

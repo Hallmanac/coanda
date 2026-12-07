@@ -43,7 +43,7 @@ public sealed class JoinDaemonTests
         using var ownerCli = new DaemonClient(ownerTemp.Home, null);
         using var joiningCli = new DaemonClient(joiningTemp.Home, null);
 
-        await ownerCli.PostAsync<ProjectView>("/projects", new ProjectAddRequest(Alpha, remote, RegisteredProjects.Settings), None);
+        await ownerCli.PostAsync<ProjectView>("/projects", new ProjectAddRequest(Alpha, [remote], RegisteredProjects.Settings), None);
         foreach (string title in new[] { "First", "Second" })
         {
             await ownerCli.PostAsync<ParcelView>("/parcels", new ParcelAddRequest(Alpha, "task", title, null), None);
@@ -87,7 +87,7 @@ public sealed class JoinDaemonTests
         using var cli = new DaemonClient(temp.Home, null);
         Assert.Null(NodeOwnerRecord.Read(temp.Home));
 
-        ProjectView added = await cli.PostAsync<ProjectView>("/projects", new ProjectAddRequest(Alpha, RegisteredProjects.Remote, RegisteredProjects.Settings), None);
+        ProjectView added = await cli.PostAsync<ProjectView>("/projects", new ProjectAddRequest(Alpha, [RegisteredProjects.Remote], RegisteredProjects.Settings), None);
 
         Assert.Equal(Environment.UserName, added.RegisteredBy);
         Assert.Equal(Environment.UserName, NodeOwnerRecord.Read(temp.Home));

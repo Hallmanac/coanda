@@ -39,7 +39,7 @@ public sealed class ConfiguredDefaultModulesTests
         await using RunningDaemon daemon = await StartAsync(temp);
         using var client = new DaemonClient(temp.Home);
 
-        await client.PostAsync<ProjectView>("/projects", new ProjectAddRequest("alpha", RegisteredProjects.Remote), None);
+        await client.PostAsync<ProjectView>("/projects", new ProjectAddRequest("alpha", [RegisteredProjects.Remote]), None);
 
         Project? registered = await daemon.Services.GetRequiredService<ProjectService>().ShowAsync(Principal.LocalOwner, "alpha", None);
         Assert.Equal(expected, registered?.Modules);
@@ -53,7 +53,7 @@ public sealed class ConfiguredDefaultModulesTests
         Configure(temp, """{ "executor": "scripted", "defaultModules": [] }""");
         await using RunningDaemon daemon = await StartAsync(temp);
         using var client = new DaemonClient(temp.Home);
-        ProjectAddRequest request = new Coanda.Cli.Commands.ProjectAddSettings { Name = "alpha", Repo = RegisteredProjects.Remote, Settings = ["software/build=make"] }.ToRequest();
+        ProjectAddRequest request = new Coanda.Cli.Commands.ProjectAddSettings { Name = "alpha", Repos = [RegisteredProjects.Remote], Settings = ["software/build=make"] }.ToRequest();
 
         DomainException refused = await Assert.ThrowsAsync<DomainException>(() => client.PostAsync<ProjectView>("/projects", request, None));
 
@@ -162,7 +162,7 @@ public sealed class ConfiguredDefaultModulesTests
 
     private static async Task<Guid> RegisterAsync(IDocumentStore store, string name, params ProjectModulesSet[] after)
     {
-        ProjectRegistered registered = ProjectDecider.Register(name, RegisteredProjects.Remote, null, "owner", DateTimeOffset.UnixEpoch);
+        ProjectRegistered registered = ProjectDecider.Register(name, [RegisteredProjects.Remote], null, "owner", DateTimeOffset.UnixEpoch);
         await using IDocumentSession session = store.LightweightSession(name);
         session.Events.StartStream<Project>(registered.ProjectId, [registered, .. after.Select(a => a with { ProjectId = registered.ProjectId })]);
         await session.SaveChangesAsync(None);

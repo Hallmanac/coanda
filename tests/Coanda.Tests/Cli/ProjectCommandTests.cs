@@ -31,11 +31,11 @@ public sealed partial class ProjectCommandTests
         ProjectAddRequest request = new ProjectAddSettings
         {
             Name = "custom",
-            Repo = "git@example.invalid:team/Custom.git",
+            Repos = ["git@example.invalid:team/Custom.git"],
             Settings = ["mod/branches={\"custom\":\"trunk\"}", "mod/build=make build", "other/count=3", "mod/eq=a=b", "mod/path=x/y"],
         }.ToRequest();
 
-        Assert.Equal(("custom", "git@example.invalid:team/Custom.git"), (request.Name, request.Remote));
+        Assert.Equal(("custom", "git@example.invalid:team/Custom.git"), (request.Name, Assert.Single(request.Remotes ?? [])));
         Assert.Equal(
             [
                 ("mod", "branches", """{"custom":"trunk"}"""),
@@ -62,7 +62,7 @@ public sealed partial class ProjectCommandTests
     [Fact]
     public void Without_a_setting_nothing_but_the_project_and_its_remote_is_sent()
     {
-        var settings = new ProjectAddSettings { Name = "plain", Repo = "git@example.invalid:plain.git" };
+        var settings = new ProjectAddSettings { Name = "plain", Repos = ["git@example.invalid:plain.git"] };
 
         Assert.True(settings.Validate().Successful);
         Assert.Empty(settings.ToRequest().Settings ?? []);
@@ -80,7 +80,7 @@ public sealed partial class ProjectCommandTests
     public void A_setting_the_command_cannot_read_as_a_module_a_name_and_a_value_is_refused(string option)
     {
         Assert.Null(ModuleSettingOption.Parse(option));
-        Assert.False(new ProjectAddSettings { Name = "bad", Repo = "git@example.invalid:x.git", Settings = ["mod/fine=1", option] }.Validate().Successful);
+        Assert.False(new ProjectAddSettings { Name = "bad", Repos = ["git@example.invalid:x.git"], Settings = ["mod/fine=1", option] }.Validate().Successful);
     }
 
     [Fact]
@@ -89,20 +89,107 @@ public sealed partial class ProjectCommandTests
         var settings = new ProjectAddSettings { Name = "norepo" };
 
         Assert.True(settings.Validate().Successful);
-        Assert.Null(settings.ToRequest().Remote);
+        Assert.Null(settings.ToRequest().Remotes);
     }
 
     [Theory]
     [InlineData("")]
     [InlineData("  ")]
-    public void A_repo_given_with_an_empty_or_blank_remote_is_refused(string remote)
+    public void A_repo_given_with_an_empty_or_blank_remote_alone_or_among_several_is_refused(string remote)
     {
-        ValidationResult result = new ProjectAddSettings { Name = "blank", Repo = remote }.Validate();
+        ValidationResult alone = new ProjectAddSettings { Name = "blank", Repos = [remote] }.Validate();
+        ValidationResult among = new ProjectAddSettings { Name = "blank", Repos = ["git@example.invalid:a.git", remote, "git@example.invalid:b.git"] }.Validate();
 
-        Assert.False(result.Successful);
+        const string Rule = "--repo was given with no remote. Name the remote of each of the project's repos with --repo <url>, or leave --repo out to register the project with no repos.";
+        Assert.Equal((false, Rule), (alone.Successful, alone.Message));
+        Assert.Equal((false, Rule), (among.Successful, among.Message));
+    }
+
+    [Fact]
+    public void Each_repo_given_is_sent_in_the_order_given()
+    {
+        var settings = new ProjectAddSettings { Name = "multi", Repos = ["git@example.invalid:one.git", "git@example.invalid:two.git", "git@example.invalid:one.git"] };
+
+        Assert.True(settings.Validate().Successful);
+        Assert.Equal(["git@example.invalid:one.git", "git@example.invalid:two.git", "git@example.invalid:one.git"], settings.ToRequest().Remotes);
+    }
+
+    [Fact]
+    public void The_registered_line_names_every_repo_with_its_remote()
+    {
+        var view = new ProjectView("multi", [new("one", "git@example.invalid:one.git"), new("two", "git@example.invalid:two.git")], "owner", DateTimeOffset.UnixEpoch, null, []);
+
         Assert.Equal(
-            "--repo was given with no remote. Name the remote of the project's repo with --repo <url>, or leave --repo out to register the project with no repos.",
-            result.Message);
+            "Registered project multi with repos one (git@example.invalid:one.git), two (git@example.invalid:two.git); no module is switched on for it.",
+            ProjectAddCommand.RegisteredLine(view));
+    }
+
+    [Fact]
+    public async Task The_add_command_given_several_repos_registers_and_clones_each_and_show_and_list_print_each_with_its_remote()
+    {
+        using var temp = new TemporaryHome();
+        string[] remotes = ["git@example.invalid:team/site.git", "https://example.invalid/team/api"];
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { CommandRunner = new Coanda.Sdk.Commands.ProcessCommandRunner() }, None);
+
+        Ran added = await RunAsync(temp.Home, "project", "add", "multi", "--repo", remotes[0], "--repo", remotes[1]);
+        Ran shown = await RunAsync(temp.Home, "project", "show", "multi");
+        Ran listed = await RunAsync(temp.Home, "project", "list");
+
+        Assert.True(added.ExitCode == 0, added.Output + added.Error);
+        Assert.Equal(
+            Squashed($"Registered project multi with repos site ({remotes[0]}), api ({remotes[1]}); switched on for it: module software, whose settings coa project module show multi software shows."),
+            Squashed(added.Output));
+        Assert.True(Directory.Exists(temp.Home.RepoClonePath("multi", "site")));
+        Assert.True(Directory.Exists(temp.Home.RepoClonePath("multi", "api")));
+        Assert.True(shown.ExitCode == 0, shown.Output + shown.Error);
+        Assert.Contains(Squashed($"site {remotes[0]}"), Squashed(shown.Output), StringComparison.Ordinal);
+        Assert.Contains(Squashed($"api {remotes[1]}"), Squashed(shown.Output), StringComparison.Ordinal);
+        Assert.True(listed.ExitCode == 0, listed.Output + listed.Error);
+        Assert.Equal(Squashed($"multi site {remotes[0]} api {remotes[1]}"), Squashed(listed.Output));
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task The_add_command_given_two_repos_of_one_name_or_a_remote_carrying_credentials_registers_nothing_and_says_why()
+    {
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, None);
+        using var client = new DaemonClient(temp.Home);
+
+        Ran collided = await RunAsync(temp.Home, "project", "add", "multi", "--repo", "git@github.com:one/site.git", "--repo", "git@gitlab.example.com:two/site.git");
+        Ran carrying = await RunAsync(temp.Home, "project", "add", "multi", "--repo", "git@github.com:one/api.git", "--repo", "https://someone:s3cr3t@github.com/one/site.git");
+        Ran blank = await RunAsync(temp.Home, "project", "add", "multi", "--repo", "git@github.com:one/api.git", "--repo", " ");
+
+        Assert.NotEqual(0, collided.ExitCode);
+        Assert.Contains(
+            Squashed("was given the remotes 'git@github.com:one/site.git' and 'git@gitlab.example.com:two/site.git', which both name the repo 'site'"),
+            Squashed(collided.Output + collided.Error),
+            StringComparison.Ordinal);
+        Assert.NotEqual(0, carrying.ExitCode);
+        Assert.Contains(Squashed("'https://github.com/one/site.git' (shown here without its user information) carrying credentials"), Squashed(carrying.Output + carrying.Error), StringComparison.Ordinal);
+        Assert.DoesNotContain("s3cr3t", carrying.Output + carrying.Error, StringComparison.Ordinal);
+        Assert.DoesNotContain("someone", carrying.Output + carrying.Error, StringComparison.Ordinal);
+        Assert.NotEqual(0, blank.ExitCode);
+        Assert.Contains(Squashed("--repo was given with no remote."), Squashed(blank.Output + blank.Error), StringComparison.Ordinal);
+        Assert.Empty(await client.GetAsync<List<ProjectView>>("/projects", None));
+        Assert.False(Directory.Exists(Path.Combine(temp.Home.Path, "projects", "multi")));
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task The_repo_option_s_help_says_every_repo_s_remote_receives_the_whole_ledger()
+    {
+        using var temp = new TemporaryHome();
+
+        Ran help = await RunAsync(temp.Home, "project", "add", "--help");
+
+        Assert.Equal(0, help.ExitCode);
+        Assert.Contains(
+            Squashed("Every repo's remote receives the project's whole ledger, so register repos together only when everyone who can read one of them may read all of it."),
+            Squashed(help.Output),
+            StringComparison.Ordinal);
     }
 
     [Fact]
@@ -238,7 +325,7 @@ public sealed partial class ProjectCommandTests
         using var client = new DaemonClient(temp.Home);
         var settings = new ProjectAddSettings
         {
-            Name = "custom", Repo = "git@example.invalid:custom.git", Settings = ["software/primary-branch={\"custom\":\"main\"}", "software/build=make build [fast]"],
+            Name = "custom", Repos = ["git@example.invalid:custom.git"], Settings = ["software/primary-branch={\"custom\":\"main\"}", "software/build=make build [fast]"],
         };
 
         ProjectView added = await client.PostAsync<ProjectView>("/projects", settings.ToRequest(), None);
@@ -324,6 +411,7 @@ public sealed partial class ProjectCommandTests
             ["project", "list"],
             ["parcel", "add", "--project", "try-coanda", "--type", "task", "--title", "Try Coanda"],
             ["parcel", "list", "--project", "try-coanda"],
+            ["project", "add", "site", "--repo", "git@github.com:you/web.git", "--repo", "git@github.com:you/api.git"],
         ];
         List<string> outputs = [];
         foreach (string[] command in commands)
@@ -347,6 +435,7 @@ public sealed partial class ProjectCommandTests
         Assert.Contains(Squashed("try-coanda git@github.com:you/try-coanda.git"), outputs[4], StringComparison.Ordinal);
         Assert.DoesNotContain("trunk", outputs[4], StringComparison.Ordinal);
         Assert.Equal(Squashed("try-coanda  try-coanda  git@github.com:you/try-coanda.git"), outputs[5]);
+        Assert.StartsWith(Squashed("Registered project site with repos web (git@github.com:you/web.git), api (git@github.com:you/api.git);"), outputs[8], StringComparison.Ordinal);
 
         await daemon.StopAsync(None);
     }

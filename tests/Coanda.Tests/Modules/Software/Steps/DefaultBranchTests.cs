@@ -45,7 +45,7 @@ public sealed class DefaultBranchTests : IAsyncLifetime
     {
         node = await SoftwareNode.StartAsync();
         module = node.FreshModule(Runner);
-        await node.Projects.AddAsync(Principal.LocalOwner, Fresh, RegisteredProjects.Remote, [], None);
+        await node.Projects.AddAsync(Principal.LocalOwner, Fresh, [RegisteredProjects.Remote], [], None);
         await Publishing.FlowAsync(node.Daemon, Fresh, SoftwareNode.Steps);
 
         remote = Path.Combine(node.Home.Path, "remotes", $"{RegisteredProjects.Repo}.git");

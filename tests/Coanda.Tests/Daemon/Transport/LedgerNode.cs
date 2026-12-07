@@ -147,7 +147,25 @@ internal sealed class LedgerNode : IAsyncDisposable
         }
 
         Project added = await ProjectServices.Software(Store, TimeProvider.System)
-            .AddAsync(principal ?? Principal.LocalOwner, project, RemotePath(project), RegisteredProjects.Settings, None);
+            .AddAsync(principal ?? Principal.LocalOwner, project, [RemotePath(project)], RegisteredProjects.Settings, None);
+        await new RepoClones(Store, Home, Runner, NullLogger<RepoClones>.Instance).EnsureAsync(added, None);
+        return added;
+    }
+
+    /// <summary>
+    /// Registers <paramref name="project"/> with one repo at each of <paramref name="remotes"/> through the project
+    /// service, as <c>coa project add</c> given each as a <c>--repo</c> does, and makes each remote, a bare
+    /// repository, and each repo's clone.
+    /// </summary>
+    public async Task<Project> RegisterAsync(string project, IReadOnlyList<string> remotes)
+    {
+        foreach (string remote in remotes)
+        {
+            Directory.CreateDirectory(remote);
+            await GitAsync(remote, "init", "--bare", "--quiet");
+        }
+
+        Project added = await ProjectServices.Software(Store, TimeProvider.System).AddAsync(Principal.LocalOwner, project, remotes, [], None);
         await new RepoClones(Store, Home, Runner, NullLogger<RepoClones>.Instance).EnsureAsync(added, None);
         return added;
     }

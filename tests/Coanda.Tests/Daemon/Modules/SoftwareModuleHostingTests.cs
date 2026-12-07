@@ -65,7 +65,7 @@ public sealed class SoftwareModuleHostingTests
     public async Task A_new_project_has_the_software_module_switched_on_with_nothing_configured()
     {
         await using SoftwareNode node = await SoftwareNode.StartAsync();
-        await node.Projects.AddAsync(Principal.LocalOwner, "fresh", RegisteredProjects.Remote, [], None);
+        await node.Projects.AddAsync(Principal.LocalOwner, "fresh", [RegisteredProjects.Remote], [], None);
 
         Project? project = await node.Projects.ShowAsync(Principal.LocalOwner, "fresh", None);
 
@@ -280,7 +280,7 @@ public sealed class SoftwareModuleHostingTests
     private static async Task<Guid> RegisterAsync(IDocumentStore store, string name, params ProjectModulesSet[] after)
     {
         ProjectRegistered registered = ProjectDecider.Register(
-            name, RegisteredProjects.Remote, null, "owner", DateTimeOffset.UnixEpoch);
+            name, [RegisteredProjects.Remote], null, "owner", DateTimeOffset.UnixEpoch);
         await using IDocumentSession session = store.LightweightSession(name);
         session.Events.StartStream<Project>(registered.ProjectId, [registered, .. after.Select(a => a with { ProjectId = registered.ProjectId })]);
         await session.SaveChangesAsync(None);

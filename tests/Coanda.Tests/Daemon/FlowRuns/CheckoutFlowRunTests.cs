@@ -137,7 +137,7 @@ public sealed class CheckoutFlowRunTests
         var executor = new GatedExecutor(Discovering(CarryForward));
         await using RunningDaemon daemon = await Daemons.StartAsync(
             temp.Home, new DaemonOptions { Executor = executor, CommandRunner = new ProcessCommandRunner() }, None);
-        await daemon.Services.GetRequiredService<ProjectService>().AddAsync(Principal.LocalOwner, Project, remote, RegisteredProjects.Settings, None);
+        await daemon.Services.GetRequiredService<ProjectService>().AddAsync(Principal.LocalOwner, Project, [remote], RegisteredProjects.Settings, None);
         string clone = temp.Home.ProjectClonePath(Project);
         Assert.Equal(string.Empty, await GitAsync(clone, "for-each-ref", "refs/heads/"));
         using var client = new DaemonClient(temp.Home);

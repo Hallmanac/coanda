@@ -11,7 +11,7 @@ public sealed class ProjectDeciderTests
     [Fact]
     public void Registering_records_the_trimmed_name_and_one_repo_at_the_remote_exactly_as_given()
     {
-        ProjectRegistered registered = ProjectDecider.Register(" coanda ", "git@github.com:you/Coanda.git ", null, "brian", Now);
+        ProjectRegistered registered = ProjectDecider.Register(" coanda ", ["git@github.com:you/Coanda.git "], null, "brian", Now);
 
         Assert.Equal("coanda", registered.Name);
         Assert.Equal([new ProjectRepo("coanda", "git@github.com:you/Coanda.git ")], registered.Repos);
@@ -25,35 +25,146 @@ public sealed class ProjectDeciderTests
     }
 
     [Fact]
-    public void A_name_that_already_has_a_record_is_refused_naming_its_repos()
+    public void Registering_with_several_remotes_records_a_repo_at_each_in_the_order_given_each_exactly_as_given()
     {
-        Project existing = Project.Create(ProjectDecider.Register("coanda", "https://example.invalid/a.git", null, "brian", Now));
+        string[] remotes = ["git@github.com:you/Site.git", "https://example.invalid/team/api", "ssh://git@example.invalid/team/docs.git/"];
 
-        DomainException exception = Assert.Throws<DomainException>(() => ProjectDecider.Register("coanda", "https://example.invalid/b.git", existing, "brian", Now));
-        Assert.Equal("Project 'coanda' is already registered, with the repos a (https://example.invalid/a.git).", exception.Message);
+        ProjectRegistered registered = ProjectDecider.Register("coanda", remotes, null, "brian", Now);
+
+        Assert.Equal(
+            [new ProjectRepo("site", remotes[0]), new ProjectRepo("api", remotes[1]), new ProjectRepo("docs", remotes[2])],
+            registered.Repos);
+        Assert.Equal(remotes.Select(ProjectRepo.NameOf), (registered.Repos ?? []).Select(r => r.Name));
+        Assert.Equal(registered.Repos, Project.Create(registered).Repos);
+    }
+
+    public static TheoryData<string, string, string> SameName => new()
+    {
+        // two repositories that differ only in host
+        { "git@github.com:team/site.git", "git@gitlab.example.com:team/site.git", "site" },
+        // two repositories that differ only in owner
+        { "https://example.invalid/one/site.git", "https://example.invalid/two/site.git", "site" },
+        // one repository in two spellings: with and without a trailing .git
+        { "https://example.invalid/team/site.git", "https://example.invalid/team/site", "site" },
+        // one repository in two spellings: differing only in letter case
+        { "git@example.invalid:team/Site.git", "git@example.invalid:team/site.git", "site" },
+    };
+
+    [Theory]
+    [MemberData(nameof(SameName))]
+    public void Two_remotes_naming_the_same_repo_are_refused_naming_both_remotes_and_the_name(string first, string second, string name)
+    {
+        DomainException exception = Assert.Throws<DomainException>(
+            () => ProjectDecider.Register("coanda", ["git@example.invalid:team/other.git", first, second], null, "brian", Now));
+
+        Assert.Equal(
+            $"Project 'coanda' was given the remotes '{first}' and '{second}', which both name the repo '{name}'; a repo's clone and its settings are keyed by its name, so give each repository once, by one remote.",
+            exception.Message);
     }
 
     [Fact]
-    public void A_name_differing_from_a_registered_one_only_in_letter_case_is_refused_naming_it()
+    public void One_remote_given_twice_is_refused_naming_it_and_its_name()
     {
-        DomainException exception = Assert.Throws<DomainException>(() => ProjectDecider.Register(" Coanda ", "https://example.invalid/b.git", null, "brian", Now, registeredNames: ["alpha", "coanda"]));
-        Assert.StartsWith("Project 'Coanda' differs from the registered project 'coanda' only in letter case", exception.Message, StringComparison.Ordinal);
-    }
+        DomainException exception = Assert.Throws<DomainException>(
+            () => ProjectDecider.Register("coanda", ["git@example.invalid:team/site.git", "git@example.invalid:team/site.git"], null, "brian", Now));
 
-    [Fact]
-    public void A_name_no_registered_one_matches_even_ignoring_case_is_registered()
-    {
-        Assert.Equal("coanda-two", ProjectDecider.Register("coanda-two", "https://example.invalid/b.git", null, "brian", Now, registeredNames: ["coanda", "Alpha"])
-            .Name);
+        Assert.Equal(
+            "Project 'coanda' was given the remote 'git@example.invalid:team/site.git' twice, both naming the repo 'site'; a repo's clone and its settings are keyed by its name, so give each repository once, by one remote.",
+            exception.Message);
     }
 
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public void Registering_with_no_remote_records_the_project_with_no_repos_in_the_same_members(string? remote)
+    public void A_blank_remote_among_several_is_refused_rather_than_dropped(string? blank)
     {
-        ProjectRegistered registered = ProjectDecider.Register(" coanda ", remote, null, "brian", Now);
+        // A request read from the wire can carry a null remote, whatever the annotations say.
+        DomainException alone = Assert.Throws<DomainException>(() => ProjectDecider.Register("coanda", [blank!], null, "brian", Now));
+        DomainException among = Assert.Throws<DomainException>(
+            () => ProjectDecider.Register("coanda", ["https://example.invalid/a.git", blank!, "https://example.invalid/b.git"], null, "brian", Now));
+
+        const string Rule = "Project 'coanda' was given a blank remote among its repos; name each repo's remote, or give none to register the project with no repos.";
+        Assert.Equal(Rule, alone.Message);
+        Assert.Equal(Rule, among.Message);
+    }
+
+    [Theory]
+    [InlineData("https://someone:s3cr3t@github.com/team/site.git", "https://github.com/team/site.git", "s3cr3t")]
+    [InlineData("https://ghp_t0ken@github.com/team/site.git", "https://github.com/team/site.git", "ghp_t0ken")]
+    [InlineData("HTTP://x-access-token@example.invalid/team/site", "HTTP://example.invalid/team/site", "x-access-token")]
+    [InlineData("ssh://deploy:pa55word@example.invalid/team/site.git", "ssh://example.invalid/team/site.git", "pa55word")]
+    [InlineData("git+ssh://deploy:pa55word@example.invalid/team/site.git", "git+ssh://example.invalid/team/site.git", "pa55word")]
+    [InlineData("https://x-access-token:p@ss@example.invalid/team/site.git", "https://example.invalid/team/site.git", "p@ss")]
+    public void A_remote_carrying_credentials_is_refused_alone_or_among_several_without_repeating_them(string remote, string shown, string secret)
+    {
+        DomainException alone = Assert.Throws<DomainException>(() => ProjectDecider.Register("coanda", [remote], null, "brian", Now));
+        DomainException among = Assert.Throws<DomainException>(
+            () => ProjectDecider.Register("coanda", ["git@example.invalid:team/api.git", remote], null, "brian", Now));
+
+        string rule = $"Project 'coanda' was given the remote '{shown}' (shown here without its user information) carrying credentials; a project's remotes are recorded exactly as given and replicated to every repo's remote, so give the remote without them and let git's credential helper supply them.";
+        Assert.Equal(rule, alone.Message);
+        Assert.Equal(rule, among.Message);
+        Assert.DoesNotContain(secret, alone.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Two_remotes_naming_the_same_repo_one_carrying_credentials_are_refused_for_the_credentials_without_repeating_them()
+    {
+        DomainException exception = Assert.Throws<DomainException>(
+            () => ProjectDecider.Register("coanda", ["https://example.invalid/team/site.git", "https://someone:s3cr3t@example.invalid/team/site.git"], null, "brian", Now));
+
+        Assert.Contains("carrying credentials", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("s3cr3t", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("someone", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("ssh://git@github.com/team/site.git")]
+    [InlineData("ssh://deploy@example.invalid:2222/team/site.git")]
+    [InlineData("git@github.com:team/site.git")]
+    [InlineData("deploy@example.invalid:team/site.git")]
+    [InlineData("https://github.com/team/site.git")]
+    [InlineData("https://example.invalid/team/site@v2.git")]
+    [InlineData("file:///srv/git/site.git")]
+    [InlineData("/srv/git/site.git")]
+    public void A_remote_carrying_no_credentials_is_registered_exactly_as_given(string remote)
+    {
+        ProjectRegistered registered = ProjectDecider.Register("coanda", [remote], null, "brian", Now);
+
+        Assert.Equal(remote, Assert.Single(registered.Repos ?? []).Remote);
+        Assert.False(RemoteCredentials.Carries(remote));
+    }
+
+    [Fact]
+    public void A_name_that_already_has_a_record_is_refused_naming_its_repos()
+    {
+        Project existing = Project.Create(ProjectDecider.Register("coanda", ["https://example.invalid/a.git"], null, "brian", Now));
+
+        DomainException exception = Assert.Throws<DomainException>(() => ProjectDecider.Register("coanda", ["https://example.invalid/b.git"], existing, "brian", Now));
+        Assert.Equal("Project 'coanda' is already registered, with the repos a (https://example.invalid/a.git).", exception.Message);
+    }
+
+    [Fact]
+    public void A_name_differing_from_a_registered_one_only_in_letter_case_is_refused_naming_it()
+    {
+        DomainException exception = Assert.Throws<DomainException>(() => ProjectDecider.Register(" Coanda ", ["https://example.invalid/b.git"], null, "brian", Now, registeredNames: ["alpha", "coanda"]));
+        Assert.StartsWith("Project 'Coanda' differs from the registered project 'coanda' only in letter case", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_name_no_registered_one_matches_even_ignoring_case_is_registered()
+    {
+        Assert.Equal("coanda-two", ProjectDecider.Register("coanda-two", ["https://example.invalid/b.git"], null, "brian", Now, registeredNames: ["coanda", "Alpha"])
+            .Name);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Registering_with_no_remote_records_the_project_with_no_repos_in_the_same_members(bool emptyList)
+    {
+        ProjectRegistered registered = ProjectDecider.Register(" coanda ", emptyList ? [] : null, null, "brian", Now);
 
         Assert.Equal("coanda", registered.Name);
         Assert.Equal([], registered.Repos ?? throw new InvalidOperationException("The registration recorded no repo list."));
@@ -71,7 +182,7 @@ public sealed class ProjectDeciderTests
     {
         Project existing = Project.Create(ProjectDecider.Register("coanda", null, null, "brian", Now));
 
-        DomainException exception = Assert.Throws<DomainException>(() => ProjectDecider.Register("coanda", "https://example.invalid/b.git", existing, "brian", Now));
+        DomainException exception = Assert.Throws<DomainException>(() => ProjectDecider.Register("coanda", ["https://example.invalid/b.git"], existing, "brian", Now));
         Assert.Equal("Project 'coanda' is already registered, with no repos.", exception.Message);
     }
 
@@ -86,7 +197,7 @@ public sealed class ProjectDeciderTests
     [Fact]
     public void A_registration_this_build_writes_names_no_remote_of_its_own()
     {
-        ProjectRegistered registered = ProjectDecider.Register("coanda", "https://example.invalid/a.git", null, "brian", Now);
+        ProjectRegistered registered = ProjectDecider.Register("coanda", ["https://example.invalid/a.git"], null, "brian", Now);
 
         string written = System.Text.Json.JsonSerializer.Serialize(registered, System.Text.Json.JsonSerializerOptions.Web);
 
@@ -97,14 +208,14 @@ public sealed class ProjectDeciderTests
     [Fact]
     public void A_blank_name_is_refused()
     {
-        DomainException exception = Assert.Throws<DomainException>(() => ProjectDecider.Register(" ", "https://example.invalid/a.git", null, "brian", Now));
+        DomainException exception = Assert.Throws<DomainException>(() => ProjectDecider.Register(" ", ["https://example.invalid/a.git"], null, "brian", Now));
         Assert.StartsWith("A project name is required", exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Switching_modules_on_records_each_once_in_ordinal_order_and_replaces_the_set()
     {
-        Project project = Project.Create(ProjectDecider.Register("coanda", "https://example.invalid/a.git", null, "brian", Now));
+        Project project = Project.Create(ProjectDecider.Register("coanda", ["https://example.invalid/a.git"], null, "brian", Now));
 
         ProjectModulesSet set = ProjectDecider.SetModules("coanda", project, ["software", "mail", "software"], "brian", Now);
         project.Apply(set);
@@ -126,7 +237,7 @@ public sealed class ProjectDeciderTests
     [Fact]
     public void Switching_on_a_module_that_is_not_a_module_name_or_in_an_unregistered_project_is_refused()
     {
-        Project project = Project.Create(ProjectDecider.Register("coanda", "https://example.invalid/a.git", null, "brian", Now));
+        Project project = Project.Create(ProjectDecider.Register("coanda", ["https://example.invalid/a.git"], null, "brian", Now));
 
         DomainException notPlain = Assert.Throws<DomainException>(() => ProjectDecider.SetModules("coanda", project, ["software/build"], "brian", Now));
         DomainException unregistered = Assert.Throws<DomainException>(() => ProjectDecider.SetModules("other", null, ["software"], "brian", Now));
