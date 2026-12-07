@@ -216,10 +216,10 @@ public sealed class WindowLaunchTests : IAsyncLifetime
         string line = WindowLaunch.Line("/opt/it's here/claude", Recipe, "/h o'me/windows/alpha/persona.md", "/h o'me", Alpha);
 
         Assert.Equal(
-            "COANDA_PROJECT='alpha' COANDA_HOME='/h o'\\''me' '/opt/it'\\''s here/claude' --append-system-prompt-file '/h o'\\''me/windows/alpha/persona.md' "
-            + "--model 'opus[1m]' --effort 'high' --tools 'Read,Glob,Grep'",
+            "( unset COANDA_SESSION_TOKEN COANDA_SESSION_HOME; "
+            + "COANDA_PROJECT='alpha' COANDA_HOME='/h o'\\''me' '/opt/it'\\''s here/claude' --append-system-prompt-file '/h o'\\''me/windows/alpha/persona.md' "
+            + "--model 'opus[1m]' --effort 'high' --tools 'Read,Glob,Grep' )",
             line);
-        Assert.DoesNotContain(SessionAccess.TokenVariable, line, StringComparison.Ordinal);
         Assert.DoesNotContain(" -p", line, StringComparison.Ordinal);
         Assert.DoesNotContain("--print", line, StringComparison.Ordinal);
         Assert.DoesNotContain("--settings", line, StringComparison.Ordinal);
