@@ -1157,7 +1157,12 @@ module-specific verbs (section 14.6).
 Rendered files (parcel.md, prompt.md) are projections written at spawn, never truth, never edited.
 Decisions and lessons are not rendered files: they are parcels of their own types (section 3), and
 they reach an agent through a context source in the agent step's context, which reads the open
-parcels of their type.
+parcels of their type. The shipped discovery flow's discover step and the build flow's build,
+conformance-review, and fix steps each declare a type source for `decision`, listing up to the ceiling
+of 100, and then one for `lesson`, after every other source they declare, so a context the total cap
+cuts loses the record before a step's own findings. Their agents' personas say that only a decision
+or lesson at stage `recorded` binds, and that a type the project does not have, as where the record
+module is off, means the project keeps no such record in Coanda rather than an empty one.
 
 The portal: a local page served by the daemon on the loopback, for attention and walks first, not
 a kanban; reachable through the relay later. MCP: the registry over loopback streamable HTTP with a
