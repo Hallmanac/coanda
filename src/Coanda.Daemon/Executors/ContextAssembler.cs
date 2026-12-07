@@ -18,7 +18,9 @@ namespace Coanda.Daemon.Executors;
 /// after those, each source the step declares, in the step's order: a step of the same flow on one
 /// line holding its latest recorded visit on this flow run or saying it has not run on this flow run
 /// yet; a step of a named flow on one line holding its latest recording on this parcel or saying none
-/// was made; the open parcels of a named type; and the parcel's origin. Each value is folded onto its
+/// was made; the open parcels of a named type; the parcel's origin; and a session source's kept prompt
+/// and transcript, each on its own line naming where its verified copy was given or stating why none
+/// was (<see cref="SessionLines"/>). Each value is folded onto its
 /// own line, so a title, a field value, or a recorded answer holding a line break cannot start a
 /// labelled line of its own, and every field entry begins with <see cref="FieldLabel"/> and every
 /// source line with <see cref="SourceLabel"/>, or with a hyphen, after any number of spaces, under
@@ -103,8 +105,9 @@ public static class ContextAssembler
             string.Empty,
             .. fixedLines,
             .. step.Fields.SelectMany(field => FieldLines(field, parcel.ValueOf(field))),
-            .. step.Sources.SelectMany(source => source switch
+            .. step.Sources.SelectMany((source, index) => source switch
             {
+                { Session: { } session } => SessionLines(session, index + 1, reads),
                 { Flow: null, Type: null, Origin: null, Step: { } own } => [SourceLine(own, visits)],
                 { Flow: { } flow } => [NamedFlowLine(flow, source.Step ?? string.Empty, reads.FlowRuns)],
                 { Type: { } type } => TypeLines(type, source.Limit ?? FlowSource.DefaultLimit, parcel.Id, reads),
@@ -308,6 +311,53 @@ public static class ContextAssembler
         };
 
         return [.. fromParcel, .. fromRun];
+    }
+
+    /// <summary>
+    /// A session source's lines. One line, in the assembler's own words, when a named field is unset or
+    /// holds no text, when the flow run field names no flow run of this project in this node's record,
+    /// or when the named step has no visit on that flow run that recorded an agent answer. Otherwise one
+    /// line for the prompt and one for the transcript, each naming the flow run, the step, the visit,
+    /// and the hash the answer recorded, and then either the path of the copy given under
+    /// <c>.coanda/</c> or why none was given. The text read from either field appears only fenced.
+    /// </summary>
+    private static IEnumerable<string> SessionLines(SessionSource source, int position, SourceReads reads)
+    {
+        string runField = Fences.Inline(source.FlowRunField ?? string.Empty);
+        string label = $"{SourceLabel} session from fields {runField} and {Fences.Inline(source.StepField ?? string.Empty)}:";
+        return reads.Sessions.GetValueOrDefault(position) switch
+        {
+            null => [$"{label} it was not read"],
+            KeptSessionRead.FieldsUnset { Fields: [var one] } => [$"{label} field {Fences.Inline(one)} is not set or holds no text"],
+            KeptSessionRead.FieldsUnset unset =>
+                [$"{label} fields {string.Join(" and ", unset.Fields.Select(Fences.Inline))} are not set or hold no text"],
+            KeptSessionRead.NoFlowRun none =>
+                [$"{label} field {runField} holds {Fences.Inline(none.Text)}, which is not the id of a flow run of this project in this node's record"],
+            KeptSessionRead.NoAnswer none =>
+                [$"{label} flow run {none.FlowRunId} has no visit of step {Fences.Inline(none.Step)} that recorded an agent answer"],
+            KeptSessionRead.Answered answered =>
+            [
+                KeptFileLine(label, "prompt", answered, answered.Prompt, SessionFiles.SessionPromptFileOf(position)),
+                KeptFileLine(label, "transcript", answered, answered.Transcript, SessionFiles.SessionTranscriptFileOf(position)),
+            ],
+            _ => throw new InvalidOperationException("A session source read a state the assembler does not render."),
+        };
+    }
+
+    /// <summary>One kept file's line: whose file it is, the hash its answer recorded, and where its copy was given or why none was.</summary>
+    private static string KeptFileLine(string label, string kind, KeptSessionRead.Answered answered, KeptFile file, string path)
+    {
+        string which = $"{label} the kept {kind} of flow run {answered.FlowRunId} step {Fences.Inline(answered.Step)} visit {answered.Visit}";
+        string recorded = $"{which}, recorded hash {Fences.Inline(file.Hash ?? string.Empty)},";
+        return file.State switch
+        {
+            KeptFileState.NoHash => $"{which}: the answer recorded no hash for it, so it is not given",
+            KeptFileState.NotOnNode => $"{recorded} is not on this node, so it is not given",
+            KeptFileState.Unreadable => $"{recorded} is on this node but could not be read whole, so it is not given",
+            KeptFileState.Mismatch => $"{recorded} is on this node but does not match that hash, so it is not given",
+            KeptFileState.Given => $"{recorded} is given at {path}",
+            _ => throw new InvalidOperationException($"A kept file read the state {file.State}, which the assembler does not render."),
+        };
     }
 
     /// <summary>For each step <paramref name="run"/> recorded, in the order its steps were first entered, its latest recording.</summary>

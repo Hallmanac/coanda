@@ -14,6 +14,12 @@ namespace Coanda.Daemon.Executors;
 /// A session whose agent names skills also has each skill's whole folder written into
 /// <c>.coanda/skills/</c> (<see cref="SkillsRoot"/>), a folder that holds the session's skills and
 /// nothing else, written fresh before each of the session's processes as the persona is.
+/// A spawn whose step declares a session source also has, in <c>.coanda/sessions/</c>
+/// (<see cref="SessionSourcesRoot"/>), a copy of each kept prompt and transcript that source gives,
+/// a folder that holds those copies and nothing else. The runner removes that folder before every
+/// spawn, without following any link placed at or inside it, and writes it fresh and owner-only when
+/// the step's sources give a file, so no copy an earlier spawn or session left there reaches a later
+/// spawn. A resume does not rewrite it.
 /// The daemon writes nothing else into the work directory; a module may write its own files there,
 /// as the software module's review diff step writes <c>.coanda/review.diff</c> for the reviewers.
 /// </summary>
@@ -32,6 +38,19 @@ public static class SessionFiles
 
     /// <summary>The session's skills root, relative to the work directory: one folder per skill the session is given, and nothing else.</summary>
     public const string SkillsRoot = DirectoryName + "/skills";
+
+    /// <summary>The folder holding the files a step's session sources give, relative to the work directory, and nothing else.</summary>
+    public const string SessionSourcesRoot = DirectoryName + "/sessions";
+
+    /// <summary>The copy of the kept prompt the session source at <paramref name="position"/> gives, relative to the work directory.</summary>
+    public static string SessionPromptFileOf(int position) => $"{SessionSourcesRoot}/source-{position}.prompt";
+
+    /// <summary>The copy of the kept transcript the session source at <paramref name="position"/> gives, relative to the work directory.</summary>
+    public static string SessionTranscriptFileOf(int position) => $"{SessionSourcesRoot}/source-{position}.jsonl";
+
+    /// <summary>The absolute path of <see cref="SessionSourcesRoot"/> in <paramref name="workingDirectory"/>.</summary>
+    public static string SessionSourcesRootIn(string workingDirectory) =>
+        Path.Combine(Path.GetFullPath(workingDirectory), DirectoryName, "sessions");
 
     /// <summary>The <c>SKILL.md</c> of the skill named <paramref name="name"/>, relative to the work directory.</summary>
     public static string SkillFileOf(string name) => $"{SkillsRoot}/{name}/SKILL.md";
@@ -103,6 +122,45 @@ public static class SessionFiles
             }
         }
     }
+
+    /// <summary>
+    /// Replaces <see cref="SessionSourcesRoot"/>: whatever is there is removed without following any
+    /// link at or inside it, and when <paramref name="reads"/> give any file, the folder is created
+    /// owner-only and each given file's content is written into it, owner-only, under the name its
+    /// source's position gives it. Called before every spawn, so a step that declares no session source
+    /// finds no copy an earlier step's spawn left.
+    /// </summary>
+    public static void WriteSessionSources(string workingDirectory, IReadOnlyDictionary<int, KeptSessionRead> reads)
+    {
+        ArgumentNullException.ThrowIfNull(reads);
+        string root = SessionSourcesRootIn(workingDirectory);
+        EnsureDirectory(workingDirectory);
+        FileEntries.Remove(root);
+
+        (string Path, ReadOnlyMemory<byte> Content)[] given = [.. reads.OrderBy(read => read.Key).SelectMany(read => GivenBy(read.Key, read.Value))];
+        if (given.Length == 0)
+        {
+            return;
+        }
+
+        OwnerOnly.EnsurePrivateDirectory(root);
+        foreach ((string relativePath, ReadOnlyMemory<byte> content) in given)
+        {
+            using FileStream stream = OwnerOnly.Open(Path.Combine(workingDirectory, relativePath), FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            stream.Write(content.Span);
+        }
+    }
+
+    /// <summary>The files the session source at <paramref name="position"/> gives, each with the path its copy is written at.</summary>
+    private static IEnumerable<(string Path, ReadOnlyMemory<byte> Content)> GivenBy(int position, KeptSessionRead read) =>
+        read is KeptSessionRead.Answered answered
+            ? [.. Given(SessionPromptFileOf(position), answered.Prompt), .. Given(SessionTranscriptFileOf(position), answered.Transcript)]
+            : [];
+
+    private static IEnumerable<(string Path, ReadOnlyMemory<byte> Content)> Given(string path, KeptFile file) =>
+        file is { State: KeptFileState.Given, Content: { } content }
+            ? [(path, content)]
+            : [];
 
     /// <summary>Creates <c>.coanda/</c> in the work directory, first removing a file or link the session left in its place.</summary>
     private static void EnsureDirectory(string workingDirectory)

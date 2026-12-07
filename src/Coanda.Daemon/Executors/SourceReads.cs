@@ -21,6 +21,12 @@ public sealed record SourceReads(
     Parcel? OriginParcel,
     FlowRun? OriginFlowRun)
 {
+    /// <summary>
+    /// What each session source the step declares read, keyed by the source's position among the
+    /// step's sources counting from 1; empty when it declares none.
+    /// </summary>
+    public IReadOnlyDictionary<int, KeptSessionRead> Sessions { get; init; } = new Dictionary<int, KeptSessionRead>();
+
     /// <summary>Nothing read: what a step whose sources name only steps needs.</summary>
     public static SourceReads None { get; } = new([], [], new HashSet<string>(StringComparer.OrdinalIgnoreCase), null, null);
 }
