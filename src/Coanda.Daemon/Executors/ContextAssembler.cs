@@ -27,7 +27,10 @@ namespace Coanda.Daemon.Executors;
 /// stage, step, and field name sits inside an inline fence it cannot close (<see cref="Fences.Inline"/>):
 /// a name comes from registration and definitions, which a module or a peer's ledger can supply, so it
 /// is fenced as a value is. The labels and the assembler's own words stay outside every fence, so an
-/// unset field and a text reading "not set" differ.
+/// unset field and a text reading "not set" differ. The whole context is at most <see cref="Cap"/>
+/// characters: one that would pass it keeps the longest prefix of whole lines that fits, from the
+/// framing sentence on, and ends with one line outside every fence beginning with <see cref="CutLabel"/>
+/// that says how much was left out (<see cref="AssembledContext"/>).
 /// </summary>
 public static class ContextAssembler
 {
@@ -36,6 +39,17 @@ public static class ContextAssembler
 
     /// <summary>The word every source line begins with.</summary>
     public const string SourceLabel = "Source";
+
+    /// <summary>The word the line closing a context the cap cut begins with.</summary>
+    public const string CutLabel = "Cut";
+
+    /// <summary>
+    /// The most characters a context holds, closing line included, counted as <see cref="string.Length"/>
+    /// counts them (the convention <see cref="ParcelCaps"/> uses). One parcel at its value caps renders
+    /// to over three million characters and a type source lists up to fifty, while recorded answers
+    /// and imported values have no cap at all, so only a cap on the whole bounds what a step is given.
+    /// </summary>
+    public const int Cap = 200_000;
 
     public const string NotSet = "not set";
 
@@ -54,7 +68,19 @@ public static class ContextAssembler
     /// <param name="step">The step about to spawn.</param>
     /// <param name="visits">Every visit of the flow run the step runs on, in the order entered (<see cref="FlowRun.Steps"/>).</param>
     /// <param name="reads">What the step's sources of a named flow, a type, or the origin read from this node's record.</param>
-    public static string Assemble(Parcel parcel, FlowStep step, IReadOnlyList<FlowRunStepEntry> visits, SourceReads reads)
+    public static string Assemble(Parcel parcel, FlowStep step, IReadOnlyList<FlowRunStepEntry> visits, SourceReads reads) =>
+        AssembleCapped(parcel, step, visits, reads).Text;
+
+    /// <summary>
+    /// The context <see cref="Assemble"/> returns, with how many lines and characters of the context
+    /// assembled without the cap were left out of it, so the caller can say a step ran on a cut context.
+    /// </summary>
+    /// <inheritdoc cref="Assemble" path="/param"/>
+    public static AssembledContext AssembleCapped(Parcel parcel, FlowStep step, IReadOnlyList<FlowRunStepEntry> visits, SourceReads reads) =>
+        Capped(Uncut(parcel, step, visits, reads));
+
+    /// <summary>The context's lines as they are before the cap, in order.</summary>
+    internal static string[] Uncut(Parcel parcel, FlowStep step, IReadOnlyList<FlowRunStepEntry> visits, SourceReads reads)
     {
         ArgumentNullException.ThrowIfNull(parcel);
         ArgumentNullException.ThrowIfNull(step);
@@ -71,7 +97,7 @@ public static class ContextAssembler
             $"Step: {Fences.Inline(step.Name)}",
         ];
 
-        return string.Join('\n',
+        return
         [
             Fences.Framing,
             string.Empty,
@@ -84,8 +110,58 @@ public static class ContextAssembler
                 { Type: { } type } => TypeLines(type, source.Limit ?? FlowSource.DefaultLimit, parcel.Id, reads),
                 _ => OriginLines(parcel, reads),
             }),
-        ]);
+        ];
     }
+
+    /// <summary>
+    /// <paramref name="lines"/> joined with line feeds when that fits <see cref="Cap"/>. Otherwise the
+    /// longest prefix of them that fits with its closing line (<see cref="CutLine"/>), so that keeping
+    /// one more line, with the closing line that would then be written, would pass the cap. Every
+    /// value is fenced inline on its own line, so a prefix of whole lines never leaves a fence open.
+    /// </summary>
+    internal static AssembledContext Capped(string[] lines)
+    {
+        int whole = lines.Sum(line => line.Length) + Math.Max(0, lines.Length - 1);
+        if (whole <= Cap)
+        {
+            return new AssembledContext(string.Join('\n', lines), 0, 0);
+        }
+
+        // kept counts the prefix's lines and prefix is their length joined by line feeds; the cut
+        // context is the prefix, one more line feed, and the closing line.
+        int kept = 0;
+        int prefix = 0;
+        while (kept < lines.Length)
+        {
+            int longer = kept == 0 ? lines[0].Length : prefix + 1 + lines[kept].Length;
+            if (longer + 1 + CutLine(lines.Length - kept - 1, whole - longer).Length > Cap)
+            {
+                break;
+            }
+
+            prefix = longer;
+            kept++;
+        }
+
+        int linesLeftOut = lines.Length - kept;
+        int charactersLeftOut = whole - prefix;
+        string closing = CutLine(linesLeftOut, charactersLeftOut);
+        return new AssembledContext(
+            kept == 0 ? closing : $"{string.Join('\n', lines, 0, kept)}\n{closing}",
+            linesLeftOut,
+            charactersLeftOut);
+    }
+
+    /// <summary>
+    /// The line closing a context the cap cut: that it was cut, how much of it was left out, and that
+    /// the step's files are still there, since a line left out may have been the one naming them.
+    /// </summary>
+    internal static string CutLine(int lines, int characters) =>
+        $"{CutLabel}: this context was cut at its cap of {Count(Cap)} characters, leaving out its last {Counted(lines, "line")}, {Counted(characters, "character")} in all. Every file this step was given under .coanda/ is still there to read, including any that a line left out named.";
+
+    private static string Counted(int count, string noun) => $"{Count(count)} {noun}{(count == 1 ? string.Empty : "s")}";
+
+    private static string Count(int count) => count.ToString("N0", CultureInfo.InvariantCulture);
 
     /// <summary>
     /// The parcel's derived-from relation an origin source reads: the first one its stream records, or
