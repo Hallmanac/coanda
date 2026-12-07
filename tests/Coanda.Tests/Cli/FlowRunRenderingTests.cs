@@ -47,6 +47,33 @@ public sealed class FlowRunRenderingTests
         Assert.Contains("    tasks[1]  title=Use [bold] as text", lines);
     }
 
+    [Fact]
+    public void A_group_lists_its_members_indented_under_it_each_with_its_own_cost_and_why_it_has_none_when_it_has_no_answer()
+    {
+        DateTimeOffset at = new(2026, 11, 20, 9, 10, 0, TimeSpan.Zero);
+        JsonElement clean = JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["verdict"] = "clean" });
+        FlowRunView flowRun = FlowRun("text", "verdict", "title") with
+        {
+            Steps =
+            [
+                new FlowRunStepView("reviews", "group-step", string.Empty, at, null, null, null, null, null, null, null, null, null),
+                new FlowRunStepView("adversarial", "agent-step", "reviewer", at, null, null, clean, null, null, at, null, null, null, "reviews", 0.5m),
+                new FlowRunStepView(
+                    "conformance", "agent-step", "reviewer", at, null, null, null, null, null, null, null, null, null, "reviews", 1.25m, "no valid answer\nhere"),
+            ],
+        };
+
+        IReadOnlyList<string> lines = FlowRunRendering.Show(flowRun);
+
+        Assert.Equal(
+            [
+                "  reviews  group-step",
+                "    adversarial  agent-step reviewer  verdict=clean  member cost $0.50",
+                @"    conformance  agent-step reviewer  member cost $1.25  no answer: no valid answer\u000Ahere",
+            ],
+            lines.SkipWhile(line => line != "Steps").Skip(1));
+    }
+
     /// <summary>
     /// A paused flow run whose one step recorded an answer holding <paramref name="text"/> in a string field and
     /// in a list entry's field, with a top-level member named <paramref name="memberName"/> and the list entry's

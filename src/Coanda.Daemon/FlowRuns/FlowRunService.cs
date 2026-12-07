@@ -118,12 +118,79 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
         return FlowRun.Create(started);
     }
 
+    /// <summary>Records the flow run entering <paramref name="step"/>: as a step, or as a group when the flow makes it a group step.</summary>
     public Task<FlowRun> StartStepAsync(Principal principal, string project, Guid flowRunId, string step, CancellationToken cancellationToken) =>
-        WriteAsync(
+        WriteAsync<object>(
             "flow-run.step", principal, project, flowRunId,
-            (flow, flowRun) => FlowRunDecider.StartStep(flow, flowRun, step, clock.GetUtcNow()),
-            (flowRun, started) => flowRun.Apply(started),
+            (flow, flowRun) => flow.Step(step) is { IsGroup: true }
+                ? FlowRunDecider.StartGroup(flow, flowRun, step, clock.GetUtcNow())
+                : FlowRunDecider.StartStep(flow, flowRun, step, clock.GetUtcNow()),
+            (flowRun, started) =>
+            {
+                switch (started)
+                {
+                    case GroupStepStarted group:
+                        flowRun.Apply(group);
+                        break;
+                    case StepStarted entered:
+                        flowRun.Apply(entered);
+                        break;
+                    default:
+                        throw new InvalidOperationException($"A step is entered as a step or a group, not {started.GetType().Name}.");
+                }
+            },
             cancellationToken);
+
+    /// <summary>
+    /// Records the current group visit entering every one of its members at once, refused, entering none, when the
+    /// group breaks a rule or the flow's spawn cap cannot cover every member. The daemon's own; a session principal records none.
+    /// </summary>
+    public Task<FlowRun> EnterMembersAsync(Principal principal, string project, Guid flowRunId, CancellationToken cancellationToken)
+    {
+        RefuseSession(principal, "enters no group's members");
+        return WriteAsync(
+            "flow-run.members", principal, project, flowRunId,
+            (flow, flowRun) => FlowRunDecider.EnterMembers(flow, flowRun, clock.GetUtcNow()),
+            (flowRun, entered) => flowRun.Apply(entered),
+            cancellationToken);
+    }
+
+    /// <summary>Records the joined result of the current group visit, once every member has answered. The daemon's own.</summary>
+    public Task<FlowRun> JoinAsync(Principal principal, string project, Guid flowRunId, CancellationToken cancellationToken)
+    {
+        RefuseSession(principal, "joins no group's answers");
+        return WriteAsync(
+            "flow-run.join", principal, project, flowRunId,
+            (flow, flowRun) => FlowRunDecider.Join(flow, flowRun, clock.GetUtcNow()),
+            (flowRun, joined) => flowRun.Apply(joined),
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Records that the member <paramref name="step"/> of the open group visit ended without an answer, keeping
+    /// what it spent and, when given with its session, the hashes of that session's files on its own visit. The
+    /// daemon's own.
+    /// </summary>
+    public Task<FlowRun> UnansweredAsync(
+        Principal principal,
+        string project,
+        Guid flowRunId,
+        string step,
+        string agent,
+        string reason,
+        Measurement? usage,
+        Guid? session,
+        string? promptHash,
+        string? transcriptHash,
+        CancellationToken cancellationToken)
+    {
+        RefuseSession(principal, "records no member's end without an answer");
+        return WriteAsync(
+            "flow-run.unanswered", principal, project, flowRunId,
+            (flow, flowRun) => FlowRunDecider.Unanswered(flow, flowRun, step, agent, reason, clock.GetUtcNow(), usage, session, promptHash, transcriptHash),
+            (flowRun, unanswered) => flowRun.Apply(unanswered),
+            cancellationToken);
+    }
 
     /// <summary>Counts one more spawn for the resumed agent step <paramref name="step"/>, on its current visit.</summary>
     public Task<FlowRun> RespawnAsync(Principal principal, string project, Guid flowRunId, string step, CancellationToken cancellationToken) =>
@@ -131,7 +198,8 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
             "flow-run.respawn", principal, project, flowRunId,
             (flow, flowRun) => FlowRunDecider.Respawn(flow, flowRun, step, clock.GetUtcNow()),
             (flowRun, respawned) => flowRun.Apply(respawned),
-            cancellationToken);
+            cancellationToken,
+            step);
 
     /// <summary>
     /// Records that the agent step <paramref name="step"/> launched its agent, with the agent's content
@@ -150,7 +218,8 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
             "flow-run.spawn", principal, project, flowRunId,
             (flow, flowRun) => FlowRunDecider.Spawn(flow, flowRun, step, agentHash, model, skills, clock.GetUtcNow()),
             (flowRun, spawned) => flowRun.Apply(spawned),
-            cancellationToken);
+            cancellationToken,
+            step);
 
     /// <summary>Records the session the executor returned for the agent step <paramref name="step"/>'s latest launch.</summary>
     public Task<FlowRun> SessionOpenedAsync(
@@ -159,7 +228,8 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
             "flow-run.session", principal, project, flowRunId,
             (flow, flowRun) => FlowRunDecider.OpenSession(flow, flowRun, step, sessionId, clock.GetUtcNow()),
             (flowRun, opened) => flowRun.Apply(opened),
-            cancellationToken);
+            cancellationToken,
+            step);
 
     /// <summary>
     /// Records the answer the session <paramref name="sessionId"/> gave, when the visit still expects
@@ -184,7 +254,8 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
             (flow, flowRun) => FlowRunDecider.Answer(
                 flow, flowRun, step, agent, sessionId, agentHash, model, answer, measurement, clock.GetUtcNow(), promptHash, transcriptHash),
             (flowRun, answered) => flowRun.Apply(answered),
-            cancellationToken);
+            cancellationToken,
+            step);
 
     /// <summary>
     /// Records what the agent step <paramref name="step"/> spent in the session <paramref name="sessionId"/>
@@ -196,7 +267,8 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
             "flow-run.usage", principal, project, flowRunId,
             (flow, flowRun) => FlowRunDecider.RecordUsage(flow, flowRun, step, agent, sessionId, usage, clock.GetUtcNow()),
             (flowRun, recorded) => flowRun.Apply(recorded),
-            cancellationToken);
+            cancellationToken,
+            step);
 
     /// <summary>
     /// Records the result <paramref name="systemStep"/> returned for the step <paramref name="step"/>; one of
@@ -250,6 +322,7 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
         Principal principal, string project, Guid flowRunId, Guid dispatchId, Func<FlowStep, SystemStepAnswer> outcomeOf, CancellationToken cancellationToken)
     {
         CommandRegistry.Require("flow-run.outcome", principal);
+        RefuseSession(principal, "records no dispatch's outcome, since a session is an agent step's and a dispatch a system step's");
         await ModuleScope.RequireSwitchedOnAsync(store, principal, Tenants.RequireProject(project), cancellationToken);
         FlowRun recorded = await WriteAsync<object>(
             "flow-run.outcome", principal, project, flowRunId,
@@ -762,6 +835,11 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
             .Select(p => (p.Project, p.LiveFlowRunId.GetValueOrDefault()))];
     }
 
+    /// <summary>
+    /// Reads the flow run, decides, appends, and saves. <paramref name="step"/> is the step a write that records on an
+    /// agent step visit names (a spawn, a session, an answer, or usage); a session principal's write naming one is
+    /// accepted only for the visit its own launch is recorded on, so a group member never records on a sibling's.
+    /// </summary>
     private async Task<FlowRun> WriteAsync<TEvent>(
         string entry,
         Principal principal,
@@ -769,7 +847,8 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
         Guid flowRunId,
         Func<Flow, FlowRun, TEvent> decide,
         Action<FlowRun, TEvent> apply,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? step = null)
         where TEvent : notnull
     {
         CommandRegistry.Require(entry, principal);
@@ -783,6 +862,7 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
                 var stream = await session.Events.FetchForWriting<FlowRun>(flowRunId, token);
                 FlowRun flowRun = stream.Aggregate ?? throw FlowRunNotFound(flowRunId, tenant);
                 RequireBoundLaunch(principal, flowRun);
+                RequireBoundStep(principal, flowRun, step);
                 await RequireStartedHereAsync(session, flowRun, token);
                 Flow flow = await RequireStartedUnderFlowAsync(tenant, flowRun, token);
                 TEvent recorded = UnprefixedSoftwareSteps.Current(decide(flow, flowRun));
@@ -831,6 +911,35 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
         if (principal.Session is { } bound && !flowRun.ExpectsLaunch(bound.LaunchId))
         {
             throw new DomainException($"{SessionScope.BoundRule(bound)}; that launch has ended, so it records nothing more.");
+        }
+    }
+
+    /// <summary>
+    /// A session principal's write naming the step <paramref name="step"/> is accepted only when its own launch is
+    /// recorded on that step's visit, the current one or a member of the open group visit; every other principal,
+    /// and a write naming no step, passes.
+    /// </summary>
+    private static void RequireBoundStep(Principal principal, FlowRun flowRun, string? step)
+    {
+        if (principal.Session is not { } bound || step is null)
+        {
+            return;
+        }
+
+        string? own = flowRun.VisitOfLaunch(bound.LaunchId)?.Step;
+        if (!string.Equals(own, step, StringComparison.Ordinal))
+        {
+            throw new DomainException(
+                $"{SessionScope.BoundRule(bound)}; its launch is recorded on the visit of step '{own}', so it records nothing on step '{step}'.");
+        }
+    }
+
+    /// <summary>A write only the daemon itself makes, which a session principal is refused.</summary>
+    private static void RefuseSession(Principal principal, string what)
+    {
+        if (principal.Session is { } bound)
+        {
+            throw new DomainException($"{SessionScope.BoundRule(bound)}; it {what}.");
         }
     }
 

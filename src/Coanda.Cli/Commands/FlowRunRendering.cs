@@ -66,10 +66,13 @@ internal static class FlowRunRendering
         return [.. lines.Select(Printable.Text)];
     }
 
-    /// <summary>The step, the agent or system step it names, and, once recorded, what came back.</summary>
+    /// <summary>
+    /// The step, the agent or system step it names, and, once recorded, what came back. A group's member is listed
+    /// indented under its group, which it follows, with what that member spent and why it has no answer when it has none.
+    /// </summary>
     public static string Step(FlowRunStepView step)
     {
-        List<string> parts = [step.Step, $"{step.Kind} {step.Performer}"];
+        List<string> parts = [step.Step, string.IsNullOrEmpty(step.Performer) ? step.Kind : $"{step.Kind} {step.Performer}"];
         JsonElement? recorded = step.Answer ?? step.Result;
         if (recorded is JsonElement document)
         {
@@ -83,7 +86,18 @@ internal static class FlowRunRendering
                 $"tokens {measurement.Tokens}, cost ${measurement.CostUsd:0.00##}, {measurement.Duration.TotalSeconds:0.#}s"));
         }
 
-        return "  " + string.Join("  ", parts);
+        if (step.Group is null)
+        {
+            return "  " + string.Join("  ", parts);
+        }
+
+        parts.Add(string.Create(CultureInfo.InvariantCulture, $"member cost ${step.Cost ?? 0m:0.00##}"));
+        if (step.Unanswered is { } unanswered)
+        {
+            parts.Add($"no answer: {unanswered}");
+        }
+
+        return "    " + string.Join("  ", parts);
     }
 
     /// <summary>

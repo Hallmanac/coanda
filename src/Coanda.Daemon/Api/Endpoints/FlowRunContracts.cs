@@ -81,7 +81,11 @@ public sealed record FlowRunView(
 /// step) once recorded, and the answer a person gave on a resume that landed on it (<see cref="ResumeAnswer"/>).
 /// <see cref="PromptHash"/> and <see cref="TranscriptHash"/> are the <see cref="FileHash"/> values of the
 /// prompt and transcript the session that answered the visit kept, as its answer recorded them, and null
-/// for a system step, an agent step that has not answered, and an answer recorded without them.
+/// for a system step, an agent step that has not answered, and an answer recorded without them. A group step's
+/// visit (kind <c>group-step</c>) carries its joined result once recorded, and is followed by its members' visits,
+/// each an agent step naming the group in <see cref="Group"/>, with the <see cref="Cost"/> that member spent and,
+/// when its launch ended without an answer, why (<see cref="Unanswered"/>). A visit that is no member carries
+/// neither a group nor a cost.
 /// </summary>
 public sealed record FlowRunStepView(
     string Step,
@@ -96,11 +100,22 @@ public sealed record FlowRunStepView(
     DateTimeOffset? RecordedAt,
     string? ResumeAnswer,
     string? PromptHash,
-    string? TranscriptHash)
+    string? TranscriptHash,
+    string? Group = null,
+    decimal? Cost = null,
+    string? Unanswered = null)
 {
     public static FlowRunStepView From(FlowRunStepEntry entry) => new(
         entry.Step,
-        entry.Kind == StepKind.AgentStep ? "agent-step" : "system-step",
+        entry.Kind switch
+        {
+            StepKind.AgentStep => "agent-step",
+            StepKind.GroupStep => "group-step",
+            _ => "system-step",
+        },
         entry.Performer, entry.StartedAt, entry.AgentHash, entry.Model, entry.Answer, entry.Measurement, entry.Result, entry.RecordedAt,
-        entry.ResumeAnswer, entry.PromptHash, entry.TranscriptHash);
+        entry.ResumeAnswer, entry.PromptHash, entry.TranscriptHash,
+        entry.Group,
+        entry.Group is null ? null : entry.Cost,
+        entry.UnansweredAt is null ? null : entry.UnansweredReason);
 }
