@@ -63,6 +63,18 @@ public sealed class FakeGitHub
         /// <summary>A page of a commit's statuses.</summary>
         public bool IsStatuses => Method == HttpMethod.Get && Segments is [_, _, _, "commits", .., "statuses"];
 
+        /// <summary>A read of the account the token acts as: <c>GET /user</c>.</summary>
+        public bool IsAccountRead => Method == HttpMethod.Get && Segments is ["user"];
+
+        /// <summary>A page of a repository's open pull requests: <c>GET repos/{owner}/{repo}/pulls?state=open</c>, naming no head.</summary>
+        public bool IsOpenListing => IsLookup
+            && System.Web.HttpUtility.ParseQueryString(Uri.Query) is { } query
+            && query["state"] == "open"
+            && query["head"] is null;
+
+        /// <summary>A page of an issue's events: <c>GET repos/{owner}/{repo}/issues/{number}/events</c>.</summary>
+        public bool IsIssueEvents => Method == HttpMethod.Get && Segments is [_, _, _, "issues", _, "events"];
+
         /// <summary>A read of the repository itself, for the merge methods it allows.</summary>
         public bool IsRepositoryRead => Method == HttpMethod.Get && Segments is ["repos", _, _];
 

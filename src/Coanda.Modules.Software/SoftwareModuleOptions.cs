@@ -63,4 +63,14 @@ public sealed record SoftwareModuleOptions
     /// <see cref="DefaultBaseMoveInterval"/> unless the host gives another.
     /// </summary>
     public TimeSpan BaseMoveInterval { get; init; } = DefaultBaseMoveInterval;
+
+    /// <summary>How long the module waits between checks of a watched project for review requests, five minutes unless the host gives another.</summary>
+    public static readonly TimeSpan DefaultReviewRequestInterval = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// How long the module waits between checks of a project for open pull requests that request the
+    /// review of the project's GitHub token's account, while it holds a watch for that, timed on
+    /// <see cref="Clock"/>; <see cref="DefaultReviewRequestInterval"/> unless the host gives another.
+    /// </summary>
+    public TimeSpan ReviewRequestInterval { get; init; } = DefaultReviewRequestInterval;
 }

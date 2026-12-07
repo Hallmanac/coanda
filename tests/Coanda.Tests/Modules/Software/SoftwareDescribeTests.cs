@@ -31,12 +31,12 @@ public sealed class SoftwareDescribeTests
     }
 
     [Fact]
-    public void The_answer_lists_exactly_the_base_moved_event_kind_with_no_watchable_fields()
+    public void The_answer_lists_exactly_the_base_moved_and_review_requested_event_kinds_with_no_watchable_fields()
     {
-        EventKindDescription kind = Assert.Single(SoftwareDescribe.Answer.EventKinds);
+        IReadOnlyList<EventKindDescription> kinds = SoftwareDescribe.Answer.EventKinds;
 
-        Assert.Equal("software/base-moved", kind.Kind);
-        Assert.Empty(kind.WatchableFields);
+        Assert.Equal(["software/base-moved", "software/review-requested"], kinds.Select(k => k.Kind));
+        Assert.All(kinds, k => Assert.Empty(k.WatchableFields));
     }
 
     [Fact]
