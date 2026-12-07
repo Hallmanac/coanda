@@ -256,10 +256,11 @@ with braces is judged as each word its brace expansion gives, since a choice may
 components, or be an absolute path; one that expands to more than 256 words is refused. A path with a
 wildcard is judged by the highest directory it may reach: the part before its first wildcard, climbed
 once for each `..` after it (and each `.*` or `.?`, which some shells match to `..`) beyond the
-levels its other components descend, where `**` counts as descending none. A file tool's path, and
-a Glob's or Grep's path, is also judged as written, with every component and every link in it
-resolved, since Claude Code opens it as the name it is, and the call is refused when either reading
-refuses; so a link named `notes[1].md` is judged where it leads. On Windows it also reads a Git Bash drive path such as
+levels its other components descend, where `**` counts as descending none. A Bash word, a file
+tool's path, and a Glob's or Grep's path is also judged as written, with every component and every
+link in it resolved, since Claude Code opens a file tool's path as the name it is and a shell opens a
+quoted wildcard, or a pattern that matches nothing, the same way; the call is refused when either
+reading refuses, so a link named `notes[1].md` is judged where it leads. On Windows it also reads a Git Bash drive path such as
 `/c/Users/me` as `C:\Users\me`. It resolves symbolic links before it compares, and on macOS and
 Windows it ignores case. A file tool's path is resolved both ways in every session, confined or not:
 with `.` and `..` collapsed by name before any link is followed, as Claude Code opens it, and, on

@@ -556,6 +556,61 @@ public sealed class ToolGuardTests : IDisposable
     public void A_shell_word_that_may_climb_after_a_wildcard_is_judged_by_the_highest_directory_it_may_reach(string command) =>
         RefusedInNodeHome(Guard(Call("Bash", new { command })));
 
+    [Theory]
+    [InlineData("cat 'in[1]/daemon.json'")]
+    [InlineData("cat in\\[1\\]/daemon.json")]
+    [InlineData("cat in*/daemon.json")]
+    [InlineData("cd src && cat '../in?1]/daemon.json'")]
+    public void A_shell_word_holding_a_wildcard_is_also_judged_as_written_with_its_links_resolved(string command)
+    {
+        // The links are in the work directory, where the highest directory each word may reach stays, so
+        // only the reading as written, through the link into the node home, refuses it. Windows allows no
+        // '*' or '?' in a name.
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        try
+        {
+            Directory.CreateSymbolicLink(Path.Combine(work, "in[1]"), home.Path);
+            Directory.CreateSymbolicLink(Path.Combine(work, "in*"), home.Path);
+            Directory.CreateSymbolicLink(Path.Combine(work, "in?1]"), home.Path);
+        }
+        catch (Exception unsupported) when (unsupported is IOException or UnauthorizedAccessException)
+        {
+            // A file system that refuses the names.
+            return;
+        }
+
+        RefusedInNodeHome(Guard(Call("Bash", new { command })));
+    }
+
+    [Fact]
+    public void A_relative_word_after_a_cd_into_a_wildcard_written_as_a_name_is_also_judged_from_where_that_name_leads()
+    {
+        // Followed as written, the link leads three levels deeper into the work directory, from where the
+        // climb lands in the node home; from the highest directory the destination may reach, the work
+        // directory, the same climb leaves the node home.
+        string deep = Directory.CreateDirectory(Path.Combine(work, "a", "b", "c")).FullName;
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        Directory.CreateSymbolicLink(Path.Combine(work, "deep*"), deep);
+
+        RefusedInNodeHome(Guard(Call("Bash", new { command = "cd 'deep*' && cat ../../../../daemon.json" })));
+    }
+
+    [Theory]
+    [InlineData("ls src/*.cs")]
+    [InlineData("ls src/[ab].cs src/?.cs")]
+    [InlineData("cd src && ls ./*.cs")]
+    public void A_shell_word_holding_a_wildcard_whose_reading_as_written_stays_in_the_work_directory_is_allowed(string command) =>
+        // The work directory is inside the node home, so a reading as written that left it would be refused.
+        Allowed(Guard(Call("Bash", new { command })));
+
     [Fact]
     public void A_glob_whose_pattern_may_climb_after_a_wildcard_is_judged_by_the_highest_directory_it_may_reach()
     {

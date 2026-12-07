@@ -52,9 +52,13 @@ public sealed record ToolGuardOutcome(int ExitCode, string? Reason)
 /// <c>CDPATH</c> it inherits may be searched for. A Bash word or a Glob pattern holding braces is judged as each word
 /// its brace expansion gives (<see cref="ShellWords.Braces"/>), and one giving too many is refused. A
 /// path holding a wildcard is judged by the highest directory it may reach
-/// (<see cref="ShellWords.HighestReach"/>); a file tool's path, and a Glob's or a Grep's path, is also
-/// judged as written, with every component and every link in it resolved, and is refused when either
-/// reading refuses. Files a
+/// (<see cref="ShellWords.HighestReach"/>); a Bash word, a file tool's path, and a Glob's or a Grep's
+/// path is also judged as written, with every component and every link in it resolved, and is refused
+/// when either reading refuses. A Bash word is judged as written because the guard does not track
+/// quotes, inside which a shell opens a wildcard as the character it is, and because a shell leaves a
+/// pattern that matches nothing as written; for the same reason a relative word after a <c>cd</c> into a
+/// destination holding a wildcard is judged from where that destination leads as written as well as
+/// from its reach. A Glob's pattern alone is judged only by its reach. Files a
 /// process the command starts reads on its own are not paths a call names, and stay allowed. The
 /// reason never quotes a file's contents: it names the path, the directory it reaches, and nothing else.
 /// <para>
@@ -355,7 +359,8 @@ public static class ToolGuard
                         {
                             if (ShellWords.IsPathLike(expanded))
                             {
-                                paths.Add(new(expanded, at));
+                                // The guard does not track quotes, so a word holding a wildcard may be opened as written.
+                                paths.Add(new(expanded, at, Literal: true));
                             }
                         }
                     }
@@ -384,9 +389,11 @@ public static class ToolGuard
                                 unknowable ??= $"the CDPATH the shell inherits, which a cd to '{expanded}' searches";
                             }
 
-                            paths.Add(new(expanded, at));
+                            // A destination holding a wildcard may be entered as written, so the shell
+                            // may be there as well as anywhere under the highest directory it may reach.
+                            paths.Add(new(expanded, at, Literal: true));
                             moved.AddRange(
-                                from reading in GuardPath.Readings(ShellWords.HighestReach(expanded))
+                                from reading in Readings(expanded, literal: true)
                                 from directory in at
                                 select GuardPath.Resolve(reading, directory));
                         }
@@ -480,16 +487,17 @@ public static class ToolGuard
     /// <remarks>
     /// A <see cref="Collapsed"/> path has its <c>.</c> and <c>..</c> collapsed by name before its links
     /// are resolved, as the CLI opens the path of a Read, Edit, Write, Glob, or Grep. A
-    /// <see cref="Literal"/> path is one the CLI opens as the name it is rather than as a pattern: the
-    /// file path of a Read, Edit, or Write, and the path of a Grep or a Glob. It is judged as written
-    /// as well as by the highest directory it may reach (<see cref="Readings(string, bool)"/>).
+    /// <see cref="Literal"/> path is one that may be opened as the name it is rather than as a pattern:
+    /// the file path of a Read, Edit, or Write, the path of a Grep or a Glob, and a Bash word, which a
+    /// shell opens as written when it is quoted or matches nothing. It is judged as written as well as
+    /// by the highest directory it may reach (<see cref="Readings(string, bool)"/>).
     /// </remarks>
     private sealed record Named(string Text, IReadOnlyList<string> Bases, bool Collapsed = false, bool Literal = false);
 
     /// <summary>
     /// The texts a path is resolved as before it is judged. Everything a pattern may match lies under
     /// the highest directory it may reach, so every path is judged there; a <paramref name="literal"/>
-    /// path, which the CLI opens as the name it is, is also judged as
+    /// path, which may be opened as the name it is, is also judged as
     /// written, so that a component holding <c>*</c>, <c>?</c>, <c>[</c>, or <c>{</c> and everything
     /// after it are resolved, links and all, rather than cut off, and a call either reading refuses
     /// is refused.
@@ -525,8 +533,8 @@ public static class ToolGuard
         public string? Refusal(Named named)
         {
             // Everything a pattern may match lies under the highest directory it may reach, so every path
-            // is judged there; a file tool's path, and a Glob's or Grep's, is also judged as written, with
-            // every link in it resolved, and either reading refusing refuses it.
+            // is judged there; a Bash word, a file tool's path, and a Glob's or Grep's path is also judged
+            // as written, with every link in it resolved, and either reading refusing refuses it.
             foreach (string reading in Readings(named.Text, named.Literal))
             {
                 foreach (string directory in named.Bases)
