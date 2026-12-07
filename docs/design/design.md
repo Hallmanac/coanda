@@ -701,7 +701,14 @@ since a rule would refuse it again. A follow whose start fails for any other rea
 the queue, so every follow behind it waits, a closing one included, and the parcel is not closed past
 it; the next release of the parcel's live flow run starts it again, and when the daemon starts, a queue
 whose parcel has no live flow run proceeds as a release would make it. A follow already started is
-passed over rather than started twice.
+passed over rather than started twice. When writing an end's waiting followers to the parcel's queue
+fails, the daemon keeps them in a document of their own and decides them again at its next start,
+after it has handled the record up to the head it read and before the queues proceed: each one not
+started since starts or waits, in the order the end decided them and ahead of any follow that closes the
+parcel, under the parcel's claims as they stand then, and no trigger on that end fires again, since the
+triggers fired when the end was first handled. Until that decision no follower that closes the parcel
+starts on it, from a later end or from its queue. A write that fails again at that start leaves the
+followers kept for the start after it.
 
 The interpreter is a pure function: given the flow, the position, and the answer just
 returned, it returns the next move (go to, pause, end). Every flow run records the content hash of its
