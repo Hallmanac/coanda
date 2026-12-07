@@ -1458,12 +1458,18 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
     private async Task<IReadOnlyList<ListedWorktree>> ListAsync(string clone, IReadOnlyDictionary<string, string> environment, CancellationToken cancellationToken) =>
         ListedWorktree.Parse(await git.RunAsync(Git.Against(clone, "worktree", "list", "--porcelain") with { Environment = environment }, cancellationToken));
 
-    /// <summary>Removes a listed worktree after logging the paths of the uncommitted changes in it that the removal discards.</summary>
+    /// <summary>
+    /// Removes a listed worktree after logging the paths of the uncommitted changes in it that the removal
+    /// discards. The <c>git status</c> that lists them runs as a read-only checkout's commands do, with no
+    /// hook, <c>core.fsmonitor</c>, or filter driver run (<see cref="UnhookedEnvironment"/>,
+    /// <see cref="UnfilteredEnvironmentAsync"/>); when the filter settings cannot be read, or the status
+    /// fails, the changes are logged as unlisted and the worktree is removed all the same.
+    /// </summary>
     private async Task DiscardAsync(string clone, ListedWorktree entry, Guid flowRunId, CancellationToken cancellationToken)
     {
-        if (!entry.Prunable && Directory.Exists(entry.Path))
+        if (!entry.Prunable && Directory.Exists(entry.Path)
+            && await StatusAsync(clone, entry, flowRunId, cancellationToken) is { } status)
         {
-            CommandResult status = await git.TryRunAsync(Git.In(entry.Path, "status", "--porcelain", "--untracked-files=all"), cancellationToken);
             string[] changed = status.Succeeded ? [.. Lines(status.StandardOutput).Select(l => l.Length > 3 ? l[3..] : l)] : [];
             if (!status.Succeeded)
             {
@@ -1486,6 +1492,28 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
         }
 
         await RemoveEntryAsync(clone, entry, cancellationToken);
+    }
+
+    /// <summary>
+    /// The <c>git status</c> of a worktree about to be removed, run with no hook, <c>core.fsmonitor</c>, or
+    /// filter driver; null, with the changes logged as unlisted, when its filter settings cannot be read.
+    /// </summary>
+    private async Task<CommandResult?> StatusAsync(string clone, ListedWorktree entry, Guid flowRunId, CancellationToken cancellationToken)
+    {
+        IReadOnlyDictionary<string, string> unfiltered;
+        try
+        {
+            unfiltered = await UnfilteredEnvironmentAsync(entry.Path, UnhookedEnvironment(clone), cancellationToken);
+        }
+        catch (GitCommandException failure)
+        {
+            logger.LogWarning(
+                "The uncommitted changes in the worktree of flow run {FlowRun} at {Path} could not be listed (its filter settings could not be read: {Reason}); the removal discards them unlisted.",
+                ShortId.Of(flowRunId), entry.Path, failure.Message);
+            return null;
+        }
+
+        return await git.TryRunAsync(Git.In(entry.Path, "status", "--porcelain", "--untracked-files=all") with { Environment = unfiltered }, cancellationToken);
     }
 
     /// <summary>

@@ -1,4 +1,5 @@
 using Coanda.Core;
+using Coanda.Modules.Software;
 using Coanda.Modules.Software.Repositories;
 using Coanda.Sdk.Commands;
 using Coanda.Tests.Daemon;
@@ -121,6 +122,54 @@ public sealed class ProjectCloneSweepTests : IDisposable
                 && e.Message.Contains("not a valid path", StringComparison.Ordinal));
         Assert.Contains($"worktree repair {ended}", runner.GitCalls);
         Assert.Equal([first], runner.Worktrees(clone));
+    }
+
+    [Fact]
+    public async Task An_ended_flow_runs_worktree_whose_filter_settings_cannot_be_read_is_removed_with_its_changes_logged_as_unlisted()
+    {
+        string clone = MakeClone("alpha", "repo");
+        Guid endedId = Ids.New();
+        string ended = WorktreeDirectory("alpha", endedId);
+        runner.AddWorktree(clone, ended, "coanda/aaaa1111", ScriptedCommandRunner.PrimaryHead);
+        runner.On(c => c.IsGit("config") && c.WorkingDirectory == ended, ScriptedCommandRunner.Fails(128, "fatal: bad config line 1"));
+
+        await SweepAsync((_, flowRunId, _) => Task.FromResult<string?>(flowRunId == endedId ? ended : null));
+
+        Assert.Contains(
+            log.Entries,
+            e => e.Level == LogLevel.Warning
+                && e.Message.Contains($"The uncommitted changes in the worktree of flow run {ShortId.Of(endedId)} at {ended} could not be listed", StringComparison.Ordinal)
+                && e.Message.Contains("filter settings could not be read", StringComparison.Ordinal)
+                && e.Message.Contains("bad config line 1", StringComparison.Ordinal));
+        Assert.DoesNotContain(runner.Commands, c => c.IsGit("status"));
+        Assert.Empty(runner.Worktrees(clone));
+    }
+
+    [Fact]
+    public async Task The_status_before_a_removal_runs_with_no_hook_or_file_monitor()
+    {
+        string clone = MakeClone("alpha", "repo");
+        Guid endedId = Ids.New();
+        string ended = WorktreeDirectory("alpha", endedId);
+        runner.AddWorktree(clone, ended, "coanda/aaaa1111", ScriptedCommandRunner.PrimaryHead);
+
+        await SweepAsync((_, flowRunId, _) => Task.FromResult<string?>(flowRunId == endedId ? ended : null));
+
+        CommandLine status = Assert.Single(runner.Commands, c => c.IsGit("status"));
+        IReadOnlyDictionary<string, string> settings = Settings(status);
+        Assert.Equal(Path.Combine(clone, "HEAD", "hooks"), settings["core.hooksPath"]);
+        Assert.Equal("false", settings["core.fsmonitor"]);
+        Assert.Equal("false", settings["hook.post-index-change.enabled"]);
+    }
+
+    /// <summary>The settings a command gives git through <c>GIT_CONFIG_COUNT</c>, by key.</summary>
+    private static IReadOnlyDictionary<string, string> Settings(CommandLine command)
+    {
+        int count = command.Environment.TryGetValue("GIT_CONFIG_COUNT", out string? given) ? int.Parse(given, System.Globalization.CultureInfo.InvariantCulture) : 0;
+        return Enumerable.Range(0, count).ToDictionary(
+            i => command.Environment[$"GIT_CONFIG_KEY_{i}"],
+            i => command.Environment[$"GIT_CONFIG_VALUE_{i}"],
+            StringComparer.Ordinal);
     }
 
     private static Task<string?> NoFlowRunEnded(string project, Guid flowRunId, CancellationToken cancellationToken) =>
