@@ -724,7 +724,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
                 return false;
             }
 
-            await RecordAsync(flowRun.Id, () => flowRuns.StartStepAsync(principal, project, flowRun.Id, step.Name, cancellationToken));
+            await RecordAsync(flowRun.Id, () => flowRuns.StartStepAsync(principal, project, flowRun.Id, step.Name, cancellationToken), cancellationToken);
             return true;
         }
 
@@ -755,10 +755,11 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
     /// step and is still running. Before any member launches, the interpreter decides whether the group's rules and the
     /// flow's spawn cap allow every member the pass would launch (<see cref="Interpreter.GroupPause"/>), and then the
     /// pass stops what sessions the resumed members left running, reads the budget once, and resolves each launching
-    /// member's agent, refusing one that holds the edit tool, so the group pauses launching none rather than some. Each
-    /// member it launches carries an equal share of the budget still unspent, rounded down to the cent
-    /// (<see cref="MemberCeiling"/>). A member already answered is never run again, one a daemon stop left running is
-    /// reattached, and one that ends without an answer is recorded as such while its siblings run on to their own
+    /// member's agent, refusing one that holds the edit tool, so the group pauses launching none rather than some. The
+    /// budget still unspent is shared equally among every member the pass runs, the reattached ones included, since
+    /// their spend is not recorded until they end, and each member it launches carries its share, rounded down to the
+    /// cent (<see cref="MemberCeiling"/>); a share that rounds down to nothing pauses the flow run on its budget. A
+    /// member already answered is never run again, one a daemon stop left running is reattached, and one that ends without an answer is recorded as such while its siblings run on to their own
     /// ends, after which the group pauses naming each member with no answer. A member that pauses the flow run, a
     /// person's pause or stop, and a member that fails each end every sibling still running, each recording what it
     /// spent on its own visit. Every recording the members make goes through the flow run's one worker, one at a time
@@ -783,7 +784,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
                 return false;
             }
 
-            await RecordAsync(flowRun.Id, () => flowRuns.StartStepAsync(principal, project, flowRun.Id, group.Name, cancellationToken));
+            await RecordAsync(flowRun.Id, () => flowRuns.StartStepAsync(principal, project, flowRun.Id, group.Name, cancellationToken), cancellationToken);
             return true;
         }
 
@@ -801,7 +802,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
 
         if (entered.Count == 0)
         {
-            flowRun = await RecordAsync(flowRun.Id, () => flowRuns.EnterMembersAsync(principal, project, flowRun.Id, cancellationToken));
+            flowRun = await RecordAsync(flowRun.Id, () => flowRuns.EnterMembersAsync(principal, project, flowRun.Id, cancellationToken), cancellationToken);
         }
 
         // The group visit's place among the flow run's visits that are no member's, which names its members' folders.
@@ -824,7 +825,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
         MemberRun[] launches = [.. running.Where(run => !run.Member.AwaitsLaunchedSession)];
         if (launches.Length > 0)
         {
-            if (await PrepareLaunchesAsync(principal, project, flowRun, flow, launches, visitNumber, cancellationToken) is not { } prepared)
+            if (await PrepareLaunchesAsync(principal, project, flowRun, flow, launches, running.Count, visitNumber, cancellationToken) is not { } prepared)
             {
                 return false;
             }
@@ -869,7 +870,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
             return false;
         }
 
-        FlowRun joined = await RecordAsync(flowRun.Id, () => flowRuns.JoinAsync(principal, project, flowRun.Id, cancellationToken));
+        FlowRun joined = await RecordAsync(flowRun.Id, () => flowRuns.JoinAsync(principal, project, flowRun.Id, cancellationToken), cancellationToken);
         return await RouteAsync(principal, project, joined, flow, group, result, cancellationToken);
     }
 
@@ -897,13 +898,14 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
     /// Readies every member a group visit's pass launches before any of them is launched, pausing the flow run and
     /// returning null when one cannot be: each session a resumed member left running is stopped, one after another,
     /// with what it spent recorded on its own visit; the budget is read once, after those records, and its
-    /// remainder shared (<see cref="MemberCeiling"/>); each member's agent is resolved, and a member whose agent does not
+    /// remainder shared among the <paramref name="sharing"/> members the pass runs, reattached and launched together
+    /// (<see cref="MemberCeiling"/>), pausing the flow run on its budget when a share rounds down to nothing; each member's agent is resolved, and a member whose agent does not
     /// resolve or holds the edit tool pauses the flow run as a lone launch would; and the session-source copies every
     /// earlier visit left under <c>.coanda/</c> are cleared (<see cref="SessionFiles.ClearForGroupVisit"/>). Returns
     /// the flow run as those records left it.
     /// </summary>
     private async Task<FlowRun?> PrepareLaunchesAsync(
-        Principal principal, string project, FlowRun flowRun, Flow flow, IReadOnlyList<MemberRun> launches, int visitNumber, CancellationToken cancellationToken)
+        Principal principal, string project, FlowRun flowRun, Flow flow, IReadOnlyList<MemberRun> launches, int sharing, int visitNumber, CancellationToken cancellationToken)
     {
         foreach (MemberRun launch in launches)
         {
@@ -922,7 +924,18 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
             return null;
         }
 
-        decimal ceiling = MemberCeiling(budget.Ceiling, launches.Count);
+        // A reattached member's spend is recorded only when it ends, so its share stays out of the launches' ones.
+        decimal ceiling = MemberCeiling(budget.Ceiling, sharing);
+        if (ceiling <= 0m)
+        {
+            await PauseAsync(
+                principal, project, flowRun.Id,
+                $"Flow run {Ids.Short(flowRun.Id)} has {Dollars(budget.Ceiling)} of its budget left, which shared among the {sharing} members of group step '{flowRun.CurrentStep}' it runs leaves each less than one cent to spend; no member was launched.",
+                FlowRunLevers.BudgetReached(),
+                cancellationToken);
+            return null;
+        }
+
         foreach (MemberRun launch in launches)
         {
             if (await ResolveLaunchedAgentAsync(principal, project, flowRun, launch.Step, launch.Member.Group, cancellationToken) is not { } published)
@@ -1092,7 +1105,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
 
         try
         {
-            return await RecordAsync(flowRun.Id, () => flowRuns.RecordUsageAsync(principal, project, flowRun.Id, entry.Step, entry.Performer, held, usage, cancellationToken));
+            return await RecordAsync(flowRun.Id, () => flowRuns.RecordUsageAsync(principal, project, flowRun.Id, entry.Step, entry.Performer, held, usage, cancellationToken), cancellationToken);
         }
         catch (DomainException refused) when (!cancellationToken.IsCancellationRequested)
         {
@@ -1227,7 +1240,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
 
         try
         {
-            await RecordAsync(flowRun.Id, () => flowRuns.RecordUsageAsync(principal, project, flowRun.Id, entry.Step, entry.Performer, id, usage, cancellationToken));
+            await RecordAsync(flowRun.Id, () => flowRuns.RecordUsageAsync(principal, project, flowRun.Id, entry.Step, entry.Performer, id, usage, cancellationToken), cancellationToken);
         }
         catch (DomainException refused) when (!cancellationToken.IsCancellationRequested)
         {
@@ -1282,7 +1295,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
 
         if (spawnsAgain)
         {
-            flowRun = await RecordAsync(flowRun.Id, () => flowRuns.RespawnAsync(principal, project, flowRun.Id, step.Name, cancellationToken));
+            flowRun = await RecordAsync(flowRun.Id, () => flowRuns.RespawnAsync(principal, project, flowRun.Id, step.Name, cancellationToken), cancellationToken);
         }
 
         string? group = VisitOf(flowRun, step.Name)?.Group;
@@ -1408,7 +1421,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
         try
         {
             FlowRun spawned = await RecordAsync(flowRun.Id, () => flowRuns.SpawnedAsync(
-                principal, project, flowRun.Id, step.Name, published.ContentHash, agent.Model, launchedSkills, cancellationToken));
+                principal, project, flowRun.Id, step.Name, published.ContentHash, agent.Model, launchedSkills, cancellationToken), cancellationToken);
             launch = VisitOf(spawned, step.Name)?.LaunchId
                 ?? throw new InvalidOperationException($"The launch of step '{step.Name}' on flow run {Ids.Short(flowRun.Id)} was recorded without a launch id.");
             Launching(launch.Value, here: true);
@@ -1430,7 +1443,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
                     async (session, opening) =>
                     {
                         launched.Session = session;
-                        await RecordAsync(flowRun.Id, () => flowRuns.SessionOpenedAsync(principal, project, flowRun.Id, step.Name, session.Id, opening));
+                        await RecordAsync(flowRun.Id, () => flowRuns.SessionOpenedAsync(principal, project, flowRun.Id, step.Name, session.Id, opening), opening);
                         launched.Recorded = true;
                     },
                     spend,
@@ -1596,7 +1609,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
                 {
                     // A member that lost its session ends without an answer, and the members after it still run.
                     await RecordAsync(flowRun.Id, () => flowRuns.UnansweredAsync(
-                        principal, project, flowRun.Id, step.Name, current.Performer, lost, usage: null, session: null, promptHash: null, transcriptHash: null, cancellationToken));
+                        principal, project, flowRun.Id, step.Name, current.Performer, lost, usage: null, session: null, promptHash: null, transcriptHash: null, cancellationToken), cancellationToken);
                 }
 
                 return null;
@@ -1764,7 +1777,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
                             answered.Usage,
                             answered.Hashes?.Prompt,
                             answered.Hashes?.Transcript,
-                            cancellationToken));
+                            cancellationToken), cancellationToken);
                     }
                     catch (DomainException refused) when (!cancellationToken.IsCancellationRequested)
                     {
@@ -1879,9 +1892,9 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
             // A member that ends without an answer pauses nothing: it keeps what it spent on its own visit, and the
             // members after it still run before its group pauses.
             _ = launched.Group is null
-                ? await RecordAsync(flowRunId, () => flowRuns.PauseAsync(principal, project, flowRunId, reason, lever, usage, session, recorded?.Prompt, recorded?.Transcript, cancellationToken))
+                ? await RecordAsync(flowRunId, () => flowRuns.PauseAsync(principal, project, flowRunId, reason, lever, usage, session, recorded?.Prompt, recorded?.Transcript, cancellationToken), cancellationToken)
                 : await RecordAsync(flowRunId, () => flowRuns.UnansweredAsync(
-                    principal, project, flowRunId, launched.Step, launched.Agent, reason, usage, session, recorded?.Prompt, recorded?.Transcript, cancellationToken));
+                    principal, project, flowRunId, launched.Step, launched.Agent, reason, usage, session, recorded?.Prompt, recorded?.Transcript, cancellationToken), cancellationToken);
         }
         catch (DomainException refused) when (!cancellationToken.IsCancellationRequested)
         {
@@ -1916,7 +1929,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
                     FlowRunLevers.PerformAgain(now.CurrentStep),
                     usage,
                     session: null,
-                    cancellationToken));
+                    cancellationToken), cancellationToken);
                 return;
             }
             catch (DomainException pauseRefused)
@@ -1954,7 +1967,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
 
         try
         {
-            await RecordAsync(flowRunId, () => flowRuns.RecordUsageAsync(principal, project, flowRunId, launched.Step, launched.Agent, session.Id, usage, cancellationToken));
+            await RecordAsync(flowRunId, () => flowRuns.RecordUsageAsync(principal, project, flowRunId, launched.Step, launched.Agent, session.Id, usage, cancellationToken), cancellationToken);
         }
         catch (DomainException refused) when (!cancellationToken.IsCancellationRequested)
         {
@@ -2036,8 +2049,9 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
     /// Makes one recording on the flow run through <paramref name="write"/> once every recording the flow run's worker
     /// began before it has been made, so the members of a group visit running at the same time record their spawns,
     /// sessions, answers, usage, and pauses one at a time, each against the flow run as the one before it left it.
+    /// <paramref name="cancellationToken"/> ends the wait for its turn; the write honours the token it was built with.
     /// </summary>
-    private async Task<T> RecordAsync<T>(Guid flowRunId, Func<Task<T>> write)
+    private async Task<T> RecordAsync<T>(Guid flowRunId, Func<Task<T>> write, CancellationToken cancellationToken)
     {
         RecordingTurns? turns;
         lock (gate)
@@ -2047,7 +2061,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
 
         return turns is null
             ? await write()
-            : await turns.TakeAsync(write);
+            : await turns.TakeAsync(write, cancellationToken);
     }
 
     /// <summary>Lets a person's stop of the flow run cancel the system step <paramref name="stopped"/> bounds, at once when the stop is already saved.</summary>
@@ -2179,7 +2193,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
                 return null;
             }
 
-            flowRun = await RecordAsync(flowRun.Id, () => flowRuns.DispatchedAsync(principal, project, flowRun.Id, step.Name, cancellationToken));
+            flowRun = await RecordAsync(flowRun.Id, () => flowRuns.DispatchedAsync(principal, project, flowRun.Id, step.Name, cancellationToken), cancellationToken);
             dispatchId = flowRun.Current?.DispatchId
                 ?? throw new DomainException($"Flow run {Ids.Short(flowRun.Id)} recorded no dispatch id for step '{step.Name}'.");
         }
@@ -2249,7 +2263,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
     {
         try
         {
-            return await RecordAsync(flowRunId, () => flowRuns.RecordOutcomeAsync(principal, project, flowRunId, dispatchId, outcome, cancellationToken));
+            return await RecordAsync(flowRunId, () => flowRuns.RecordOutcomeAsync(principal, project, flowRunId, dispatchId, outcome, cancellationToken), cancellationToken);
         }
         catch (DomainException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -2399,10 +2413,10 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
         switch (move)
         {
             case FlowRunMove.GoTo goTo:
-                await RecordAsync(flowRun.Id, () => flowRuns.StartStepAsync(principal, project, flowRun.Id, goTo.Step, cancellationToken));
+                await RecordAsync(flowRun.Id, () => flowRuns.StartStepAsync(principal, project, flowRun.Id, goTo.Step, cancellationToken), cancellationToken);
                 return true;
             case FlowRunMove.End end:
-                await RecordAsync(flowRun.Id, () => flowRuns.EndAsync(principal, project, flowRun.Id, end.Outcome, end.Closes, cancellationToken));
+                await RecordAsync(flowRun.Id, () => flowRuns.EndAsync(principal, project, flowRun.Id, end.Outcome, end.Closes, cancellationToken), cancellationToken);
                 return false;
             case FlowRunMove.Pause pause:
                 await PauseAsync(principal, project, flowRun.Id, pause.Reason, FlowRunLevers.PerformAgain(step.Name), cancellationToken);
@@ -2419,7 +2433,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
             await pause(flowRunId, cancellationToken);
         }
 
-        await RecordAsync(flowRunId, () => flowRuns.PauseAsync(principal, project, flowRunId, reason, lever, cancellationToken));
+        await RecordAsync(flowRunId, () => flowRuns.PauseAsync(principal, project, flowRunId, reason, lever, cancellationToken), cancellationToken);
     }
 
     /// <summary>
@@ -2522,14 +2536,16 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
 
     /// <summary>
     /// The order a worker's recordings on its flow run are made in: each one waits for every one taken before it to
-    /// finish, whether it succeeded or failed, so two members of a group visit never write the flow run at once.
+    /// finish, whether it succeeded or failed, so two members of a group visit never write the flow run at once. A
+    /// recording whose wait is cancelled makes no write, and the recording taken after it still waits for every one
+    /// taken before it.
     /// </summary>
     private sealed class RecordingTurns
     {
         private readonly Lock gate = new();
         private Task last = Task.CompletedTask;
 
-        public async Task<T> TakeAsync<T>(Func<Task<T>> write)
+        public async Task<T> TakeAsync<T>(Func<Task<T>> write, CancellationToken cancellationToken)
         {
             var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             Task before;
@@ -2541,7 +2557,17 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
 
             try
             {
-                await before;
+                await before.WaitAsync(cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                // The turn passes on only once the recording ahead of it has finished, so none runs beside it.
+                _ = before.ContinueWith(_ => done.SetResult(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                throw;
+            }
+
+            try
+            {
                 return await write();
             }
             finally

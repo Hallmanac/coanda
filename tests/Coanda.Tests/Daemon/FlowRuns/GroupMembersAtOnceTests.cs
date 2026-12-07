@@ -414,6 +414,31 @@ public sealed class GroupMembersAtOnceTests
         await daemon.StopAsync(None);
     }
 
+    [Fact]
+    public async Task A_budget_whose_share_rounds_down_to_nothing_pauses_on_the_budget_and_launches_no_member()
+    {
+        using var temp = new TemporaryHome();
+        var executor = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
+        {
+            ["reviewer-adversarial"] = [Review("clean", 1)],
+            ["reviewer-conformance"] = [Review("clean", 2)],
+            ["discovery"] = [Review("clean", 3)],
+        });
+        await using RunningDaemon daemon = await StartAsync(temp, executor);
+        using var client = new DaemonClient(temp.Home);
+        Guid flowRunId = await StartAsync(daemon, client, ThreeMembers(0.02m));
+
+        FlowRunView paused = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "paused");
+
+        // $0.02 shared among three members is under a cent each, so the group pauses on its budget rather than
+        // launching members the executor would refuse
+        Assert.Empty(executor.Spawns);
+        Assert.Equal(FlowRunLevers.BudgetReached(), paused.Lever);
+        Assert.Contains("less than one cent", paused.PauseReason, StringComparison.Ordinal);
+
+        await daemon.StopAsync(None);
+    }
+
     [Theory]
     [InlineData("1.00", 3, "0.33")]
     [InlineData("0.10", 3, "0.03")]

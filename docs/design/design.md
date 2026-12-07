@@ -1075,9 +1075,11 @@ prompt and transcript hashes, exactly as an agent step outside a group does. A m
 edit tool: the rule is checked against the agent version each launch resolved, before any member is launched, and
 a member whose agent holds it pauses the flow run naming the member, the agent, and that version, with nothing
 launched. The rule bounds the edit tool only; it does not bound `shell`, so a member must not be trusted to leave
-the worktree untouched. The members launched together share what is left to spend: each one's cost ceiling is the
-smaller of the flow run's and the chain's unspent budget divided by the number of members launched together,
-rounded down to the cent, and a resume divides it among only the members it launches again. Every answer, usage,
+the worktree untouched. The members a pass runs share what is left to spend: each launched member's cost ceiling is
+the smaller of the flow run's and the chain's unspent budget divided by the number of members the pass runs,
+rounded down to the cent. A member a daemon restart reattaches counts in that number, since its spend is recorded
+only when it ends, and a resume divides the budget among only the members it launches again. When a share rounds
+down to nothing, the flow run pauses on its budget and launches no member. Every answer, usage,
 spawn, session, and pause a member's run records goes through the flow run's one worker, one at a time, so two
 answers arriving together are both recorded. A member whose session ends with no valid answer keeps what it spent
 and its kept files' hashes on its own visit, and its running siblings run on to their own ends; once every member
