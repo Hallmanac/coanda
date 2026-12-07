@@ -704,12 +704,12 @@ whose parcel has no live flow run proceeds as a release would make it. A follow 
 passed over rather than started twice. When writing an end's waiting followers to the parcel's queue
 fails, the daemon keeps them in a document of their own and decides them again at its next start,
 after it has handled the record up to the head it read and before the queues proceed: each one not
-started since starts or waits, in the order the end decided them and ahead of any follow that closes the
-parcel, under the parcel's claims as they stand then, and no trigger on that end fires again, since the
+started since starts or waits, in the order the end decided them, under the parcel's claims as they stand then, and no trigger on that end fires again, since the
 triggers fired when the end was first handled. Until that decision no follower that closes the parcel
 starts on it, from a later end or from its queue. A kept follower that closes the parcel and still
-waits goes into the queue ahead of every closing follow a later end queued meanwhile, though behind
-those of an earlier end decided at the same start. When this node's claim on the parcel is not yet
+waits goes into the queue behind every closing follow that was already waiting when it was kept, in
+the queue or kept for another end, and ahead of every closing follow queued since, as it would have
+had the write gone through. When this node's claim on the parcel is not yet
 held at that start, or the parcel holds entries back, the decision waits: the running daemon makes it
 once the claim is held or lost and the held back entries have been handled again, and then lets the
 parcel's queue proceed. A write that fails again at that start leaves the followers kept for the
