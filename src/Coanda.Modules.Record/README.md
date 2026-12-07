@@ -41,10 +41,14 @@ program of its own.
 switched on for. It reads two files: the rendered decisions file (`decisions.md` in a hall9k project's home)
 and the rendered lessons file (`lessons.md` beside it). It makes one `decision` parcel at `recorded` for each
 entry of the first and one `lesson` parcel at `recorded` for each entry of the second, in the order each file
-lists them, through `coa`. Each parcel holds its entry's text (`claim` or `lesson`), its `provenance` (with a
-second line `Supersedes: <id>` for a decision that names one), a decision's `origin-incident`, and the entry's
-id and date in `original-id` and `original-date`. Its title is the entry's first paragraph, cut to about 100
-characters, with the id in parentheses after it.
+lists them, through `coa`. Each parcel holds its entry's text (`claim` or `lesson`), its `provenance`, a
+decision's `origin-incident`, and the entry's id and date in `original-id` and `original-date`. The provenance
+gains a line `Cited as: <citation>` for an entry whose heading keeps an older citation in parentheses after its
+id (such as `Decisions Log #62`), so a reference written elsewhere under that name still finds the parcel, and a
+line `Supersedes: <id>` for a decision that names one. Its title is the entry's first paragraph on one line, cut
+to about 100 characters, with the id in parentheses after it. The section a rendered decisions file can close
+with, headed `## Ended`, names superseded entries by their citations and holds no entry, so the script stops
+reading entries there.
 
 Run it from any working directory, this folder included, with the path to the script after `--file`:
 
@@ -59,7 +63,9 @@ argument as a file only when the working directory holds no project, and this fo
 compiles the script, which takes a few seconds more.
 
 Running it again is safe. It reads and checks both files in full before it writes anything, and names the
-file and the line of each entry it refuses. It skips an entry the project already holds a parcel for, open or
+file and the line of each entry it refuses. That includes an entry with a value too long to pass to `coa` as
+one command-line argument: about 30,000 UTF-8 bytes, a limit Windows sets on the whole command line and Linux on
+each argument, which is well under the daemon's own cap on a text field. It skips an entry the project already holds a parcel for, open or
 closed, with the entry's id in `original-id`, and it sets `original-id` last, after every other field. A run
 stopped partway leaves at most a parcel at `recorded` with the entry's title and no `original-id`, and the next
 run fills that parcel in rather than creating a second one. It prints, for each type, how many parcels it
