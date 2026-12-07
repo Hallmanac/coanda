@@ -762,7 +762,8 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
     /// member already answered is never run again, one a daemon stop left running is reattached, and one that ends without an answer is recorded as such while its siblings run on to their own
     /// ends, after which the group pauses naming each member with no answer. A member that pauses the flow run, a
     /// person's pause or stop, and a member that fails each end every sibling still running, each recording what it
-    /// spent on its own visit. Every recording the members make goes through the flow run's one worker, one at a time
+    /// spent on its own visit; a pause or failure before any member runs ends the sessions of the members it would
+    /// have reattached the same way. Every recording the members make goes through the flow run's one worker, one at a time
     /// (<see cref="RecordAsync"/>). A resume of a pause before every member answered runs only the members with no
     /// answer on the same visit; a resume once every member answered (the join paused) enters the group again as a new
     /// visit.
@@ -797,6 +798,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
                 principal, project, flowRun.Id, held,
                 flow.GroupRefusal(group.Name) is null ? FlowRunLevers.SpawnCapReached(flow.Name) : FlowRunLevers.GroupBroken(group.Name),
                 cancellationToken);
+            await EndUnreattachedAsync(principal, project, flowRun, cancellationToken);
             return false;
         }
 
@@ -825,8 +827,29 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
         MemberRun[] launches = [.. running.Where(run => !run.Member.AwaitsLaunchedSession)];
         if (launches.Length > 0)
         {
-            if (await PrepareLaunchesAsync(principal, project, flowRun, flow, launches, running.Count, visitNumber, cancellationToken) is not { } prepared)
+            FlowRun? prepared;
+            try
             {
+                prepared = await PrepareLaunchesAsync(principal, project, flowRun, flow, launches, running.Count, visitNumber, cancellationToken);
+            }
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                // The flow run pauses on the failure's rule, and no member is run, so no watch would end the sessions reattached members hold.
+                try
+                {
+                    await EndUnreattachedAsync(principal, project, flowRun, cancellationToken);
+                }
+                catch (Exception unended) when (!cancellationToken.IsCancellationRequested)
+                {
+                    logger.LogError(unended, "Flow run {FlowRun} could not end the sessions its group members were left running in.", Ids.Short(flowRun.Id));
+                }
+
+                throw;
+            }
+
+            if (prepared is null)
+            {
+                await EndUnreattachedAsync(principal, project, flowRun, cancellationToken);
                 return false;
             }
 
@@ -872,6 +895,25 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
 
         FlowRun joined = await RecordAsync(flowRun.Id, () => flowRuns.JoinAsync(principal, project, flowRun.Id, cancellationToken), cancellationToken);
         return await RouteAsync(principal, project, joined, flow, group, result, cancellationToken);
+    }
+
+    /// <summary>
+    /// Ends the sessions a daemon stop left the members of <paramref name="flowRun"/>'s open group visit running in,
+    /// when its pass paused or failed before running any member, so none of them was reattached and no watch is there
+    /// to end them; each records what it spent on its own visit (<see cref="EndClaimedSessionAsync(Principal, string, FlowRun, CancellationToken)"/>).
+    /// The flow run is read again first, so each session is ended as the pause left its visit.
+    /// </summary>
+    private async Task EndUnreattachedAsync(Principal principal, string project, FlowRun flowRun, CancellationToken cancellationToken)
+    {
+        if (!AwaitingSessions(flowRun).Any())
+        {
+            return;
+        }
+
+        if (await flowRuns.ShowAsync(principal, project, flowRun.Id, cancellationToken) is { } now)
+        {
+            await EndClaimedSessionAsync(principal, project, now, cancellationToken);
+        }
     }
 
     /// <summary>One member a group visit's pass runs: its step, its visit, its session folder, and, once the pass has prepared its launch, the agent it launches and the cost ceiling it carries.</summary>
@@ -1178,9 +1220,10 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
     }
 
     /// <summary>
-    /// Stops the session the start-up sweep left running for a flow run that a person paused or stopped
-    /// before the flow run's first advance read it, so no reattach's watch was there for that pause or
-    /// stop to end, and records what the session reported spending. A session the executor no
+    /// Stops the sessions the start-up sweep left running for a flow run that a person paused or stopped
+    /// before the flow run's first advance read it, or whose group visit's pass paused or failed before it
+    /// reattached them, so no reattach's watch was there for that pause or stop to end, and records what
+    /// each session reported spending. A session the executor no
     /// longer holds is not stopped, though usage it kept from before its retry is still recorded.
     /// </summary>
     private async Task EndClaimedSessionAsync(Principal principal, string project, FlowRun flowRun, CancellationToken cancellationToken)
@@ -1226,7 +1269,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
         if (found is ReattachedSession live)
         {
             logger.LogInformation(
-                "Stopping session {Session} of agent '{Agent}', whose flow run {FlowRun} a person paused or stopped before it was reattached.",
+                "Stopping session {Session} of agent '{Agent}', whose flow run {FlowRun} paused or stopped before it was reattached.",
                 Ids.Short(id), entry.Performer, Ids.Short(flowRun.Id));
             using var grace = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             grace.CancelAfter(AgentStep.StopGrace);
