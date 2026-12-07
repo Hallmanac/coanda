@@ -656,9 +656,9 @@ to withdraw, at the remote.
 
 The share (designed and not built; the private scope row). A person shares a private parcel with
 `coa parcel share <parcel>`, which records one event, `parcel_shared`, in the parcel's stream on the team
-chain. It carries the parcel's id, type, and type version hash, and its current brief, description,
-fields, stage, and relations, from which a teammate's node builds the parcel without any earlier event of
-its stream. It never carries history, a prompt, or a transcript (decision a50d48ec). A relation to a
+chain. It carries the parcel's id, type, and type version hash, its created-by, created-at, and origin,
+and its current title, fields, stage, and relations, with its resolution and close reason when it is
+closed, from which a teammate's node builds the parcel without any earlier event of its stream. It never carries history, a prompt, or a transcript (decision a50d48ec). A relation to a
 private parcel carries only its kind and the other parcel's id, and since ids are UUIDv7 this reveals that
 parcel's existence and creation time. A shared parcel can be closed but never made private again. Sharing
 takes the People role set alone; the Agent and Module roles are refused it, and no shipped step shares,
@@ -681,8 +681,16 @@ last event on the parcel, a lower bound on the person's private work before the 
 nodes that worked on the parcel, though none of that work's content. A fleet node that stores a share
 while it holds events of its own on that parcel past the position the share names for it (or any, when the
 share names none for it) shows this in attention, naming the parcel and those events: they went on its
-fleet chain before it imported the share, and no teammate sees them. A person's repeated share is the
-repair: a share recorded again on a shared parcel carries the state and the positions as they stand then.
+fleet chain before it imported the share, and no teammate sees them. A fleet line a stored share covers
+is stored and not folded: fleet import keeps it, with its record, so its origin's chain still verifies
+through it, but the parcel's fold skips an event of its stream whose fleet line is at or below the
+position a stored share of that parcel names for that line's origin, since the share already carries its
+effect. So a person's other node that stores the share before those lines, because it named the fleet
+carrier later or its team fetch ran before its fleet fetch in a round, keeps the parcel as the share and
+the team events after it built it, and does not fold the covered moves over it or record the covered
+relations a second time. A fleet line on the parcel past the position the share names for its origin, or
+from an origin the share names none for, is folded in arrival order, and is private work no teammate sees
+until a later share covers it. A person's repeated share is the repair: a share recorded again on a shared parcel carries the state and the positions as they stand then.
 A repeated share is applied in arrival order like any imported event, since Coanda has no order across
 origins. The cost is that two nodes that receive two shares, or a share and another origin's event on the
 parcel, in different orders can fold the parcel differently, and stay apart until a later share, recorded
