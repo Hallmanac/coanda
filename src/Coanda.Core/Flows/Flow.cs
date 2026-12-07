@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -94,7 +95,7 @@ public sealed record Flow
     public FlowStep? Step(string name) => Steps.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.Ordinal));
 
     /// <summary>Whether a name is plain: letters, digits, hyphens, and underscores, and not empty.</summary>
-    public static bool IsPlainName(string? name) =>
+    public static bool IsPlainName([NotNullWhen(true)] string? name) =>
         !string.IsNullOrEmpty(name) && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 
     /// <summary>
@@ -155,8 +156,160 @@ public sealed record Flow
         ValidateStepNames();
         foreach (FlowStep step in Steps)
         {
-            ValidateStep(step, knownSystemSteps, stepArguments);
+            if (step.IsGroup)
+            {
+                ValidateGroup(step);
+            }
+            else
+            {
+                ValidateStep(step, knownSystemSteps, stepArguments);
+            }
         }
+    }
+
+    /// <summary>The most members a group step names.</summary>
+    public const int GroupMemberCap = 8;
+
+    /// <summary>
+    /// The member of a group's joined result that says whether every member's join field held an equal value
+    /// (<see cref="Alike"/>) or not (<see cref="Mixed"/>); no member and no join field takes this name.
+    /// </summary>
+    public const string Settled = "settled";
+
+    /// <summary>The <see cref="Settled"/> word of a joined result whose members' join fields all held an equal value.</summary>
+    public const string Alike = "alike";
+
+    /// <summary>The <see cref="Settled"/> word of a joined result whose members' join fields did not all hold an equal value.</summary>
+    public const string Mixed = "mixed";
+
+    /// <summary>The group step that names <paramref name="step"/> among its members, or null when none does.</summary>
+    public FlowStep? GroupOf(string step) =>
+        Steps.FirstOrDefault(candidate => candidate is { IsGroup: true, Members: { } members }
+            && members.Contains(step, StringComparer.Ordinal));
+
+    /// <summary>
+    /// The rule the group step <paramref name="group"/> breaks, quoted as a reason, or null when it breaks none. It is
+    /// the whole of what makes a group: it names from one to <see cref="GroupMemberCap"/> members and a plain join
+    /// field that is not <see cref="Settled"/>, and declares nothing but those and its transitions; each member is a
+    /// plain name, unlike every other member's name even by case and neither <see cref="Settled"/> nor the join field,
+    /// and names an agent step of this flow that is not the first step, is no group, declares no transition, is the
+    /// target of none, belongs to no other group, and declares no step source naming a sibling or its own group.
+    /// Validation refuses a flow with it, and a flow run entering a group asks it again, since a flow that arrived
+    /// by ledger import was never validated here.
+    /// </summary>
+    public string? GroupRefusal(string group) =>
+        Step(group) is { IsGroup: true } step
+            ? GroupRefusal(step)
+            : $"Step '{group}' of flow '{Name}' is not a group step.";
+
+    private string? GroupRefusal(FlowStep group)
+    {
+        string at = $"Group step '{group.Name}' of flow '{Name}'";
+        IReadOnlyList<string> members = group.Members ?? [];
+        string? declared = group switch
+        {
+            { Agent: not null } => "an agent",
+            { AnswerSchema: not null } => "an answer schema",
+            { SystemStep: not null } => "a system step",
+            { Arguments.Count: > 0 } => "arguments",
+            { Fields.Count: > 0 } => "fields",
+            { Sources.Count: > 0 } => "sources",
+            _ => null,
+        };
+
+        string? broken = (members.Count, group.Join) switch
+        {
+            (0, _) => $"{at} names no member; a group names from one to {GroupMemberCap} agent steps of its flow as its members.",
+            ( > GroupMemberCap, _) => $"{at} names {members.Count} members; a group names at most {GroupMemberCap}.",
+            (_, var field) when !IsPlainName(field) => $"{at} joins on the answer field '{field}'; a group's join field is a plain name: letters, digits, hyphens, and underscores, and not empty.",
+            (_, Settled) => $"{at} joins on the answer field '{Settled}', which names the member of its joined result that says whether its members agreed, so it is no join field.",
+            _ when declared is not null => $"{at} declares {declared}; a group declares only its name, its members, its join field, and its transitions.",
+            _ => null,
+        };
+
+        if (broken is not null)
+        {
+            return broken;
+        }
+
+        string join = group.Join ?? string.Empty;
+        var seen = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string? member in members)
+        {
+            broken = MemberRefusal(group, at, member, join, members, seen);
+            if (broken is not null)
+            {
+                return broken;
+            }
+        }
+
+        return null;
+    }
+
+    private string? MemberRefusal(FlowStep group, string at, string? member, string join, IReadOnlyList<string> members, Dictionary<string, string> seen)
+    {
+        if (!IsPlainName(member))
+        {
+            return $"{at} names the member '{member}'; a member's name is plain: letters, digits, hyphens, and underscores, and not empty.";
+        }
+
+        if (!seen.TryAdd(member, member))
+        {
+            return string.Equals(seen[member], member, StringComparison.Ordinal)
+                ? $"{at} names the member '{member}' twice; a group names each member once."
+                : $"{at} names the members '{seen[member]}' and '{member}', which differ only by case; no two members of a group do.";
+        }
+
+        if (member is Settled || string.Equals(member, join, StringComparison.Ordinal))
+        {
+            return $"{at} names the member '{member}', which its joined result gives to {(member is Settled ? "the word saying whether its members agreed" : "the shared value of its join field")}; no member takes that name.";
+        }
+
+        FlowStep? step = Step(member);
+        string? broken = step switch
+        {
+            null => $"{at} names the member '{member}', which is not a step of the flow; a member is an agent step of the same flow.",
+            { IsGroup: true } => $"{at} names the member '{member}', which is itself a group; groups do not nest.",
+            { IsAgentStep: false } => $"{at} names the member '{member}', which is not an agent step; a member is an agent step of the same flow.",
+            _ when ReferenceEquals(step, First) => $"{at} names the member '{member}', which is the flow's first step; a flow run starts at a step it routes from, and a member routes nowhere.",
+            { Transitions.Count: > 0 } => $"{at} names the member '{member}', which declares transitions; a member routes nowhere, and its group's transitions route on the joined result.",
+            _ => null,
+        };
+
+        if (broken is not null)
+        {
+            return broken;
+        }
+
+        if (Steps.FirstOrDefault(other => other.Transitions.Any(t => string.Equals(t?.Target, member, StringComparison.Ordinal))) is { } targeting)
+        {
+            return $"{at} names the member '{member}', which a transition of step '{targeting.Name}' targets; a flow run reaches a member only through its group.";
+        }
+
+        if (Steps.FirstOrDefault(other => other.IsGroup && !ReferenceEquals(other, group) && (other.Members ?? []).Contains(member, StringComparer.Ordinal)) is { } other)
+        {
+            return $"{at} names the member '{member}', which group step '{other.Name}' names too; a member belongs to one group.";
+        }
+
+        // A member reads a sibling's answer only from an earlier visit, a difference concurrency would change, so it reads none.
+        string? named = step?.Sources
+            .Where(source => source is { Step: not null } && (source.Flow is null || string.Equals(source.Flow, Name, StringComparison.OrdinalIgnoreCase)))
+            .Select(source => source.Step)
+            .FirstOrDefault(source => string.Equals(source, group.Name, StringComparison.Ordinal) || members.Contains(source, StringComparer.Ordinal));
+        return named is null
+            ? null
+            : $"{at} names the member '{member}', which declares a step source naming '{named}', {(string.Equals(named, group.Name, StringComparison.Ordinal) ? "its own group" : "a sibling member")}; a member reads neither its siblings nor its group.";
+    }
+
+    /// <summary>Refuses a group that breaks a rule of <see cref="GroupRefusal(string)"/>, and holds its transitions to every step's rules.</summary>
+    private void ValidateGroup(FlowStep group)
+    {
+        if (GroupRefusal(group) is { } broken)
+        {
+            throw new DomainException(broken);
+        }
+
+        ValidateTransitions(group);
     }
 
     private void ValidateFollow(FlowFollow follow)
@@ -236,6 +389,15 @@ public sealed record Flow
         ValidateFields(step, hasSystemStep);
         ValidateSources(step, hasSystemStep);
 
+        // A member routes nowhere, so it declares no transition; its group says so (GroupRefusal).
+        if (GroupOf(step.Name) is null)
+        {
+            ValidateTransitions(step);
+        }
+    }
+
+    private void ValidateTransitions(FlowStep step)
+    {
         if (step.Transitions.Count == 0)
         {
             throw new DomainException($"Step '{step.Name}' of flow '{Name}' needs at least one transition.");
@@ -531,8 +693,8 @@ public sealed record Flow
     }
 
     /// <summary>
-    /// A step's hashed shape; its fields and its sources each join it only when it declares some, so a
-    /// step that declares neither hashes as before fields existed.
+    /// A step's hashed shape; its fields and its sources each join it only when it declares some, and a group's
+    /// members and join field only when set, so a step that declares none of them hashes as before they existed.
     /// </summary>
     private static JsonNode StepNode(FlowStep step)
     {
@@ -545,6 +707,16 @@ public sealed record Flow
             arguments = step.Arguments.OrderBy(a => a.Key, StringComparer.Ordinal).ToDictionary(a => a.Key, a => a.Value),
             transitions = new JsonArray([.. step.Transitions.Select(TransitionNode)]),
         }) ?? throw new InvalidOperationException("A step's canonical form serialized to nothing.");
+        if (step.Members is not null)
+        {
+            node["members"] = JsonSerializer.SerializeToNode(step.Members);
+        }
+
+        if (step.Join is not null)
+        {
+            node["join"] = step.Join;
+        }
+
         if (step.Fields.Count > 0)
         {
             node["fields"] = JsonSerializer.SerializeToNode(step.Fields);
