@@ -232,37 +232,63 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
     /// principal records an outcome only in a project its module is switched on for, and only under a
     /// dispatch it holds (<see cref="FlowRunDecider.RequireHeldBy"/>).
     /// </summary>
+    public Task<FlowRun> RecordOutcomeAsync(
+        Principal principal, string project, Guid flowRunId, Guid dispatchId, SystemStepAnswer outcome, CancellationToken cancellationToken) =>
+        outcome is SystemStepAnswer.Running
+            ? throw RunningIsNoOutcome(dispatchId)
+            : RecordOutcomeAsync(principal, project, flowRunId, dispatchId, _ => outcome, cancellationToken);
+
+    /// <summary>
+    /// Records the outcome of the dispatch <paramref name="dispatchId"/> under every rule of
+    /// <see cref="RecordOutcomeAsync(Principal, string, Guid, Guid, SystemStepAnswer, CancellationToken)"/>,
+    /// the outcome being what <paramref name="outcomeOf"/> makes of the flow step the dispatch's visit
+    /// performs. It is asked only once the dispatch would take an outcome from the principal, with the
+    /// step read from the same read of the flow run the outcome is recorded against; a refusal it throws
+    /// records nothing.
+    /// </summary>
     public async Task<FlowRun> RecordOutcomeAsync(
-        Principal principal, string project, Guid flowRunId, Guid dispatchId, SystemStepAnswer outcome, CancellationToken cancellationToken)
+        Principal principal, string project, Guid flowRunId, Guid dispatchId, Func<FlowStep, SystemStepAnswer> outcomeOf, CancellationToken cancellationToken)
     {
         CommandRegistry.Require("flow-run.outcome", principal);
         await ModuleScope.RequireSwitchedOnAsync(store, principal, Tenants.RequireProject(project), cancellationToken);
-        FlowRun recorded = outcome switch
-        {
-            SystemStepAnswer.Done done => await WriteAsync(
-                "flow-run.outcome", principal, project, flowRunId,
-                (flow, flowRun) =>
+        FlowRun recorded = await WriteAsync<object>(
+            "flow-run.outcome", principal, project, flowRunId,
+            (flow, flowRun) =>
+            {
+                RequireModuleHold(principal, flowRun, dispatchId);
+                FlowRunStepEntry current = FlowRunDecider.RequireOutcomeAccepted(flowRun, dispatchId);
+                FlowStep step = flow.Step(current.Step)
+                    ?? throw new DomainException($"Flow run {Ids.Short(flowRun.Id)} is at step '{current.Step}', which its flow '{flow.Name}' does not name.");
+                return outcomeOf(step) switch
                 {
-                    RequireModuleHold(principal, flowRun, dispatchId);
-                    return FlowRunDecider.CompleteDispatch(flow, flowRun, dispatchId, done.Result, clock.GetUtcNow());
-                },
-                (flowRun, completed) => flowRun.Apply(completed),
-                cancellationToken),
-            SystemStepAnswer.Paused paused => await WriteAsync(
-                "flow-run.outcome", principal, project, flowRunId,
-                (flow, flowRun) =>
-                {
-                    RequireModuleHold(principal, flowRun, dispatchId);
-                    return FlowRunDecider.PauseDispatch(flow, flowRun, dispatchId, paused.Reason, paused.Lever, principal.Id, clock.GetUtcNow());
-                },
-                (flowRun, recordedPause) => flowRun.Apply(recordedPause),
-                cancellationToken),
-            _ => throw new DomainException(
-                $"Dispatch {Ids.Short(dispatchId)} is recorded with its outcome, a result or a pause; running is no outcome."),
-        };
+                    SystemStepAnswer.Done done => FlowRunDecider.CompleteDispatch(flow, flowRun, dispatchId, done.Result, clock.GetUtcNow()),
+                    SystemStepAnswer.Paused paused => FlowRunDecider.PauseDispatch(flow, flowRun, dispatchId, paused.Reason, paused.Lever, principal.Id, clock.GetUtcNow()),
+                    _ => throw RunningIsNoOutcome(dispatchId),
+                };
+            },
+            ApplyOutcome,
+            cancellationToken);
 
         _ = advancer?.RequestAdvance(project.Trim(), recorded.Id);
         return recorded;
+    }
+
+    private static DomainException RunningIsNoOutcome(Guid dispatchId) =>
+        new($"Dispatch {Ids.Short(dispatchId)} is recorded with its outcome, a result or a pause; running is no outcome.");
+
+    private static void ApplyOutcome(FlowRun flowRun, object outcome)
+    {
+        switch (outcome)
+        {
+            case SystemStepCompleted completed:
+                flowRun.Apply(completed);
+                break;
+            case FlowRunPaused paused:
+                flowRun.Apply(paused);
+                break;
+            default:
+                throw new InvalidOperationException($"A dispatch's outcome is a result or a pause, not {outcome.GetType().Name}.");
+        }
     }
 
     /// <summary>Pauses a running flow run and, once the pause is saved, ends the agent step it was running.</summary>
