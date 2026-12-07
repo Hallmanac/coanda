@@ -45,18 +45,21 @@ public sealed class ModuleImportTests
     /// <see cref="Coanda.Tests.Core.ParcelTypeFieldTests"/>, <see cref="Coanda.Tests.Core.SoftwareFlowsTests"/>,
     /// and <see cref="Coanda.Tests.Core.SoftwareAgentsTests"/>). The rebase flow, which main did not
     /// have, carries the hash it first shipped with, and so do the trigger on a moved base that starts it, the
-    /// refine flow and the refine agent, and the window, the recipe a project's window is launched from.
+    /// refine flow and the refine agent, the window, the recipe a project's window is launched from, and the
+    /// courier: the window delivery type, the courier flow, and the trigger on attention that starts it.
     /// </summary>
     public static TheoryData<DefinitionKind, string, string> HashesOnMain() => new()
     {
         { DefinitionKind.ParcelType, "idea", "ba8ba31be0a921be" },
         { DefinitionKind.ParcelType, "task", "2a4ba0903f0321be" },
+        { DefinitionKind.ParcelType, "window-delivery", "d12a452ded141b5b" },
         { DefinitionKind.Flow, "build", "96172170513f94b9" },
         { DefinitionKind.Flow, "merge", "daf95e36659622d6" },
         { DefinitionKind.Flow, "rebase", "fcea4a4c035a0144" },
         { DefinitionKind.Flow, "discovery", "99394fe8fe3dc80e" },
         { DefinitionKind.Flow, "review-on-assignment", "fabaabb2eb82ff10" },
         { DefinitionKind.Flow, "refine", "234c40c4476b19d7" },
+        { DefinitionKind.Flow, "courier", "f2c6797c8d7b1dcb" },
         { DefinitionKind.Agent, "build", "039f9385559d36aa" },
         { DefinitionKind.Agent, "reviewer-adversarial", "282d8d44b1c51255" },
         { DefinitionKind.Agent, "reviewer-conformance", "8a5e994ba08f9e6f" },
@@ -65,6 +68,7 @@ public sealed class ModuleImportTests
         { DefinitionKind.Agent, "refine", "6d6d2cefd88acea0" },
         { DefinitionKind.Agent, "window", "c72aa8e2c6021fb7" },
         { DefinitionKind.Trigger, "rebase-on-base-moved", "a206f63bacc89ce3" },
+        { DefinitionKind.Trigger, "courier-on-attention", "68ccd14739654178" },
     };
 
     /// <summary>The two types the record module brings, with the content hashes they first shipped with.</summary>
@@ -125,7 +129,7 @@ public sealed class ModuleImportTests
     }
 
     [Fact]
-    public async Task The_software_module_brings_exactly_the_sixteen_definitions_the_record_module_its_two_types_and_nothing_else_is_imported()
+    public async Task The_software_module_brings_exactly_the_nineteen_definitions_the_record_module_its_two_types_and_nothing_else_is_imported()
     {
         using var temp = new TemporaryHome();
         await StartAndStopAsync(temp.Home);

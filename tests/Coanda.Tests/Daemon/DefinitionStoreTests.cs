@@ -411,7 +411,7 @@ public sealed class DefinitionStoreTests
         Assert.Equal("completed", (await parcels.CloseAsync(Principal.LocalOwner, "alpha", parcel.Id, "completed", "Done.", CancellationToken.None)).Resolution);
 
         DomainException exception = await Assert.ThrowsAsync<DomainException>(() => parcels.AddAsync(Principal.LocalOwner, "alpha", "epic", "x", null, CancellationToken.None));
-        Assert.Equal("'epic' is not an installed parcel type; installed: idea, task.", exception.Message);
+        Assert.Equal("'epic' is not an installed parcel type; installed: idea, task, window-delivery.", exception.Message);
     }
 
     [Fact]

@@ -183,8 +183,9 @@ public static class TriggerFiring
         return found ?? throw new InvalidOperationException("Unreachable: the wait returned without a parcel.");
     }
 
+    /// <summary>The parcels of the project other than the window deliveries the software module's courier creates on each pause.</summary>
     public static async Task<List<ParcelView>> ParcelsAsync(DaemonClient client) =>
-        await client.GetAsync<List<ParcelView>>($"/parcels?project={Project}", None);
+        CourierParcels.Without(await client.GetAsync<List<ParcelView>>($"/parcels?project={Project}", None));
 
     /// <summary>The parcels of the project other than the markers' and <paramref name="except"/>.</summary>
     public static async Task<List<ParcelView>> CreatedAsync(DaemonClient client, params Guid[] except) =>

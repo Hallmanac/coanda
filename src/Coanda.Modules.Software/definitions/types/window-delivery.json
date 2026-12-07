@@ -1,0 +1,24 @@
+{
+  "Name": "window-delivery",
+  "Stages": [
+    "open",
+    "paused",
+    "closed"
+  ],
+  "EntryStages": [
+    "open"
+  ],
+  "TerminalStage": "closed",
+  "Resolutions": [
+    "delivered",
+    "no-window",
+    "nothing-undelivered",
+    "failed"
+  ],
+  "PausedStage": "paused",
+  "Moves": {},
+  "FlowBindings": [],
+  "GateBindings": [],
+  "Fields": [],
+  "Derives": []
+}

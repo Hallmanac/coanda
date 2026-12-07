@@ -16,13 +16,15 @@ public sealed class ParcelTypeBindingTests
     private static readonly ParcelType Ungated = PreviousTypes.TaskBeforeRelease with { GateBindings = [], Fields = [] };
 
     [Fact]
-    public void The_shipped_task_binds_build_to_build_and_the_shipped_idea_binds_discovery_to_discovery_and_nothing_else()
+    public void The_shipped_task_binds_build_to_build_the_shipped_idea_binds_discovery_to_discovery_and_the_window_delivery_binds_nothing()
     {
         Assert.Equal([new FlowBinding("build", "build")], SoftwareTypes.Task.FlowBindings);
         Assert.Equal([new FlowBinding("discovery", "discovery")], SoftwareTypes.Idea.FlowBindings);
         Assert.Empty(SoftwareTypes.Idea.GateBindings);
         Assert.Equal([new GateBinding("refine", "build", RequiredFieldsGate.GateName), new GateBinding("build", "review", RequiredFieldsGate.GateName)], SoftwareTypes.Task.GateBindings);
-        Assert.All(SoftwareTypes.All, t => Assert.True(t.FlowBindings.Count == 1, "no other stage carries a flow"));
+        Assert.Empty(SoftwareTypes.WindowDelivery.FlowBindings);
+        Assert.Empty(SoftwareTypes.WindowDelivery.GateBindings);
+        Assert.All([SoftwareTypes.Idea, SoftwareTypes.Task], t => Assert.True(t.FlowBindings.Count == 1, "no other stage carries a flow"));
     }
 
     [Fact]

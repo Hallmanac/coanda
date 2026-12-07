@@ -3,8 +3,10 @@ using Coanda.Cli;
 using Coanda.Core.Definitions;
 using Coanda.Core.Flows;
 using Coanda.Core.Triggers;
+using Coanda.Core.Types;
 using Coanda.Daemon.Api;
 using Coanda.Daemon.Modules;
+using Coanda.Daemon.SystemSteps;
 using Coanda.Modules.Software;
 using Coanda.Modules.Software.Events;
 using Coanda.Sdk.Contract;
@@ -47,18 +49,18 @@ public sealed class SoftwareModuleDefinitionsTests
     }
 
     [Fact]
-    public async Task The_definitions_folder_holds_the_two_types_six_flows_seven_agents_and_one_trigger_one_per_file_named_for_it()
+    public async Task The_definitions_folder_holds_the_three_types_seven_flows_seven_agents_and_two_triggers_one_per_file_named_for_it()
     {
         ModuleArtifact artifact = await ModuleArtifact.ReadAsync(SoftwareDefinitions.ProjectPath, CancellationToken.None);
 
         Assert.Equal((SoftwareDefinitions.Manifest.Name, SoftwareDefinitions.Manifest.Version), (artifact.Module, artifact.Version));
         Assert.Equal(
             [
-                (DefinitionKind.ParcelType, "idea"), (DefinitionKind.ParcelType, "task"),
-                (DefinitionKind.Flow, "build"), (DefinitionKind.Flow, "discovery"), (DefinitionKind.Flow, "merge"), (DefinitionKind.Flow, "rebase"), (DefinitionKind.Flow, "refine"), (DefinitionKind.Flow, "review-on-assignment"),
+                (DefinitionKind.ParcelType, "idea"), (DefinitionKind.ParcelType, "task"), (DefinitionKind.ParcelType, "window-delivery"),
+                (DefinitionKind.Flow, "build"), (DefinitionKind.Flow, "courier"), (DefinitionKind.Flow, "discovery"), (DefinitionKind.Flow, "merge"), (DefinitionKind.Flow, "rebase"), (DefinitionKind.Flow, "refine"), (DefinitionKind.Flow, "review-on-assignment"),
                 (DefinitionKind.Agent, "build"), (DefinitionKind.Agent, "discovery"), (DefinitionKind.Agent, "fix"), (DefinitionKind.Agent, "refine"),
                 (DefinitionKind.Agent, "reviewer-adversarial"), (DefinitionKind.Agent, "reviewer-conformance"), (DefinitionKind.Agent, "window"),
-                (DefinitionKind.Trigger, "rebase-on-base-moved"),
+                (DefinitionKind.Trigger, "courier-on-attention"), (DefinitionKind.Trigger, "rebase-on-base-moved"),
             ],
             artifact.Definitions.Select(d => (d.Definition.Kind, d.Definition.Name)));
         Assert.All(artifact.Definitions, d => Assert.Equal($"{d.Definition.Name}.json", Path.GetFileName(d.File)));
@@ -103,5 +105,47 @@ public sealed class SoftwareModuleDefinitionsTests
         Assert.Equal(SoftwareFlows.Rebase.Name, trigger.Target.EventParcel?.Flow);
         Assert.Null(trigger.HourlyCap);
         Assert.Contains(SoftwareDescribe.Answer.EventKinds, k => k.Kind == trigger.EventKind);
+    }
+
+    [Fact]
+    public void The_courier_creates_a_window_delivery_titled_by_the_pause_and_starts_the_courier_flow_on_it_within_an_hourly_cap()
+    {
+        TriggerDefinition trigger = SoftwareDefinitions.CourierOnAttention;
+
+        trigger.Validate();
+        Assert.Equal(("courier-on-attention", TriggerEvent.AttentionKind), (trigger.Name, trigger.EventKind));
+        Assert.Empty(trigger.Filters);
+        Assert.Null(trigger.Target.EventParcel);
+        CreateParcelTarget create = trigger.Target.CreateParcel ?? throw new InvalidOperationException("The courier creates no parcel.");
+        Assert.Equal((SoftwareTypes.WindowDelivery.Name, TriggerEvent.TitleField, SoftwareFlows.Courier.Name), (create.ParcelType, create.TitleField, create.Flow));
+        Assert.Null(create.Fields);
+        Assert.Null(create.FixedValues);
+        Assert.Equal(12, trigger.HourlyCap);
+    }
+
+    [Fact]
+    public void The_courier_flow_only_delivers_to_the_window_and_each_verdict_ends_it_closing_a_delivery_whose_type_binds_no_flow()
+    {
+        Flow courier = SoftwareFlows.Courier;
+        ParcelType delivery = SoftwareTypes.WindowDelivery;
+        string[] verdicts =
+        [
+            DeliverToWindowSystemStep.DeliveredVerdict,
+            DeliverToWindowSystemStep.NoWindowVerdict,
+            DeliverToWindowSystemStep.NothingUndeliveredVerdict,
+            SystemStepAnswer.FailedVerdict,
+        ];
+
+        courier.Validate(ShippedSystemSteps.Names);
+        Assert.Equal([delivery.Name], courier.Accepts);
+        FlowStep step = Assert.Single(courier.Steps);
+        Assert.Equal(CoreSystemSteps.DeliverToWindow, step.SystemStep);
+        Assert.Empty(step.Arguments);
+        Assert.Equal(verdicts, step.Transitions.Select(t => t.Value.GetString()));
+        Assert.All(step.Transitions, t => Assert.Equal(("verdict", Flow.End, t.Value.GetString(), t.Value.GetString()), (t.Field, t.Target, t.Outcome, t.Closes)));
+        Assert.Equal(verdicts, delivery.Resolutions);
+        Assert.Empty(delivery.FlowBindings);
+        Assert.Empty(delivery.Moves);
+        Assert.DoesNotContain(delivery.Name, new[] { SoftwareTypes.Task.Name, SoftwareTypes.Idea.Name });
     }
 }

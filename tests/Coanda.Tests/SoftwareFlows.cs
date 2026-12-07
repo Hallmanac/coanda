@@ -3,7 +3,7 @@ using Coanda.Core.Flows;
 namespace Coanda.Tests;
 
 /// <summary>
-/// The software module's flows, build, merge, rebase, discovery, review on assignment, and refine, read from its
+/// The software module's flows, build, merge, rebase, discovery, review on assignment, refine, and courier, read from its
 /// definitions folder, with the merge flow's caps as that flow's transitions declare them.
 /// </summary>
 public static class SoftwareFlows
@@ -20,7 +20,9 @@ public static class SoftwareFlows
 
     public static readonly Flow Refine = Flow.FromJson(SoftwareDefinitions.Read("flows", "refine"));
 
-    public static readonly IReadOnlyList<Flow> All = [Build, Merge, Rebase, Discovery, ReviewOnAssignment, Refine];
+    public static readonly Flow Courier = Flow.FromJson(SoftwareDefinitions.Read("flows", "courier"));
+
+    public static readonly IReadOnlyList<Flow> All = [Build, Merge, Rebase, Discovery, ReviewOnAssignment, Refine, Courier];
 
     /// <summary>The lever the discovery flow's gate pauses with, written out here so a test holds the file to this exact text.</summary>
     public const string DiscoveryGateLever =

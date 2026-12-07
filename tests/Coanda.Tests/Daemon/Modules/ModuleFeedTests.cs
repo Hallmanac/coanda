@@ -41,6 +41,24 @@ public sealed class ModuleFeedTests
     private static readonly CoreEventKind[] AllKinds =
         [CoreEventKind.ParcelEntered, CoreEventKind.FlowRunEnded, CoreEventKind.FlowRunStopped, CoreEventKind.FlowRunPaused, CoreEventKind.ParcelFieldSet];
 
+    /// <summary>
+    /// The events among <paramref name="events"/> that name one of <paramref name="ids"/>, a parcel or a flow run, which
+    /// leaves out those of the window delivery and the courier flow run that the software module's courier trigger
+    /// creates and starts on each pause.
+    /// </summary>
+    private static List<FeedEvent> Naming(IEnumerable<FeedEvent> events, params Guid[] ids) =>
+    [
+        .. events.Where(e => ids.Contains(e switch
+        {
+            FeedEvent.ParcelEntered entered => entered.ParcelId,
+            FeedEvent.ParcelFieldSet set => set.ParcelId,
+            FeedEvent.FlowRunEnded ended => ended.FlowRunId,
+            FeedEvent.FlowRunStopped stopped => stopped.FlowRunId,
+            FeedEvent.FlowRunPaused paused => paused.FlowRunId,
+            _ => Guid.Empty,
+        })),
+    ];
+
     [Fact]
     public async Task A_module_is_delivered_the_events_of_the_kinds_it_subscribes_to_and_no_others_in_sequence_order()
     {
@@ -53,10 +71,11 @@ public sealed class ModuleFeedTests
         await node.FlowRuns.StopAsync(Principal.LocalOwner, On, started.Id, "Not needed.", None);
         Parcel last = await node.ParcelAsync(On, "After the stop");
 
-        await FlowRunDriver.UntilAsync(() => watcher.Events.Count == 4, "four events are delivered");
+        Guid[] ours = [parcel.Id, started.Id, last.Id];
+        await FlowRunDriver.UntilAsync(() => Naming(watcher.Events, ours).Count == 4, "four events are delivered");
         await Task.Delay(Quiet);
 
-        IReadOnlyList<FeedEvent> events = watcher.Events;
+        List<FeedEvent> events = Naming(watcher.Events, ours);
         Assert.Collection(
             events,
             e => Assert.Equal(parcel.Id, Assert.IsType<FeedEvent.ParcelEntered>(e).ParcelId),
@@ -165,7 +184,7 @@ public sealed class ModuleFeedTests
             () => watcher.Events.Any(e => e is FeedEvent.ParcelEntered entered && entered.ParcelId == after.Id), "the event after the history is delivered");
         await Task.Delay(Quiet);
 
-        IReadOnlyList<FeedEvent> events = watcher.Events;
+        List<FeedEvent> events = Naming(watcher.Events, first, stopped, ended, second, after.Id);
         Assert.Collection(
             events,
             e => Assert.Equal(first, Assert.IsType<FeedEvent.ParcelEntered>(e).ParcelId),

@@ -1,0 +1,54 @@
+{
+  "Name": "courier",
+  "Accepts": [
+    "window-delivery"
+  ],
+  "Outcome": "delivered",
+  "Budget": 1,
+  "SpawnCap": 1,
+  "Steps": [
+    {
+      "Name": "deliver",
+      "Agent": null,
+      "AnswerSchema": null,
+      "SystemStep": "deliver-to-window",
+      "Arguments": {},
+      "Transitions": [
+        {
+          "Field": "verdict",
+          "Value": "delivered",
+          "VisitCap": 1,
+          "Target": "end",
+          "Outcome": "delivered",
+          "Closes": "delivered"
+        },
+        {
+          "Field": "verdict",
+          "Value": "no-window",
+          "VisitCap": 1,
+          "Target": "end",
+          "Outcome": "no-window",
+          "Closes": "no-window"
+        },
+        {
+          "Field": "verdict",
+          "Value": "nothing-undelivered",
+          "VisitCap": 1,
+          "Target": "end",
+          "Outcome": "nothing-undelivered",
+          "Closes": "nothing-undelivered"
+        },
+        {
+          "Field": "verdict",
+          "Value": "failed",
+          "VisitCap": 1,
+          "Target": "end",
+          "Outcome": "failed",
+          "Closes": "failed"
+        }
+      ],
+      "Fields": [],
+      "Sources": []
+    }
+  ]
+}

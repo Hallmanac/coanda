@@ -35,9 +35,9 @@ public sealed class SoftwareFlowsTests
     }
 
     [Fact]
-    public void The_six_shipped_flows_pass_validation_with_the_known_system_step_names()
+    public void The_seven_shipped_flows_pass_validation_with_the_known_system_step_names()
     {
-        Assert.Equal(["build", "merge", "rebase", "discovery", "review-on-assignment", "refine"], SoftwareFlows.All.Select(f => f.Name));
+        Assert.Equal(["build", "merge", "rebase", "discovery", "review-on-assignment", "refine", "courier"], SoftwareFlows.All.Select(f => f.Name));
         foreach (Flow flow in SoftwareFlows.All)
         {
             flow.Validate(ShippedSystemSteps.Names);

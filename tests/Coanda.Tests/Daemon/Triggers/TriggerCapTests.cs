@@ -62,9 +62,12 @@ public sealed class TriggerCapTests
         await session.SaveChangesAsync(None);
     }
 
-    /// <summary>The parcels of <paramref name="project"/> the loop created, other than the markers', the counted ones, and <paramref name="except"/>.</summary>
+    /// <summary>
+    /// The parcels of <paramref name="project"/> the loop created, other than the markers', the counted ones, the software
+    /// module's window deliveries, and <paramref name="except"/>.
+    /// </summary>
     private static async Task<List<ParcelView>> NewAsync(DaemonClient client, string project = Project, params Guid[] except) =>
-        [.. (await client.GetAsync<List<ParcelView>>($"/parcels?project={project}", None))
+        [.. CourierParcels.Without(await client.GetAsync<List<ParcelView>>($"/parcels?project={project}", None))
             .Where(p => !p.Title.StartsWith("Marker", StringComparison.Ordinal)
                 && !p.Title.StartsWith(CountedTitle, StringComparison.Ordinal)
                 && !except.Contains(p.Id))];
