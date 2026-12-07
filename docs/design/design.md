@@ -787,7 +787,9 @@ The software engineering module ships two types (section 14.10). Idea, with a di
 (resolution split, concluded, or archived). Task, with a build lifecycle: refine, build, review,
 paused, closed (resolution completed, abandoned, superseded, duplicate), and a task releases the parcels
 it blocks only when it is closed as completed. Discovery either carries
-the idea forward or derives task parcels and closes the idea as split; each derived task starts at
+the idea forward, which leaves it open, or derives task parcels and closes the idea as split once they are
+derived; a person's stop at its gate closes the idea as concluded, and since a closed parcel never moves
+again, that stop is final. Each derived task starts at
 refine, as does a task created directly. A derived task may be created with field values its entry
 carries, such as its objective and criteria, recorded in the same save that creates it and held to the
 rules a set-field is held to, so it can leave refine with no person typing them. A derived task may also
