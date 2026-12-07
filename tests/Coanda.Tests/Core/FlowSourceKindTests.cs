@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Nodes;
 using Coanda.Core;
 using Coanda.Core.Definitions;
@@ -85,6 +87,19 @@ public sealed class FlowSourceKindTests
         Assert.Equal("9bc3cf903cac85dc", With([From("act"), OfType("decision", 7)]).Hash);
     }
 
+    [Fact]
+    public void A_flow_whose_sources_name_no_derived_source_keeps_the_content_and_hash_it_had_before_derived_sources()
+    {
+        Flow flow = With([From("act"), FromFlow("review", "verdict-step"), OfType("decision"), OfType("lesson", 7), TheOrigin]);
+        string content = Flow.CanonicalJson(flow);
+
+        Assert.Equal("e31824ecce955cb2", flow.Hash);
+        Assert.Equal("D18866222B06DEACC050219358697990EB3F5216DE7B6A4FAF3C955FF9C4D61A", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content.ReplaceLineEndings("\n")))));
+        Assert.Equal(
+            """[{"Step":"act"},{"Flow":"review","Step":"verdict-step"},{"Type":"decision"},{"Type":"lesson","Limit":7},{"Origin":true}]""",
+            JsonNode.Parse(content)?["Steps"]?[1]?["Sources"]?.ToJsonString());
+    }
+
     private static FlowSource OfSession(string flowRunField, string stepField) =>
         new() { Session = new SessionSource { FlowRunField = flowRunField, StepField = stepField } };
 
@@ -170,9 +185,9 @@ public sealed class FlowSourceKindTests
     }
 
     private const string NoKind =
-        "which names no kind; a source names a step of the flow (Step), a step of a named flow (Flow and Step), the open parcels of a type (Type), the parcel's origin (Origin true), or the kept session of an agent step two of the parcel's fields name (Session with FlowRunField and StepField).";
+        "which names no kind; a source names a step of the flow (Step), a step of a named flow (Flow and Step), the open parcels of a type (Type), the parcel's origin (Origin true), the parcels this flow run derived (Derived true), or the kept session of an agent step two of the parcel's fields name (Session with FlowRunField and StepField).";
 
-    private const string MoreThanOne = "which names more than one kind; a source names one of a step, a flow and its step, a type, the origin, or a session.";
+    private const string MoreThanOne = "which names more than one kind; a source names one of a step, a flow and its step, a type, the origin, the derived parcels, or a session.";
 
     [Theory]
     [InlineData("{}")]
@@ -181,6 +196,9 @@ public sealed class FlowSourceKindTests
     [InlineData("""{"Step":" "}""")]
     [InlineData("""{"Origin":false}""")]
     [InlineData("""{"Type":null}""")]
+    [InlineData("""{"Derived":false}""")]
+    [InlineData("""{"Derived":null}""")]
+    [InlineData("""{"Derived":false,"Limit":5}""")]
     public void A_source_naming_no_kind_is_refused_naming_the_flow_the_step_and_its_position(string source)
     {
         Assert.Equal($"Agent step 'judge' of flow 'sample' declares source 2, {NoKind}", Refusal($"[{{\"Step\":\"act\"}},{source}]"));
@@ -199,6 +217,14 @@ public sealed class FlowSourceKindTests
     [InlineData("""{"Session":{"FlowRunField":"run","StepField":"step"},"Flow":"f"}""")]
     [InlineData("""{"Session":{"FlowRunField":"run","StepField":"step"},"Type":"t"}""")]
     [InlineData("""{"Session":{"FlowRunField":"run","StepField":"step"},"Origin":true}""")]
+    [InlineData("""{"Derived":true,"Step":"act"}""")]
+    [InlineData("""{"Derived":true,"Flow":"f","Step":"s"}""")]
+    [InlineData("""{"Derived":true,"Flow":"f"}""")]
+    [InlineData("""{"Derived":true,"Type":"t"}""")]
+    [InlineData("""{"Derived":true,"Type":"t","Limit":5}""")]
+    [InlineData("""{"Derived":true,"Origin":true}""")]
+    [InlineData("""{"Derived":false,"Origin":true}""")]
+    [InlineData("""{"Derived":true,"Session":{"FlowRunField":"run","StepField":"step"}}""")]
     public void A_source_naming_more_than_one_kind_is_refused_naming_the_flow_the_step_and_its_position(string source)
     {
         Assert.Equal($"Agent step 'judge' of flow 'sample' declares source 2, {MoreThanOne}", Refusal($"[{{\"Step\":\"act\"}},{source}]"));
@@ -258,6 +284,7 @@ public sealed class FlowSourceKindTests
     [InlineData("""{"Type":"decision"}""")]
     [InlineData("""{"Origin":true}""")]
     [InlineData("""{"Session":{"FlowRunField":"run","StepField":"step"}}""")]
+    [InlineData("""{"Derived":true}""")]
     public void A_system_step_declaring_a_source_of_a_new_kind_is_refused_as_before(string source)
     {
         JsonNode node = JsonNode.Parse(Flow.CanonicalJson(With([]))) ?? throw new InvalidOperationException("The flow wrote nothing.");
@@ -330,7 +357,71 @@ public sealed class FlowSourceKindTests
     public void Drafting_a_source_of_another_kind_declaring_a_limit_is_refused_naming_the_step_the_position_and_the_rule(string source)
     {
         Assert.Equal(
-            "Agent step 'judge' of flow 'sample' declares source 2, which declares the limit 5 on a source that is not a type source; only a type source declares how many open parcels it lists.",
+            "Agent step 'judge' of flow 'sample' declares source 2, which declares the limit 5 on a source that is neither a type source nor a derived source; only a type source or a derived source declares how many parcels it lists.",
             DraftRefusal($"[{{\"Type\":\"lesson\"}},{source}]"));
+    }
+
+    private static readonly FlowSource TheDerived = new() { Derived = true };
+
+    private static FlowSource DerivedWithin(int limit) => new() { Derived = true, Limit = limit };
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(1)]
+    [InlineData(7)]
+    [InlineData(FlowSource.LimitCeiling)]
+    public void A_derived_source_alone_or_with_a_limit_drafts_and_reads_back_with_the_same_sources_and_hash(int? limit)
+    {
+        FlowSource derived = limit is { } declared ? DerivedWithin(declared) : TheDerived;
+        Flow flow = With([.. EveryKind, derived]);
+
+        flow.Validate(Known);
+        Assert.Equal(flow.Hash, Drafted(flow).ContentHash);
+
+        string content = Flow.CanonicalJson(flow);
+        Flow read = Flow.FromJson(content);
+        Assert.Equal(flow.Steps[1].Sources, read.Steps[1].Sources);
+        Assert.Equal(flow.Hash, read.Hash);
+        Assert.Equal(content, Flow.CanonicalJson(read));
+        Assert.Equal(
+            limit is { } written ? $$"""{"Derived":true,"Limit":{{written}}}""" : """{"Derived":true}""",
+            JsonNode.Parse(content)?["Steps"]?[1]?["Sources"]?[4]?.ToJsonString());
+    }
+
+    [Fact]
+    public void A_derived_source_hashes_apart_from_none_and_from_the_same_source_with_another_limit_or_none()
+    {
+        string[] hashes =
+        [
+            With(EveryKind).Hash,
+            With([.. EveryKind, TheDerived]).Hash,
+            With([.. EveryKind, DerivedWithin(5)]).Hash,
+            With([.. EveryKind, DerivedWithin(6)]).Hash,
+            With([.. EveryKind, DerivedWithin(FlowSource.DefaultLimit)]).Hash,
+        ];
+
+        Assert.Equal(hashes.Length, hashes.Distinct(StringComparer.Ordinal).Count());
+    }
+
+    [Theory]
+    [InlineData("""{"Derived":true}""", """{"Derived":true}""")]
+    [InlineData("""{"Derived":true}""", """{"Derived":true,"Limit":5}""")]
+    [InlineData("""{"Derived":true,"Limit":5}""", """{"Derived":true,"Limit":5}""")]
+    public void A_second_derived_source_on_one_step_is_refused_naming_its_position(string first, string second)
+    {
+        Assert.Equal(
+            "Agent step 'judge' of flow 'sample' declares source 3, which is a second derived source; a step declares the derived source once.",
+            DraftRefusal($"[{first},{{\"Step\":\"act\"}},{second}]"));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(FlowSource.LimitCeiling + 1)]
+    public void Drafting_a_derived_source_with_a_limit_outside_one_to_the_ceiling_is_refused_naming_the_step_the_position_and_the_rule(int limit)
+    {
+        Assert.Equal(
+            $"Agent step 'judge' of flow 'sample' declares source 2, which declares the limit {limit}; a derived source's limit is a whole number from 1 to 100.",
+            DraftRefusal($$"""[{"Step":"act"},{"Derived":true,"Limit":{{limit}}}]"""));
     }
 }
