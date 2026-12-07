@@ -672,10 +672,10 @@ public sealed class TriggerLoop(
                 $"A parcel has at most one live flow run; parcel {Ids.Short(parcelId)} had flow run {Ids.Short(live)} live when it entered '{stage}', so binding {type.Name}/{binding.Stage} starts nothing for that entry.");
         }
 
-        (IReadOnlyList<string> open, IReadOnlyList<string> refusing) = await HoldingBlockersAsync(project, entry.BlockedBy, cancellationToken);
+        (IReadOnlyList<string> open, IReadOnlyList<RefusingBlocker> refusing) = await HoldingBlockersAsync(project, entry.BlockedBy, cancellationToken);
         if (refusing.Count > 0)
         {
-            await HoldAsync(project, parcelId, entry.Version, stage, binding.Flow, refusing, cancellationToken);
+            await HoldAsync(project, parcelId, entry.Version, stage, binding.Flow, entry.BlockedBy, refusing, cancellationToken);
             return;
         }
 
@@ -780,7 +780,7 @@ public sealed class TriggerLoop(
     /// That version is the one the blocker's close was validated against, so a blocker keeps the releasing rule of the
     /// version it closed under.
     /// </summary>
-    private async Task<(IReadOnlyList<string> Open, IReadOnlyList<string> Refusing)> HoldingBlockersAsync(
+    private async Task<(IReadOnlyList<string> Open, IReadOnlyList<RefusingBlocker> Refusing)> HoldingBlockersAsync(
         string project, IReadOnlyList<Guid> blockers, CancellationToken cancellationToken)
     {
         if (blockers.Count == 0)
@@ -791,7 +791,7 @@ public sealed class TriggerLoop(
         await using IQuerySession session = store.QuerySession(project);
         Dictionary<string, ParcelType?> versions = new(StringComparer.Ordinal);
         List<string> open = [];
-        List<string> refusing = [];
+        List<RefusingBlocker> refusing = [];
         foreach (Guid blocker in blockers)
         {
             Parcel? parcel = await session.LoadAsync<Parcel>(blocker, cancellationToken);
@@ -807,15 +807,9 @@ public sealed class TriggerLoop(
                 versions[parcel.TypeHash] = version;
             }
 
-            string? why = version switch
+            if (version is null || !version.Releases(resolution))
             {
-                null => $"{Ids.Short(blocker)} is closed as '{resolution}' under type version {parcel.TypeHash}, which this node does not hold",
-                _ when !version.Releases(resolution) => $"{Ids.Short(blocker)} is closed as '{resolution}', which its type '{version.Name}' does not list as releasing",
-                _ => null,
-            };
-            if (why is not null)
-            {
-                refusing.Add(why);
+                refusing.Add(new RefusingBlocker(blocker, resolution, parcel.TypeHash, version?.Name));
             }
         }
 
@@ -829,19 +823,27 @@ public sealed class TriggerLoop(
     /// which the attention query lists until a person starts the flow by hand or closes the parcel.
     /// </summary>
     private async Task HoldAsync(
-        string project, Guid parcelId, long version, string stage, string flow, IReadOnlyList<string> refusing, CancellationToken cancellationToken)
+        string project,
+        Guid parcelId,
+        long version,
+        string stage,
+        string flow,
+        IReadOnlyList<Guid> blockers,
+        IReadOnlyList<RefusingBlocker> refusing,
+        CancellationToken cancellationToken)
     {
+        string because = string.Join("; ", refusing.Select(r => r.Why));
         string? why = await WhyNothingStartsAsync(project, parcelId, version, cancellationToken);
         if (why is not null)
         {
             await StopWaitingAsync(project, parcelId, version, cancellationToken);
             logger.LogInformation(
                 "Parcel(s) blocking parcel {Parcel} in project {Project} at its entry into '{Stage}' will not release it ({Blockers}), but nothing is held for that entry, since {Why}; the entry no longer waits.",
-                Ids.Short(parcelId), project, stage, string.Join("; ", refusing), why);
+                Ids.Short(parcelId), project, stage, because, why);
             return;
         }
 
-        string reason = $"It entered '{stage}', whose flow '{flow}' starts only once every parcel blocking it releases it, and {string.Join("; ", refusing)}, so the flow will not start on its own.";
+        string reason = $"It entered '{stage}', whose flow '{flow}' starts only once every parcel blocking it releases it, and {because}, so the flow will not start on its own.";
         await using (IDocumentSession session = store.LightweightSession(project))
         {
             session.Store(new HeldParcel
@@ -851,6 +853,8 @@ public sealed class TriggerLoop(
                 Stage = stage,
                 Flow = flow,
                 Reason = reason,
+                Blockers = [.. blockers],
+                Refusing = [.. refusing],
                 HeldAt = clock.GetUtcNow(),
             });
             await session.SaveChangesAsync(cancellationToken);
@@ -861,7 +865,7 @@ public sealed class TriggerLoop(
         await StopWaitingAsync(project, parcelId, version, cancellationToken);
         logger.LogWarning(
             "Parcel {Parcel} in project {Project} is held at its entry into '{Stage}': parcel(s) blocking it will not release it ({Blockers}), so flow '{Flow}' does not start on its own; the attention query lists it until a person starts the flow by hand or closes the parcel.",
-            Ids.Short(parcelId), project, stage, string.Join("; ", refusing), flow);
+            Ids.Short(parcelId), project, stage, because, flow);
     }
 
     /// <summary>
