@@ -161,11 +161,18 @@ public sealed class FlowStepSourceTests
     }
 
     [Fact]
-    public void The_shipped_build_flows_fix_step_reads_the_gates_and_both_reviews_and_no_other_shipped_step_declares_a_source()
+    public void The_shipped_build_flows_fix_step_reads_the_gates_and_both_reviews_the_discovery_flows_discover_step_reads_the_derive_result_and_the_latest_discovery_answer_and_no_other_shipped_step_declares_a_source()
     {
         Assert.Equal(["gates", "adversarial-review", "conformance-review"], SoftwareFlows.Build.Step("fix")?.Sources.Select(s => s.Step));
+        // the derive step's result comes first, so the reason a list was refused is kept by a context the cap cuts
+        Assert.Equal(
+            [new FlowSource { Step = "derive-parcels" }, new FlowSource { Flow = "discovery", Step = "discover" }],
+            SoftwareFlows.Discovery.Step("discover")?.Sources);
 
-        Assert.All(SoftwareFlows.All.SelectMany(c => c.Steps.Where(s => !(c == SoftwareFlows.Build && s.Name == "fix"))), s => Assert.True(s.Sources.Count == 0));
+        Assert.All(
+            SoftwareFlows.All.SelectMany(c => c.Steps.Where(s => !(c == SoftwareFlows.Build && s.Name == "fix") && !(c == SoftwareFlows.Discovery && s.Name == "discover"))),
+            s => Assert.True(s.Sources.Count == 0));
         SoftwareFlows.Build.Validate(ShippedSystemSteps.Names);
+        SoftwareFlows.Discovery.Validate(ShippedSystemSteps.Names);
     }
 }

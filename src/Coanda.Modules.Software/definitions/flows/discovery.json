@@ -46,7 +46,15 @@
         }
       ],
       "Fields": [],
-      "Sources": []
+      "Sources": [
+        {
+          "Step": "derive-parcels"
+        },
+        {
+          "Flow": "discovery",
+          "Step": "discover"
+        }
+      ]
     },
     {
       "Name": "gate",
@@ -88,6 +96,12 @@
           "Value": "done",
           "VisitCap": 5,
           "Target": "end"
+        },
+        {
+          "Field": "verdict",
+          "Value": "failed",
+          "VisitCap": 5,
+          "Target": "discover"
         }
       ],
       "Fields": [],

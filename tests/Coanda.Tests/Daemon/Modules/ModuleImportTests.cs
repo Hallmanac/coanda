@@ -53,13 +53,13 @@ public sealed class ModuleImportTests
         { DefinitionKind.Flow, "build", "96172170513f94b9" },
         { DefinitionKind.Flow, "merge", "daf95e36659622d6" },
         { DefinitionKind.Flow, "rebase", "fcea4a4c035a0144" },
-        { DefinitionKind.Flow, "discovery", "f0e7d2556f20559e" },
+        { DefinitionKind.Flow, "discovery", "bbd29ddf11661414" },
         { DefinitionKind.Flow, "review-on-assignment", "fabaabb2eb82ff10" },
         { DefinitionKind.Agent, "build", "039f9385559d36aa" },
         { DefinitionKind.Agent, "reviewer-adversarial", "282d8d44b1c51255" },
         { DefinitionKind.Agent, "reviewer-conformance", "8a5e994ba08f9e6f" },
         { DefinitionKind.Agent, "fix", "6052573ca3d9be35" },
-        { DefinitionKind.Agent, "discovery", "89634f3eeb3d4b31" },
+        { DefinitionKind.Agent, "discovery", "10b228acb4a3fd65" },
         { DefinitionKind.Trigger, "rebase-on-base-moved", "a206f63bacc89ce3" },
     };
 

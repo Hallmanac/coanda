@@ -51,12 +51,29 @@ public static class PreviousFlows
     }
 
     /// <summary>
-    /// The discovery flow as main shipped it before its checkout step, which a store seeded then holds as
-    /// its latest discovery version: today's, with that step taken out, so the discover step is first again.
+    /// The discovery flow as main shipped it before a list the derive-parcels step refuses went back to the
+    /// discover step, which a store seeded then holds as its latest discovery version: today's, with the derive
+    /// step's transition on failed taken out and the discover step reading no source.
     /// </summary>
-    public static Flow DiscoveryBeforeCheckout => SoftwareFlows.Discovery with
+    public static Flow DiscoveryBeforeRouteBack => SoftwareFlows.Discovery with
     {
-        Steps = [.. SoftwareFlows.Discovery.Steps.Where(s => s.SystemStep != SoftwareSteps.Checkout)],
+        Steps =
+        [
+            .. SoftwareFlows.Discovery.Steps.Select(s => s with
+            {
+                Transitions = [.. s.Transitions.Where(t => !(s.SystemStep == CoreSystemSteps.DeriveParcels && t.Value.GetString() == "failed"))],
+                Sources = [],
+            }),
+        ],
+    };
+
+    /// <summary>
+    /// The discovery flow as main shipped it before its checkout step: <see cref="DiscoveryBeforeRouteBack"/>,
+    /// with that step taken out, so the discover step is first again.
+    /// </summary>
+    public static Flow DiscoveryBeforeCheckout => DiscoveryBeforeRouteBack with
+    {
+        Steps = [.. DiscoveryBeforeRouteBack.Steps.Where(s => s.SystemStep != SoftwareSteps.Checkout)],
     };
 
     /// <summary>
