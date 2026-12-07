@@ -1069,16 +1069,47 @@ writes, reads, and hashes exactly as it did.
 Entering a group is one visit of the group and one visit of each member, and the interpreter first weighs the
 spawn cap against every member at once: when the flow's spawns so far plus the group's members would pass it,
 the flow run pauses at the group before any member is entered, and a resume at that pause weighs it again. The
-members then run one after another, in the order the group names them, each launching its agent and recording
-its answer on its own visit under its own step name, with its own session, usage, and prompt and transcript
-hashes, exactly as an agent step outside a group does. A member's agent may not hold the edit tool: the rule is
-checked at launch against the agent version the launch resolved, and a member whose agent holds it pauses the
-flow run naming the member, the agent, and that version, before anything is launched. The rule bounds the edit
-tool only; it does not bound `shell`, so a member must not be trusted to leave the worktree untouched. A member
-whose session ends with no valid answer keeps what it spent and its kept files' hashes on its own visit, and
-the members after it still run; once every member has had its turn, a group with any member unanswered pauses
-naming each of them. A resume at that pause runs only the unanswered members again, on the same visit, and
-then joins.
+members then run at the same time: every member's agent is resolved and its session launched before any member
+answers, and each records its answer on its own visit under its own step name, with its own session, usage, and
+prompt and transcript hashes, exactly as an agent step outside a group does. A member's agent may not hold the
+edit tool: the rule is checked against the agent version each launch resolved, before any member is launched, and
+a member whose agent holds it pauses the flow run naming the member, the agent, and that version, with nothing
+launched. The rule bounds the edit tool only; it does not bound `shell`, so a member must not be trusted to leave
+the worktree untouched. The members launched together share what is left to spend: each one's cost ceiling is the
+smaller of the flow run's and the chain's unspent budget divided by the number of members launched together,
+rounded down to the cent, and a resume divides it among only the members it launches again. Every answer, usage,
+spawn, session, and pause a member's run records goes through the flow run's one worker, one at a time, so two
+answers arriving together are both recorded. A member whose session ends with no valid answer keeps what it spent
+and its kept files' hashes on its own visit, and its running siblings run on to their own ends; once every member
+has ended, a group with any member unanswered pauses naming each of them. A member that fails as a lone agent step
+fails (its skills changed before a retry, say, or its process refused by the settings evidence check) is ended as
+that step would be and counts as unanswered, and its siblings are unaffected by it. A resume at that pause runs
+only the unanswered members again, on the same visit, and then joins.
+
+Each member's session has its files in a folder of its own,
+`.coanda/members/<visit>/<member>-<name>/` in the work path: its parcel record, prompt, persona, skills, and
+session-source copies, which a lone agent step keeps directly under `.coanda/`. `<visit>` is the group visit's
+place among the flow run's visits that are no group's member and `<member>` the member's place in its group's
+list, each counted from 1, and `<name>` is the step name lowercased, with every character but an ASCII letter,
+digit, hyphen, or underscore made a hyphen, cut to 32 characters, and there only for a person reading the folder;
+so no step name makes two members share a folder, makes one unusable on any platform, or lands it on a file the
+daemon or a module writes. Every process of a member's session, a resume after a daemon restart included, is told
+that folder, and a member's writes, its skills replaced before a retry included, touch nothing outside it. Before
+the members launch, every member folder of an earlier group visit and every lone step's session-source copies are
+removed; a lone agent step's spawn removes `.coanda/members/` whole. Files a system step wrote for every session to
+read stay where it wrote them, so each member reads `.coanda/review.diff` at the one path. The folders keep the
+daemon's own writes apart and nothing more: every member's session runs as the same user in the same work path,
+so a member holding `shell` can read, change, or remove a sibling's folder and `.coanda/review.diff` while the
+sibling reads them, and its tool guard refuses none of it. Nor does Coanda keep the members' builds apart: both
+shipped reviewers are told to build and run the tests, so two sessions can build in one work path at once, writing
+the same build output, and a build or test failure one member sees may come from its sibling's build rather than
+the change under review.
+
+A group does not promise its members answer without sight of each other. A member's session can read a
+sibling's recorded answer through the daemon's flow run query as soon as the sibling records it, and, holding
+`shell`, its files as they are written. A member that pauses the flow run through its own session pauses the whole
+flow run, as a person's pause does: its siblings' sessions are ended, and what each spent is recorded on its own
+visit. A person's pause or stop ends every running member the same way.
 
 When every member has answered, the group joins on its join field. Each member's answer must hold that field
 as a string, a number, or a boolean; a member whose answer lacks it or holds something else pauses the flow run
@@ -1093,7 +1124,8 @@ member's session acts only on its own visit: its token resolves only while that 
 records an answer, usage, spawn, or session only for its own step, and it records no system step's outcome. A
 pause inside a group, in attention and on the flow run, names the group as its step, and `coa flow-run show`
 lists each member visit indented under its group with what that member spent. A daemon that restarts mid-group
-reattaches the member whose session was running and runs no member that already answered. Every event a group
+reattaches every member whose session was running, launches none of them again, runs no member that already
+answered, and stops none of them in its start-up sweep. Every event a group
 or member records differs in its data from what a build without groups writes, either as an event type that
 build has never seen or as an event carrying a member that build's type lacks, so such a build refuses a ledger
 holding one rather than reading it wrongly.
@@ -1465,7 +1497,8 @@ source reads the parcel's derived-from relation, not the key that keeps one caus
 parcel twice, and renders the parcel it came from and the flow run that caused it, each on its own
 whether or not the other is in the record. A session source gives the step's session the prompt and
 the transcript that the latest visit of the named step on the named flow run to record an agent answer
-kept on this node, each copied uncompressed into `.coanda/sessions/` in the work directory only when
+kept on this node, each copied uncompressed into `.coanda/sessions/` in the work directory (into `sessions/` in
+its own folder for a group's member, section 7) only when
 its content matches the hash that answer recorded, with a context line naming the flow run, the step,
 the visit, the hash, and the copy's path. It never carries either file's text in the context. A file
 that is missing, that the answer recorded no hash for, that cannot be read whole, or that does not
@@ -1488,7 +1521,7 @@ The whole context an agent step is given, which is also its prompt.md, is capped
 characters, counted as `ParcelCaps` counts them. A context that would pass the cap keeps the longest
 prefix of its whole lines that fits, from the framing sentence on, and ends with one line outside
 every fence saying it was cut at the cap, how many lines and characters were left out, and that every
-file the step was given under `.coanda/` is still there to read; the daemon logs a warning naming the
+file the step was given under `.coanda/` (under its own folder there, for a group's member) is still there to read; the daemon logs a warning naming the
 project, the flow run, and the step.
 A module keeps its skills in a `skills` folder beside its `definitions` folder, one folder per
 skill, named for the skill with a plain name (ASCII letters, digits, hyphens, and underscores) and
@@ -1527,7 +1560,7 @@ tool set to allowlist plus deny hook,
 model spec to flags,
 and the skills an agent
 names to readable files, each skill's whole folder written under `.coanda/skills/` in the work
-directory before every process of the session and named, with the path of its `SKILL.md`, in the
+directory (under `skills/` in its own folder for a group's member, section 7) before every process of the session and named, with the path of its `SKILL.md`, in the
 persona every process reads. The vendor's own skill loading is not used, so a session invokes no skill as a tool and its guard refuses its own writes into that folder; caps passed natively where the vendor has them, with the daemon's
 timer authoritative. Every agent step ends in one JSON document validated against the step's schema;
 invalid or missing is retried once by resuming the same session, then the flow run pauses with the
