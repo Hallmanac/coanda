@@ -1409,7 +1409,7 @@ identity is never silently replaced by another. While a module is unconfigured, 
 a lever naming the setting, it is sent an empty watch set for the project, so it reports nothing
 there, and it skips feed reactions with a log line.
 
-Part of that is built. The feed skips a delivery to a module that is unconfigured for the event's
+All of that is built. The feed skips a delivery to a module that is unconfigured for the event's
 project, and logs it. The watch request is built, and the empty set goes to a module that is
 unconfigured for a project. The daemon sends each module its watch requests when it starts, and
 sends a project's request again, without a restart, whenever what the project's triggers compile to
@@ -1417,10 +1417,18 @@ for the module changes: a trigger published, retired, or imported, the module sw
 project registered, or the module becoming configured or unconfigured. A request identical to the
 one the module last accepted is not sent, and one the module failed to accept is sent again after a
 wait that doubles up to five minutes. A change to the module's profile area on disk records nothing,
-so it reaches the module at its next request for the project. The daemon does not yet hold back a
-dispatch to such a module. Of the software module's steps, only open-pr and gated-merge read the
-credential profile, and they pause with the lever naming that setting when the profile selected for
-the project yields no GitHub token or is one this node no longer holds.
+so it reaches the module at its next request for the project. A flow run that reaches a step of a
+module that is switched on for its project, hosted on this node, and describes the step, but is
+unconfigured there, pauses on that step before anything is dispatched to the module. Its reason names
+the step, the module, the project, and each setting the module still needs, and its lever names each
+of those settings with the command that supplies it (`coa project module select-profile` for the
+credential profile, `coa project module set` for a replicated setting) and says to then resume the
+flow run, which performs the step again. A step whose module is not switched on, not hosted here, or
+does not describe it keeps the pause that says so, whatever the module's settings. The status check
+and the stop of a dispatch the module already accepted still reach it while it is unconfigured, since
+it may be running that work. Of the software module's steps, only open-pr and gated-merge read the
+credential profile, and they pause with the lever naming that setting when a profile this node holds
+yields no GitHub token.
 
 ### 14.7 Supervision
 
