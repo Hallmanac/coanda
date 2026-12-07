@@ -1257,6 +1257,17 @@ principal header is not read. The root record carries a node id and a key but no
 node that joins a project takes its owner id from the registered-by id of the owner's registration it
 imports.
 
+**Outcomes.** A module that answered running to a dispatch of one of its own steps records the
+dispatch's outcome later through `POST /flow-runs/{id}/outcome`, naming the dispatch id and giving
+a done result or a pause with its reason and lever, in the form a dispatch answer takes; the SDK
+client's calls are `RecordDoneAsync` and `RecordPausedAsync`, and neither can record running. The
+route records under every rule the outcome command holds a dispatch's outcome to, and the flow run
+moves on as it would had the module answered that outcome at the dispatch. A done result is checked
+against its step's declared result schema exactly as at the dispatch, so one the schema refuses
+pauses the flow run with the perform-again lever and is not recorded; a step the core implements
+records its result as given, and a done result for a module step no module the node hosts describes
+is refused, since nothing can check it.
+
 **Events.** A module reports external events (review requested on a pull request, mail arrived from
 this sender) by recording them, with the kind prefixed by the module's name and an external id, so
 recording is idempotent on project, kind, and external id. What follows is the user's trigger: it
