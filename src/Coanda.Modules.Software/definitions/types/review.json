@@ -1,0 +1,35 @@
+{
+  "Name": "review",
+  "Stages": [
+    "open",
+    "paused",
+    "closed"
+  ],
+  "EntryStages": [
+    "open"
+  ],
+  "TerminalStage": "closed",
+  "Resolutions": [
+    "reviewed",
+    "declined"
+  ],
+  "PausedStage": "paused",
+  "Moves": {},
+  "FlowBindings": [],
+  "GateBindings": [],
+  "Fields": [
+    {
+      "Name": "pull-request",
+      "Kind": "reference",
+      "RequiredToLeave": []
+    },
+    {
+      "Name": "repos",
+      "Kind": "text-list",
+      "RequiredToLeave": [],
+      "Owner": "software",
+      "Tag": true
+    }
+  ],
+  "Derives": []
+}

@@ -282,6 +282,30 @@ public static class PreviousFlows
     };
 
     /// <summary>
+    /// The review-on-assignment flow as main shipped it before it ran the pull request diff step, written out
+    /// as that build shipped it: one step on a task parcel that ran the adversarial reviewer, with no checkout
+    /// and no diff, ending on either verdict.
+    /// </summary>
+    public static Flow ReviewOnAssignmentBeforeDiff { get; } = new()
+    {
+        Name = "review-on-assignment",
+        Accepts = ["task"],
+        Outcome = "report-produced",
+        Budget = 3m,
+        SpawnCap = 2,
+        Steps =
+        [
+            new FlowStep
+            {
+                Name = "review",
+                Agent = "reviewer-adversarial",
+                AnswerSchema = "review",
+                Transitions = [On("clean", Flow.End, 5), On("not-clean", Flow.End, 5)],
+            },
+        ],
+    };
+
+    /// <summary>
     /// Drafts and publishes <paramref name="flow"/> as a project-scope flow of <paramref name="project"/>
     /// in the store, recording the same events the build that shipped it recorded, which knew the
     /// unprefixed software steps as system steps.

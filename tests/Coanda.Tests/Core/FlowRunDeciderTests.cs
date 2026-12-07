@@ -17,6 +17,30 @@ public sealed class FlowRunDeciderTests
     private static readonly ModelSpec Model = new("anthropic", "claude-opus-5-5", "high");
     private static readonly Measurement Spend = new(1200, 0.42m, 3, TimeSpan.FromSeconds(63));
 
+    /// <summary>A flow whose first and only step is an agent step, the adversarial reviewer, ending on either verdict.</summary>
+    private static readonly Flow AgentFirst = new()
+    {
+        Name = "agent-first",
+        Accepts = ["task"],
+        Outcome = "reviewed",
+        Budget = 1m,
+        SpawnCap = 1,
+        Steps =
+        [
+            new FlowStep
+            {
+                Name = "review",
+                Agent = "reviewer-adversarial",
+                AnswerSchema = "review",
+                Transitions =
+                [
+                    new FlowTransition { Field = "verdict", Value = FlowValue.Of("clean"), VisitCap = 1, Target = Flow.End },
+                    new FlowTransition { Field = "verdict", Value = FlowValue.Of("not-clean"), VisitCap = 1, Target = Flow.End },
+                ],
+            },
+        ],
+    };
+
     private static Parcel ParcelOf(string type = "task") =>
         Parcel.Create(new ParcelCreated(Ids.New(), "alpha", type, "hash", "build", "A parcel", "owner", Now));
 
@@ -107,9 +131,9 @@ public sealed class FlowRunDeciderTests
     [Fact]
     public void A_flow_run_whose_first_step_is_an_agent_step_counts_one_spawn_at_start()
     {
-        FlowRun flowRun = Started(SoftwareFlows.ReviewOnAssignment);
+        FlowRun flowRun = Started(AgentFirst);
 
-        Assert.Equal(Interpreter.Start(SoftwareFlows.ReviewOnAssignment), flowRun.Position);
+        Assert.Equal(Interpreter.Start(AgentFirst), flowRun.Position);
         Assert.Equal(1, flowRun.Position.Spawns);
     }
 

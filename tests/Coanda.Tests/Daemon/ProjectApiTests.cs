@@ -169,11 +169,12 @@ public sealed class ProjectApiTests
         var trigger = new Trigger("pr-assigned", new Dictionary<string, string> { ["assignee"] = "brian" });
         var fields = new Dictionary<string, string> { ["assignee"] = "brian", ["title"] = "Review my PR" };
         await RegisteredProjects.AddAsync(daemon, "alpha", None);
+        await TaskReview.PublishAsync(daemon, "alpha");
 
         // A subscription already in the store checks for no record, and an event can reach the tenant past the recording's check, as one imported from a peer does.
         IDocumentStore store = daemon.Services.GetRequiredService<IDocumentStore>();
-        await StoredSubscriptions.RecordAsync(store, "unregistered", Principal.LocalOwner, trigger, "task", "title", "review-on-assignment", None);
-        await StoredSubscriptions.RecordAsync(store, "alpha", Principal.LocalOwner, trigger, "task", "title", "review-on-assignment", None);
+        await StoredSubscriptions.RecordAsync(store, "unregistered", Principal.LocalOwner, trigger, "task", "title", TaskReview.Name, None);
+        await StoredSubscriptions.RecordAsync(store, "alpha", Principal.LocalOwner, trigger, "task", "title", TaskReview.Name, None);
         await StoredExternalEvents.RecordAsync(store, "unregistered", Principal.LocalOwner, "pr-assigned", "delivery-1", fields, None);
         await triggers.RecordEventAsync(Principal.LocalOwner, "alpha", "pr-assigned", "delivery-1", null, fields, None);
 
