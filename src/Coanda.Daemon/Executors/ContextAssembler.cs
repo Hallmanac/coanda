@@ -376,6 +376,7 @@ public static class ContextAssembler
     /// <summary>
     /// A session source's lines. One line, in the assembler's own words, when a named field is unset or
     /// holds no text, when the flow run field names no flow run of this project in this node's record,
+    /// when the step is a group's member and the fields name its own flow run and a sibling member,
     /// or when the named step has no visit on that flow run that recorded an agent answer. Otherwise one
     /// line for the prompt and one for the transcript, each naming the flow run, the step, the visit,
     /// and the hash the answer recorded, and then either the path of the copy given in the step's session
@@ -393,6 +394,8 @@ public static class ContextAssembler
                 [$"{label} fields {string.Join(" and ", unset.Fields.Select(Fences.Inline))} are not set or hold no text"],
             KeptSessionRead.NoFlowRun none =>
                 [$"{label} field {runField} holds {Fences.Inline(none.Text)}, which is not the id of a flow run of this project in this node's record"],
+            KeptSessionRead.Sibling sibling =>
+                [$"{label} flow run {sibling.FlowRunId} step {Fences.Inline(sibling.Step)} is a sibling member of this step's group {Fences.Inline(sibling.Group)}, and a member's session source never gives a sibling's kept session, so neither its prompt nor its transcript is given"],
             KeptSessionRead.NoAnswer none =>
                 [$"{label} flow run {none.FlowRunId} has no visit of step {Fences.Inline(none.Step)} that recorded an agent answer"],
             KeptSessionRead.Answered answered =>

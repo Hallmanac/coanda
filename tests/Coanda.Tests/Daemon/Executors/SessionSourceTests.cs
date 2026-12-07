@@ -86,8 +86,8 @@ public sealed class SessionSourceTests
         gzip.Write(content);
     }
 
-    private static Task<KeptSessionRead> ReadAsync(NodeHome home, Parcel parcel, FlowRun? run, SessionSource? source = null) =>
-        KeptSessionFiles.ReadAsync(source ?? Named, parcel, Project, home, (id, _) => Task.FromResult(run is not null && run.Id == id ? run : null), None);
+    private static Task<KeptSessionRead> ReadAsync(NodeHome home, Parcel parcel, FlowRun? run, SessionSource? source = null, MemberSiblings? member = null) =>
+        KeptSessionFiles.ReadAsync(source ?? Named, parcel, Project, home, (id, _) => Task.FromResult(run is not null && run.Id == id ? run : null), member, None);
 
     private static string[] Lines(Parcel parcel, KeptSessionRead read, SessionSource? source = null)
     {
@@ -273,6 +273,32 @@ public sealed class SessionSourceTests
         run.Apply(new AgentStepSessionOpened(RunId, "act", SessionId, At));
 
         Assert.Equal(new KeptSessionRead.NoAnswer(RunId, "act"), await ReadAsync(temp.Home, ParcelWith(RunId.ToString(), "act"), run));
+    }
+
+    [Fact]
+    public async Task A_members_source_naming_its_own_flow_run_and_a_sibling_gives_no_file_and_the_context_names_the_sibling_and_the_rule()
+    {
+        using var temp = new TemporaryHome();
+        Keep(NodeHome.SessionPromptPathOf(Transcript(temp.Home)), PromptBytes, compressed: false);
+        Keep(Transcript(temp.Home), TranscriptBytes, compressed: false);
+        FlowRun run = Run(FileHash.Of(PromptBytes), FileHash.Of(TranscriptBytes));
+        Parcel parcel = ParcelWith(RunId.ToString(), "act");
+        var member = new MemberSiblings(RunId, "reviews", ["act"]);
+
+        KeptSessionRead read = await ReadAsync(temp.Home, parcel, run, member: member);
+
+        Assert.Equal(new KeptSessionRead.Sibling(RunId, "act", "reviews"), read);
+        Assert.Equal(
+            [$"{Label} flow run {RunId} step `act` is a sibling member of this step's group `reviews`, and a member's session source never gives a sibling's kept session, so neither its prompt nor its transcript is given"],
+            Lines(parcel, read));
+        string work = Path.Combine(temp.Home.Path, "work");
+        SessionFiles.WriteSessionSources(work, new Dictionary<int, KeptSessionRead> { [2] = read });
+        Assert.False(Directory.Exists(SessionFiles.SessionSourcesRootIn(work)));
+
+        // The rule holds the member to its siblings on its own flow run: the same step on another flow run, or a
+        // step of its own flow run that is no sibling, is read as any source's is.
+        Assert.IsType<KeptSessionRead.Answered>(await ReadAsync(temp.Home, parcel, run, member: new MemberSiblings(Guid.NewGuid(), "reviews", ["act"])));
+        Assert.IsType<KeptSessionRead.Answered>(await ReadAsync(temp.Home, parcel, run, member: new MemberSiblings(RunId, "reviews", ["other"])));
     }
 
     [Fact]
