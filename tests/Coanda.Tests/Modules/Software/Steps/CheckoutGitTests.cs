@@ -222,6 +222,33 @@ public sealed class CheckoutGitTests : IAsyncLifetime
         Assert.Equal(string.Empty, await GitAsync(clone, "for-each-ref", "refs/heads/"));
     }
 
+    [Fact]
+    public async Task Removing_a_flow_runs_worktree_runs_no_hook_file_monitor_or_filter_while_listing_its_changes()
+    {
+        (Guid parcel, Guid flowRun, string work) = await AtCheckoutAsync();
+        Done(await DispatchAsync(parcel, flowRun));
+
+        // A file monitor the clone names runs at every git status, a touched file with the same length is
+        // read through its clean filter to be compared, and refreshing the index runs post-index-change.
+        string monitor = Path.Combine(node.Home.Path, "monitor.sh");
+        await File.WriteAllTextAsync(monitor, $"#!/bin/sh\n{Marking("fsmonitor")}\nexit 1\n", None);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(monitor, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        await GitAsync(clone, "config", "core.fsmonitor", monitor.Replace('\\', '/'));
+        File.SetLastWriteTimeUtc(Path.Combine(work, "docs", "design.txt"), DateTime.UtcNow.AddMinutes(-5));
+        await File.WriteAllTextAsync(Path.Combine(work, "notes.txt"), "left behind\n", None);
+        Assert.Empty(Directory.EnumerateFiles(marks));
+        await node.StopAsync(flowRun);
+
+        await module.FeedAsync(new FeedDelivery([new FeedEvent.FlowRunStopped(Project, 1, flowRun)]), None);
+
+        Assert.False(Directory.Exists(work));
+        Assert.Empty(Directory.EnumerateFiles(marks).Select(Path.GetFileName));
+    }
+
     /// <summary>A shell command that leaves a file named <paramref name="name"/> in the marks directory.</summary>
     private string Marking(string name) => $"touch '{Path.Combine(marks, name).Replace('\\', '/')}'";
 
