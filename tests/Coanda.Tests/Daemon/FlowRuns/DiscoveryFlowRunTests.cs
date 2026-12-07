@@ -96,7 +96,7 @@ public sealed class DiscoveryFlowRunTests
             ["    parcels[1]  type=task  title=Write the parser", "    parcels[2]  type=task  title=Wire the parser in"],
             shown.Skip(discover + 1).Take(2));
 
-        Parcel only = Assert.Single(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None));
+        Parcel only = Assert.Single(CourierParcels.Without(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None)));
         Assert.Equal(idea.Id, only.Id);
     }
 
@@ -187,7 +187,7 @@ public sealed class DiscoveryFlowRunTests
             List<Guid> ids = [.. result.GetProperty(DeriveParcelsSystemStep.ParcelIdsMember).EnumerateArray().Select(id => Guid.Parse(id.GetString() ?? string.Empty))];
 
             ParcelService parcels = daemon.Services.GetRequiredService<ParcelService>();
-            List<Parcel> tasks = [.. (await parcels.ListAsync(Principal.LocalOwner, Project, None)).Where(p => p.Id != idea.Id)];
+            List<Parcel> tasks = [.. CourierParcels.Without(await parcels.ListAsync(Principal.LocalOwner, Project, None)).Where(p => p.Id != idea.Id)];
             Assert.Equal(2, tasks.Count);
             Assert.Equal(ids.Order(), tasks.Select(p => p.Id).Order());
 
@@ -238,7 +238,7 @@ public sealed class DiscoveryFlowRunTests
             Assert.Contains($"{"Outcome",-8}stopped", FlowRunRendering.Show(ended));
             Assert.Equal(["checkout", "discover", "gate"], ended.Steps.Select(s => s.Step));
             AssertAnswered(ended.Steps[2], "stop");
-            Parcel only = Assert.Single(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None));
+            Parcel only = Assert.Single(CourierParcels.Without(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None)));
             Assert.Equal(idea.Id, only.Id);
 
             await daemon.StopAsync(None);
@@ -302,7 +302,7 @@ public sealed class DiscoveryFlowRunTests
             Assert.Equal(["checkout", "discover", "gate", "derive-parcels"], ended.Steps.Select(s => s.Step));
             List<Guid> ids = DerivedIds(ended.Steps[^1].Result);
             ParcelService parcels = daemon.Services.GetRequiredService<ParcelService>();
-            List<Parcel> tasks = [.. (await parcels.ListAsync(Principal.LocalOwner, Project, None)).Where(p => p.Id != idea.Id)];
+            List<Parcel> tasks = [.. CourierParcels.Without(await parcels.ListAsync(Principal.LocalOwner, Project, None)).Where(p => p.Id != idea.Id)];
             Assert.Equal(ids.Order(), tasks.Select(p => p.Id).Order());
             List<Parcel> listed = [.. ids.Select(id => tasks.Single(p => p.Id == id))];
             Assert.Equal(["Lay the foundation", "Raise the walls", "Put the roof on"], listed.Select(p => p.Title));
@@ -349,7 +349,7 @@ public sealed class DiscoveryFlowRunTests
                 + "which is not the position of an earlier entry; an entry is blocked only by entries listed before it, here 1 to 1.",
                 reason);
             ParcelService parcels = daemon.Services.GetRequiredService<ParcelService>();
-            Parcel only = Assert.Single(await parcels.ListAsync(Principal.LocalOwner, Project, None));
+            Parcel only = Assert.Single(CourierParcels.Without(await parcels.ListAsync(Principal.LocalOwner, Project, None)));
             Assert.Equal(idea.Id, only.Id);
 
             // the second visit is given the reason and the list it refused
@@ -367,7 +367,7 @@ public sealed class DiscoveryFlowRunTests
             Assert.Equal("split", await ResolutionOfAsync(daemon, idea));
             Assert.Equal(["checkout", "discover", "gate", "derive-parcels", "discover", "gate", "derive-parcels"], ended.Steps.Select(s => s.Step));
             List<Guid> ids = DerivedIds(ended.Steps[^1].Result);
-            List<Parcel> tasks = [.. (await parcels.ListAsync(Principal.LocalOwner, Project, None)).Where(p => p.Id != idea.Id)];
+            List<Parcel> tasks = [.. CourierParcels.Without(await parcels.ListAsync(Principal.LocalOwner, Project, None)).Where(p => p.Id != idea.Id)];
             Assert.Equal(ids.Order(), tasks.Select(p => p.Id).Order());
             List<Parcel> listed = [.. ids.Select(id => tasks.Single(p => p.Id == id))];
             Assert.Equal(["Lay the foundation", "Raise the walls"], listed.Select(p => p.Title));
@@ -405,7 +405,7 @@ public sealed class DiscoveryFlowRunTests
             Assert.Equal(reason, result.GetProperty("reason").GetString());
             Assert.Equal(2, executor.Spawns.Count);
             Assert.Contains(reason, executor.Spawns[1].Context, StringComparison.Ordinal);
-            Parcel only = Assert.Single(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None));
+            Parcel only = Assert.Single(CourierParcels.Without(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None)));
             Assert.Equal(idea.Id, only.Id);
 
             await daemon.StopAsync(None);
@@ -427,7 +427,7 @@ public sealed class DiscoveryFlowRunTests
             Assert.Null(await ResolutionOfAsync(daemon, idea));
             Assert.Contains($"{"Outcome",-8}carried-forward", FlowRunRendering.Show(ended));
             Assert.Equal(["checkout", "discover"], ended.Steps.Select(s => s.Step));
-            Parcel only = Assert.Single(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None));
+            Parcel only = Assert.Single(CourierParcels.Without(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None)));
             Assert.Equal(idea.Id, only.Id);
 
             await daemon.StopAsync(None);

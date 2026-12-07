@@ -114,7 +114,7 @@ public sealed class DeriveParcelsFlowRunTests
 
         Assert.Equal(ids, ParcelIdsOf(Assert.IsType<SystemStepAnswer.Done>(answer).Result));
         Assert.Equal(versions, await StreamVersionsAsync(daemon, ids));
-        Assert.Equal(3, (await parcels.ListAsync(Principal.LocalOwner, Project, None)).Count);
+        Assert.Equal(3, CourierParcels.Without(await parcels.ListAsync(Principal.LocalOwner, Project, None)).Count);
 
         await daemon.StopAsync(None);
     }
@@ -146,7 +146,7 @@ public sealed class DeriveParcelsFlowRunTests
         Assert.Equal(["plan", "derive", "derive"], second.Steps.Select(s => s.Step));
         Assert.Equal(ids, ParcelIdsOf(second.Steps[^1].Result));
         ParcelService parcels = daemon.Services.GetRequiredService<ParcelService>();
-        Assert.Equal(3, (await parcels.ListAsync(Principal.LocalOwner, Project, None)).Count);
+        Assert.Equal(3, CourierParcels.Without(await parcels.ListAsync(Principal.LocalOwner, Project, None)).Count);
 
         await daemon.StopAsync(None);
     }
@@ -207,7 +207,7 @@ public sealed class DeriveParcelsFlowRunTests
         FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
 
         Assert.Empty(ParcelIdsOf(ended.Steps[^1].Result));
-        Assert.Single(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None));
+        Assert.Single(CourierParcels.Without(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None)));
 
         await daemon.StopAsync(None);
     }
@@ -296,7 +296,7 @@ public sealed class DeriveParcelsFlowRunTests
             + $"Field 'repos' of a 'task' is owned by module 'software'; it is set by that module and by an Owner-role principal, and the Member principal '{DeriveParcelsSystemStep.PrincipalFor(flowRunId).Id}' is neither.",
             paused.PauseReason);
         Assert.Equal(FlowRunLevers.AnswerReadAgain("derive", "plan"), paused.Lever);
-        Assert.Single(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None));
+        Assert.Single(CourierParcels.Without(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None)));
 
         await daemon.StopAsync(None);
     }
@@ -620,7 +620,7 @@ public sealed class DeriveParcelsFlowRunTests
         Assert.Equal(FlowRunLevers.TypeVersionKept(before.Name, elder.Id), paused.Lever);
         Assert.Contains($"coa parcel migrate {Ids.Short(elder.Id)}", paused.Lever, StringComparison.Ordinal);
         ParcelService parcels = daemon.Services.GetRequiredService<ParcelService>();
-        Assert.Single(await parcels.ListAsync(Principal.LocalOwner, Project, None));
+        Assert.Single(CourierParcels.Without(await parcels.ListAsync(Principal.LocalOwner, Project, None)));
 
         // The way out the lever names: stop the flow run and migrate the parcel, and a flow run on it then derives.
         await FlowRunDriver.StopAsync(client, Project, started.Id, "Migrating the parcel.");
@@ -708,7 +708,7 @@ public sealed class DeriveParcelsFlowRunTests
         JsonElement result = paused.Steps[^1].Result ?? throw new InvalidOperationException("The derive step recorded no result.");
         Assert.Equal(SystemStepAnswer.FailedVerdict, result.GetProperty(SystemStepAnswer.Verdict).GetString());
         Assert.StartsWith($"Step 'derive' could not derive parcels: {refusal}", result.GetProperty("reason").GetString(), StringComparison.Ordinal);
-        Assert.Single(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None));
+        Assert.Single(CourierParcels.Without(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None)));
 
         await daemon.StopAsync(None);
     }
@@ -757,7 +757,7 @@ public sealed class DeriveParcelsFlowRunTests
             [DeriveParcelsSystemStep.OriginOf(flowRunId, "plan", 2, 1), DeriveParcelsSystemStep.OriginOf(flowRunId, "plan", 2, 2)],
             derived.Select(p => p.Origin));
         // the refused answer's valid first entry created nothing: only the flow run's own parcel and the two derived
-        Assert.Equal(3, (await parcels.ListAsync(Principal.LocalOwner, Project, None)).Count);
+        Assert.Equal(3, CourierParcels.Without(await parcels.ListAsync(Principal.LocalOwner, Project, None)).Count);
 
         await daemon.StopAsync(None);
     }
@@ -806,7 +806,7 @@ public sealed class DeriveParcelsFlowRunTests
             paused.PauseReason,
             StringComparison.Ordinal);
         Assert.Equal(FlowRunLevers.TypeVersionKept(before.Name, elder.Id), paused.Lever);
-        Assert.Single(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None));
+        Assert.Single(CourierParcels.Without(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None)));
 
         await daemon.StopAsync(None);
     }
@@ -848,7 +848,7 @@ public sealed class DeriveParcelsFlowRunTests
         Assert.Equal(lever ?? FlowRunLevers.AnswerReadAgain("derive", from), paused.Lever);
         Assert.Null(paused.Steps[^1].Result);
         // only the flow run's own parcel exists
-        Assert.Single(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None));
+        Assert.Single(CourierParcels.Without(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None)));
 
         await daemon.StopAsync(None);
     }

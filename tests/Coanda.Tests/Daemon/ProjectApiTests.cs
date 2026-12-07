@@ -179,12 +179,12 @@ public sealed class ProjectApiTests
 
         // The loop handles events in order, so once alpha's parcel exists the earlier event has been handled.
         await FlowRunDriver.UntilAsync(
-            async () => (await client.GetAsync<List<ParcelView>>("/parcels?project=alpha", None)).Count == 1,
+            async () => CourierParcels.Without(await client.GetAsync<List<ParcelView>>("/parcels?project=alpha", None)).Count == 1,
             "the registered project's subscription created its parcel");
         Assert.Empty(await client.GetAsync<List<ParcelView>>("/parcels?project=unregistered", None));
 
         // The stock daemon's empty scripted executor pauses the flow run at its first agent step; waiting for that keeps the stop from racing the runner.
-        ParcelView alpha = (await client.GetAsync<List<ParcelView>>("/parcels?project=alpha", None)).Single();
+        ParcelView alpha = CourierParcels.Without(await client.GetAsync<List<ParcelView>>("/parcels?project=alpha", None)).Single();
         FlowRunView bound = await FlowRunDriver.BoundAsync(client, "alpha", alpha.Id);
         await FlowRunDriver.UntilAsync(client, "alpha", bound.Id, "paused");
 

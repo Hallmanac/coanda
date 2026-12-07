@@ -37,7 +37,7 @@ public sealed class FailedAdvanceTests
         using var temp = new TemporaryHome();
         var step = new RunningSystemStep { Answer = (_, _) => Task.FromResult<SystemStepAnswer>(RunningSystemStep.Done()) };
         var advances = new Counter();
-        await using RunningDaemon daemon = await StartDaemonAsync(temp, step, advancing: (_, _) => advances.Next() == 1
+        await using RunningDaemon daemon = await StartDaemonAsync(temp, step, advancing: (flowRunId, _) => advances.Next(flowRunId) == 1
             ? throw new InvalidOperationException(StoreTimedOut)
             : Task.CompletedTask);
         using var client = new DaemonClient(temp.Home);
@@ -58,7 +58,7 @@ public sealed class FailedAdvanceTests
         using var temp = new TemporaryHome();
         var step = new RunningSystemStep { Answer = (_, _) => Task.FromResult<SystemStepAnswer>(RunningSystemStep.Done()) };
         var advances = new Counter();
-        await using RunningDaemon daemon = await StartDaemonAsync(temp, step, advancing: (_, _) => advances.Next() <= 2
+        await using RunningDaemon daemon = await StartDaemonAsync(temp, step, advancing: (flowRunId, _) => advances.Next(flowRunId) <= 2
             ? throw new InvalidOperationException(StoreTimedOut)
             : Task.CompletedTask);
         using var client = new DaemonClient(temp.Home);
@@ -97,9 +97,14 @@ public sealed class FailedAdvanceTests
         await using RunningDaemon daemon = await StartDaemonAsync(
             temp,
             step,
-            advancing: async (_, token) =>
+            advancing: async (flowRunId, token) =>
             {
-                if (advances.Next() == 1)
+                if (advances.Next(flowRunId) is not { } advance)
+                {
+                    return;
+                }
+
+                if (advance == 1)
                 {
                     entered.SetResult();
                     await released.Task.WaitAsync(token);
@@ -134,10 +139,10 @@ public sealed class FailedAdvanceTests
         await using RunningDaemon daemon = await StartDaemonAsync(
             temp,
             step,
-            advancing: (_, _) => advances.Next() <= 3
+            advancing: (flowRunId, _) => advances.Next(flowRunId) <= 3
                 ? throw new InvalidOperationException(StoreTimedOut)
                 : Task.CompletedTask,
-            pausing: (_, _) => pauses.Next() == 1
+            pausing: (flowRunId, _) => pauses.Next(flowRunId) == 1
                 ? throw new InvalidOperationException("The store timed out on the pause.")
                 : Task.CompletedTask);
         using var client = new DaemonClient(temp.Home);
@@ -163,7 +168,11 @@ public sealed class FailedAdvanceTests
         RunningDaemon? started = null;
         await using RunningDaemon daemon = await StartDaemonAsync(temp, step, advancing: async (flowRunId, token) =>
         {
-            int advance = advances.Next();
+            if (advances.Next(flowRunId) is not { } advance)
+            {
+                return;
+            }
+
             if (advance == 2 && started is { } running)
             {
                 await running.Services.GetRequiredService<FlowRunService>().PauseAsync(
@@ -199,9 +208,14 @@ public sealed class FailedAdvanceTests
         var step = new RunningSystemStep();
         var advances = new Counter();
         var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using RunningDaemon daemon = await StartDaemonAsync(temp, step, advancing: async (_, token) =>
+        await using RunningDaemon daemon = await StartDaemonAsync(temp, step, advancing: async (flowRunId, token) =>
         {
-            if (advances.Next() == 1)
+            if (advances.Next(flowRunId) is not { } advance)
+            {
+                return;
+            }
+
+            if (advance == 1)
             {
                 throw new InvalidOperationException(StoreTimedOut);
             }
@@ -236,7 +250,7 @@ public sealed class FailedAdvanceTests
         using var temp = new TemporaryHome();
         var step = new RunningSystemStep();
         var advances = new Counter();
-        await using RunningDaemon daemon = await StartDaemonAsync(temp, step, advancing: (_, _) => advances.Next() == 2
+        await using RunningDaemon daemon = await StartDaemonAsync(temp, step, advancing: (flowRunId, _) => advances.Next(flowRunId) == 2
             ? throw new InvalidOperationException(StoreTimedOut)
             : Task.CompletedTask);
         using var client = new DaemonClient(temp.Home);
@@ -269,7 +283,7 @@ public sealed class FailedAdvanceTests
         };
         var pauses = new Counter();
         // The step's failure pauses the flow run, which is refused; the pause after that refusal is refused too.
-        await using RunningDaemon daemon = await StartDaemonAsync(temp, step, pausing: (_, _) => pauses.Next() <= 2
+        await using RunningDaemon daemon = await StartDaemonAsync(temp, step, pausing: (flowRunId, _) => pauses.Next(flowRunId) <= 2
             ? throw new DomainException("The pause was refused.")
             : Task.CompletedTask);
         using var client = new DaemonClient(temp.Home);
@@ -313,11 +327,32 @@ public sealed class FailedAdvanceTests
     /// <summary>A count shared between a test and the hooks it hands the daemon.</summary>
     private sealed class Counter
     {
+        private readonly Lock gate = new();
         private int count;
+        private Guid? counted;
 
         public int Count => Volatile.Read(ref count);
 
         /// <summary>Counts one more and gives the count, so the first call gives 1.</summary>
         public int Next() => Interlocked.Increment(ref count);
+
+        /// <summary>
+        /// Counts one more for the first flow run it is handed and gives the count, or gives null and counts nothing
+        /// for any other. The test's own flow run is the first a hook sees; a later one is the software module's courier,
+        /// which every pause in the project starts.
+        /// </summary>
+        public int? Next(Guid flowRunId)
+        {
+            bool first;
+            lock (gate)
+            {
+                counted ??= flowRunId;
+                first = counted == flowRunId;
+            }
+
+            return first
+                ? Next()
+                : null;
+        }
     }
 }

@@ -1,0 +1,13 @@
+{
+  "Name": "courier-on-attention",
+  "EventKind": "attention",
+  "Filters": {},
+  "Target": {
+    "CreateParcel": {
+      "ParcelType": "window-delivery",
+      "TitleField": "title",
+      "Flow": "courier"
+    }
+  },
+  "HourlyCap": 12
+}

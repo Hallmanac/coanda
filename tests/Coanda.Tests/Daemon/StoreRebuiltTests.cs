@@ -86,7 +86,7 @@ public sealed class StoreRebuiltTests
         .. SoftwareTypes.All.OrderBy(t => t.Name, StringComparer.Ordinal).Select(t => (DefinitionKind.ParcelType, t.Name, t.Hash)),
         .. SoftwareFlows.All.Select(f => f.Name == "build" ? build : f).Concat(more).OrderBy(f => f.Name, StringComparer.Ordinal).Select(f => (DefinitionKind.Flow, f.Name, f.Hash)),
         .. SoftwareAgents.All.OrderBy(a => a.Name, StringComparer.Ordinal).Select(a => (DefinitionKind.Agent, a.Name, a.Name == "fix" ? OwnerFixHash : a.Hash)),
-        (DefinitionKind.Trigger, SoftwareDefinitions.RebaseOnBaseMoved.Name, SoftwareDefinitions.RebaseOnBaseMoved.Hash),
+        .. new[] { SoftwareDefinitions.CourierOnAttention, SoftwareDefinitions.RebaseOnBaseMoved }.Select(t => (DefinitionKind.Trigger, t.Name, t.Hash)),
     ];
 
     private static async Task<List<(DefinitionKind Kind, string Name, string Hash)>> ResolvedAsync(IDocumentStore store, string project)
@@ -156,9 +156,10 @@ public sealed class StoreRebuiltTests
         // - the rebase flow and its trigger, which main never shipped, as their first versions;
         // - the refine flow and the refine agent, which main never shipped, as their first versions;
         // - the window agent, which main never shipped, as its first version;
+        // - the window delivery type, the courier flow, and the courier trigger, which main never shipped, as their first versions;
         // - and the record module's decision and lesson types, which main never shipped, as their first versions.
         List<Definition> held = await HeldAsync(store);
-        Assert.Equal(32, held.Count);
+        Assert.Equal(35, held.Count);
         Definition task = held.Where(d => d.Kind == DefinitionKind.ParcelType && d.Name == "task").MaxBy(d => d.VersionNumber)
             ?? throw new InvalidOperationException("No task type.");
         Assert.Equal((DefinitionScope.Module, SoftwareTypes.Task.Hash, DefinitionStatus.Published), (task.Scope, task.ContentHash, task.Status));
@@ -191,12 +192,18 @@ public sealed class StoreRebuiltTests
         Assert.Equal((1, SoftwareAgents.Refine.Hash, DefinitionStatus.Published), (refineAgent.VersionNumber, refineAgent.ContentHash, refineAgent.Status));
         Definition trigger = Assert.Single(held, d => d.Kind == DefinitionKind.Trigger && d.Name == SoftwareDefinitions.RebaseOnBaseMoved.Name);
         Assert.Equal((1, DefinitionScope.Module, SoftwareDefinitions.RebaseOnBaseMoved.Hash), (trigger.VersionNumber, trigger.Scope, trigger.ContentHash));
+        Definition windowDelivery = Assert.Single(held, d => d.Kind == DefinitionKind.ParcelType && d.Name == SoftwareTypes.WindowDelivery.Name);
+        Assert.Equal((1, DefinitionScope.Module, SoftwareTypes.WindowDelivery.Hash), (windowDelivery.VersionNumber, windowDelivery.Scope, windowDelivery.ContentHash));
+        Definition courier = Assert.Single(held, d => d.Kind == DefinitionKind.Flow && d.Name == SoftwareFlows.Courier.Name);
+        Assert.Equal((1, DefinitionScope.Module, SoftwareFlows.Courier.Hash), (courier.VersionNumber, courier.Scope, courier.ContentHash));
+        Definition courierTrigger = Assert.Single(held, d => d.Kind == DefinitionKind.Trigger && d.Name == SoftwareDefinitions.CourierOnAttention.Name);
+        Assert.Equal((1, DefinitionScope.Module, SoftwareDefinitions.CourierOnAttention.Hash), (courierTrigger.VersionNumber, courierTrigger.Scope, courierTrigger.ContentHash));
         Definition[] record = [.. held.Where(d => d.Module == RecordDefinitions.Manifest.Name)];
         Assert.Equivalent(
             RecordDefinitions.All.Select(d => (d.Kind, d.Name, d.ContentHash, 1, DefinitionScope.Module)),
             record.Select(d => (d.Kind, d.Name, d.ContentHash, d.VersionNumber, d.Scope)),
             strict: true);
-        Definition[] started = [task, build, merge, rebase, refineFlow, refineAgent, trigger, ideas[1], discoveries[1], .. agents.Where(d => d.VersionNumber == 2), window, .. record];
+        Definition[] started = [task, build, merge, rebase, refineFlow, refineAgent, trigger, windowDelivery, courier, courierTrigger, ideas[1], discoveries[1], .. agents.Where(d => d.VersionNumber == 2), window, .. record];
 
         // What main recorded in shipped scope the rebuild wrote as the software module's, at version 0.1.0, with the content and hash it was stored with.
         List<Definition> recorded = [.. held.Where(d => !started.Contains(d) && d.Scope == DefinitionScope.Module)];

@@ -32,7 +32,7 @@ public sealed class SubscriptionTests
             Principal.LocalOwner, project, "pr-assigned", $"{project}/{title}", null, new Dictionary<string, string> { ["assignee"] = assignee, ["title"] = title }, None);
 
     private static async Task<List<ParcelView>> ParcelsAsync(DaemonClient client, string project) =>
-        await client.GetAsync<List<ParcelView>>($"/parcels?project={project}", None);
+        CourierParcels.Without(await client.GetAsync<List<ParcelView>>($"/parcels?project={project}", None));
 
     private static async Task<ParcelView> ParcelTitledAsync(DaemonClient client, string title)
     {

@@ -136,7 +136,7 @@ public sealed class DaemonSeedingTests
     }
 
     [Fact]
-    public async Task The_flow_list_endpoint_returns_exactly_the_six_shipped_flows_on_a_fresh_node_home()
+    public async Task The_flow_list_endpoint_returns_exactly_the_seven_shipped_flows_on_a_fresh_node_home()
     {
         using var temp = new TemporaryHome();
 
@@ -145,7 +145,7 @@ public sealed class DaemonSeedingTests
             List<FlowView> flows = await FlowsAsync(client, "alpha");
 
             Assert.Equal(SoftwareFlows.All.OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase).Select(f => (f.Name, 1, f.Hash)), flows.Select(f => (f.Name, f.Version, f.Hash)));
-            Assert.Equivalent(new[] { "build", "merge", "rebase", "discovery", "review-on-assignment", "refine" }, flows.Select(f => f.Name), strict: true);
+            Assert.Equivalent(new[] { "build", "merge", "rebase", "discovery", "review-on-assignment", "refine", "courier" }, flows.Select(f => f.Name), strict: true);
 
             DomainException exception = await Assert.ThrowsAsync<DomainException>(() => client.GetAsync<List<FlowView>>("/flows?project=_node", CancellationToken.None));
             Assert.Contains("reserved for node-level records", exception.Message, StringComparison.Ordinal);
@@ -307,6 +307,7 @@ public sealed class DaemonSeedingTests
                 ("discovery", 1, DiscoveryHash),
                 ("review-on-assignment", 1, "fabaabb2eb82ff10"),
                 ("refine", 1, "234c40c4476b19d7"),
+                ("courier", 1, "f2c6797c8d7b1dcb"),
             },
             flows.Where(d => d.Name != "merge").Select(d => (d.Name, d.VersionNumber, d.ContentHash)),
             strict: true);
@@ -349,6 +350,7 @@ public sealed class DaemonSeedingTests
                 ("rebase", 1, "fcea4a4c035a0144"),
                 ("review-on-assignment", 1, "fabaabb2eb82ff10"),
                 ("refine", 1, "234c40c4476b19d7"),
+                ("courier", 1, "f2c6797c8d7b1dcb"),
             },
             flows.Where(d => d.Name != "discovery").Select(d => (d.Name, d.VersionNumber, d.ContentHash)),
             strict: true);

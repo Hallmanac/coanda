@@ -2,14 +2,17 @@ using Coanda.Core.Types;
 
 namespace Coanda.Tests;
 
-/// <summary>The software module's parcel types, idea and task, read from its definitions folder.</summary>
+/// <summary>The software module's parcel types, idea, task, and window delivery, read from its definitions folder.</summary>
 public static class SoftwareTypes
 {
     public static readonly ParcelType Idea = ParcelType.FromJson(SoftwareDefinitions.Read("types", "idea"));
 
     public static readonly ParcelType Task = ParcelType.FromJson(SoftwareDefinitions.Read("types", "task"));
 
-    public static readonly IReadOnlyList<ParcelType> All = [Idea, Task];
+    /// <summary>The type of the parcel the courier trigger creates for each delivery to a project's window.</summary>
+    public static readonly ParcelType WindowDelivery = ParcelType.FromJson(SoftwareDefinitions.Read("types", "window-delivery"));
+
+    public static readonly IReadOnlyList<ParcelType> All = [Idea, Task, WindowDelivery];
 
     /// <summary>
     /// The task type without the fields the software module owns, as a project or the owner writes a task
