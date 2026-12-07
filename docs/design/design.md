@@ -97,8 +97,11 @@ beside project streams. The identity records that decide trust (owner root, vouc
 members, succession) are not node-level: they are recorded in each project's tenant and travel with
 the project (section 6), because export carries project tenants only.
 
-The daemon is the only writer. The CLI, the portal, MCP, and the relay call one loopback command
-and query API on the daemon; the CLI starts the daemon when it is not running. This removes the
+The daemon is the only writer. The CLI, the portal, and MCP call one loopback command and query API
+on the daemon; the CLI starts the daemon when it is not running. The relay node (designed and not built;
+the message lane of section 6, which the message lane row of `prototype-plan.md` section 3 builds) calls
+no node's loopback API: a node dials out to the relay, and what it brings back is imported or read by
+the daemon itself. This removes the
 second-writer problem Fisher's guidance warns about and removes store and code generation from the
 CLI, which becomes thin.
 
@@ -138,7 +141,12 @@ in monthly segment files, on a ref named for the node, `refs/coanda/nodes/<node-
 read lines past their last imported sequence, and import idempotently on origin plus sequence. The
 files are a wire format; SQLite is the truth. Events go on the wire once; there are no envelopes
 and no transport bookkeeping events. Large artifacts (transcripts, logs, prompts, reports) are
-never events, only referenced. Messages between nodes are events in the same stream. Once the private
+never events, only referenced. Recorded messages between nodes are events in the same stream: a
+request that another of a person's nodes resume, pause, or stop a flow run it started (designed and not
+built; the message lane row of `prototype-plan.md` section 3 builds it) is an ordinary event on a line,
+not an envelope, so the ledger keeps no envelope. The one wire object that is not an event, the
+transient message (designed and not built; the message lane row), is the one exception to "no
+envelopes", and the message lane below says why and keeps it out of every tenant, export, and segment. Once the private
 scope below is built (designed and not built; the private scope row of `prototype-plan.md` section 3
 builds it), this ref and every repo carry each origin's team chain alone, a private parcel's events go
 on a second chain that only the person's own nodes read, and import is idempotent on origin, scope,
@@ -181,20 +189,25 @@ unchanged. A retag needs no event of its own there either: the field set that na
 is tagged with the old and the new repos, so a node losing sight of the parcel learns it moved rather
 than seeing it freeze. With forwarding comes an import that tolerates a parcel stream a node holds a
 prefix of, with surfaces showing the parcel as continuing in a repository this node does not hold. A
-dumb pass-through relay cannot give partial access without reading the tag or per-repo-set encryption;
-that is a later reopening (section 14.9).
+relay that reads nothing it carries cannot give partial access without reading the tag or per-repo-set
+encryption; that is a later reopening (section 14.9), and the relay's fast lane below carries a line only
+to the sender's own fleet until it is designed.
 
 Volume, from hall9k's own record: 62 MB raw over about 80 days across two nodes; about 12 MB per
 node per month before filtering, 2 to 3 MB packed; 25 to 35 MB per node per year in the repo.
 
 The ledger home is a seam whose value is a replicated project setting. Its default kind is the
 project's repos, all of them, each carrying the ledger in its ref namespace (decision 1c6c858b);
-the relay is a later kind. A project may have no repos. Such a project has no carrier, so its record
+the relay is a later kind, always beside a git carrier and never the only one (designed and not built;
+the message lane below, which the message lane row of `prototype-plan.md` section 3 builds). A project
+may have no repos. Such a project has no carrier, so its record
 stays on the node (its team chain does; once the private scope below is built, which the private scope
 row of `prototype-plan.md` section 3 builds, its fleet chain goes to the fleet carrier the node names,
 whether or not the project has repos), and its parcels cannot be claimed, because a claim is held only once a push has
 carried it (section 14.9). In phase 3 the ledger home has one kind, the project's own repos, and no setting names
-it: the setting that would name another kind waits for the relay. Because every node can regenerate its segments for any destination from its own
+it, and none will name the relay, whose address is node configuration and never a replicated setting
+(the message lane, below), and which never carries a chain that has no git carrier, so a project with no
+repos keeps its team chain on the node once the relay is built too. Because every node can regenerate its segments for any destination from its own
 table, a hosting repo is a mailbox, not an archive: a move command pushes to the new home, writes
 the new location, and leaves a forwarding ref in the old one. Runbook rule: move before you
 archive.
@@ -598,7 +611,10 @@ a default:
   in the definition's stream; `subscription_recorded`, in the subscription's stream, which no command
   records any more, so every one a node holds is already on a team line; and the share event,
   `parcel_shared`, in its parcel's stream. So membership, vouches, revocations, succession, and
-  project-scope definitions go on the team chain.
+  project-scope definitions go on the team chain. Once the message lane below is built (designed and not
+  built; the message lane row of `prototype-plan.md` section 3), the identity event that publishes a
+  node's agreement key, `node_agreement_key_published`, goes on the team chain too, in the stream of the
+  save that records it.
 - The chain of the parcel whose stream holds it, by the rule above: `parcel_created`, `parcel_moved`,
   `parcel_field_set`, `parcel_migrated`, `parcel_closed`, `parcel_claimed` (refused on a private parcel,
   below), `parcel_relation_recorded`, `parcel_flow_run_attached`, and `parcel_flow_run_released`. A
@@ -611,6 +627,13 @@ a default:
   `group_step_started`, `group_members_entered`, `group_joined`, `system_step_dispatched`,
   `system_step_completed`, `flow_run_paused`, `flow_run_resumed`, `flow_run_stopped`, and
   `flow_run_ended`.
+- The chain of the flow run they name, though they live in a stream of their own and never in the flow
+  run's stream, once the message lane below is built (designed and not built; the message lane row of
+  `prototype-plan.md` section 3): a request between nodes, `flow_run_request_recorded`, its withdrawal,
+  `flow_run_request_withdrawn`, and its result, `flow_run_request_carried_out` or
+  `flow_run_request_declined`, each in the request's own stream. A request about a shared parcel's flow
+  run therefore leaves a node on the team chain, as that flow run's events do, and one about a private
+  parcel's flow run stays on the fleet chain.
 - `external_event_recorded`, in the stored external event's own stream, which may name a parcel without
   living in its stream. When it names a parcel this node holds, it goes on the chain an event of that
   parcel's stream recorded at the same place in this node's store would go on; when it names none, or one
@@ -622,7 +645,8 @@ design places it, since a line kept private by mistake can be shared later and a
 mistake cannot be recalled.
 
 The fleet carrier (designed and not built; the private scope row). The fleet carrier is a seam beside the
-ledger home, with one kind, a git remote; the relay is a later kind of both. Its address is named in the
+ledger home, with one kind, a git remote; the relay is a later kind of both, always beside a git carrier
+and never the only one (the message lane, below; the message lane row). Its address is named in the
 node's configuration, for each project, and never in a replicated setting, since it belongs to one
 person's nodes and a replicated address would be one every node fetches from. A carrier whose remote is
 one of the project's repos is refused. Coanda cannot verify that a remote is private: that refusal catches
@@ -639,7 +663,9 @@ private parcels are on that node alone: the person's other nodes see a new parce
 the carrier or the parcel is shared.
 
 Fleet import (designed and not built; the private scope row). A node stores a fleet line only when it
-arrived on the fleet carrier's own ref namespace, it is format 2 with scope fleet, its chain verifies from
+arrived on the fleet carrier's own ref namespace (or, once the relay's fast lane is built, designed and not
+built in the message lane below and built by the message lane row, in a sealed box from the relay that
+opened with this node's agreement key and whose sender is in this node's fleet), it is format 2 with scope fleet, its chain verifies from
 the fleet position held for its origin, its signer may sign for its origin by the trust function above,
 its origin is in the reading node's own fleet, and its event type is not one the event list places on the
 team chain. A format 2 line read from a team ref is refused and reported as a fleet line found on a team
@@ -729,8 +755,236 @@ positions included, and what a relation to a private parcel carries: that parcel
 time. Private covers the ledger and nothing else: the branches and pull requests a private parcel's flow
 runs open in a repository are exactly as public as that repository.
 
-The relay, when it exists, is a dumb multi-tenant pass-through with no retention. Whether it is
-pure pass-through or an encrypted store-and-forward buffer it cannot read is still open.
+The message lane. This paragraph, and each after it up to the one on what sealing protects, is designed
+and not built: the message lane row of `prototype-plan.md` section 3 builds it, after phase 6's gate and
+after the private scope row, in three increments (decision 3cbe2614 records the shape). Nodes of one
+person's fleet need to ask one another to act and to know whether one another are alive, and the ledger
+serves the first and not the second. So the lane has two classes of message. A recorded message, a
+request that another node of the fleet resume, pause, or stop a flow run it started, is an ordinary event
+on a line, exported and imported like any other, and not an envelope, so "there are no envelopes and no
+transport bookkeeping events" stays true of the ledger. A transient message, of which the heartbeat is
+the first kind, is the one new wire object and the one exception to "no envelopes": it is a signed and
+sealed object that is not an event, because a heartbeat every minute must not live forever in a signed
+chain that may be public. A transient message is never stored in a tenant, never exported, never in a
+segment, and never written to a git remote. The relay, a node role that forwards sealed boxes beside git,
+carries transient messages and, later, ledger lines; when it carries a line, the sealed box is carrier
+framing around the exact signed bytes of the line, as a git commit is, which the receiver opens and then
+imports unchanged, so a line never carries ciphertext.
+
+Requests between nodes (designed and not built; the message lane row's first increment, which needs no
+relay and no new key and runs over the ledger as it is). A person on one node of their fleet asks another
+node of it to resume a paused flow run with an answer, to pause a running one, or to stop one, when the
+other node started it, since a node writes only to the flow runs it started (above), and that rule stays
+true as written. The asking node records `flow_run_request_recorded` in a stream of the request's own,
+whose id is a UUIDv7 the asking node gives it, naming the flow run, the node that started it (the holder),
+the kind (`resume`, `pause`, or `stop`), the person who asked, and the answer and note for a resume or the
+reason for a pause or a stop. The request, its withdrawal (`flow_run_request_withdrawn`, which counts only
+when its origin is the request's origin), and the holder's result (`flow_run_request_carried_out`, or
+`flow_run_request_declined` with the reason, each counting only when its origin is the holder the request
+names) all live in that stream and never in the flow run's stream, and they go on the chain of the flow run
+they name, as the event list above places them. The holder carries a request out on import, through the
+same checks a local command passes in the flow run service, and records the result as its own event. It
+weighs a request only once the import round that brought it has finished, so a withdrawal that arrived in
+the same round counts, and it carries a request out at most once. Every refusal a local resume, pause, or
+stop would meet is recorded as a decline with that refusal's reason (a resume carrying an answer at a group
+among them, decision 6218aa1a). A request waits on an offline node until it is withdrawn or the flow run is
+no longer in a state it applies to, and a holder that returns to find the flow run ended, or no longer
+paused or running as the kind needs, declines it. A withdrawal that arrives after the result changes
+nothing.
+
+A resume request names the pause it answers by that pause's origin and its sequence on the chain the flow
+run's events go on, because `flow_run_paused` carries no id of its own and an event is known across nodes
+by its origin and sequence. The holder declines a resume request when the flow run's current pause is any
+other, so an answer typed for one question is never applied to a later one. When two requests answer one
+pause, the first imported is carried out and the second is declined, naming the first. The resume the
+holder records names the request it carried out in a member the resume event gains, `request`, holding
+the request's origin and sequence and left out of the stored event when the resume came from no request;
+the event's existing `resumedBy` names the person the request records, and its existing `answer` holds the
+request's answer.
+
+Who may ask (designed and not built; the message lane row's first increment). A request is recorded only
+under a person's principal: the principal a call holding the daemon token acts as, the node's owner
+(`NodeOwner.Principal`), and that person's window, which acts with the person's own principal (decision
+0edae497). It is refused to a session token, a module token, and every principal the daemon makes for its
+own steps and triggers, which hold the Member role today, so the command checks the principal and not the
+role alone. It is honoured only when its origin is in the holding node's own fleet as the private scope
+defines it (fleet import, above): the owner's fleet is the nodes of the ranked root set and the nodes a key
+of it vouched directly, so an owner's node cannot direct a member's node, and a member's node cannot
+direct the owner's. What this stops is a steered agent step or a module asking another node to act. What
+it does not stop is the window, or any process holding the daemon token, which can then direct every node
+of the fleet and not only its own; and a stolen fleet node key can record requests every other fleet node
+honours, so the answer to a lost node is its revocation in every project. While a member's fleet is the
+member's root node alone, requests, the heartbeat, and the fast lane give a member's nodes nothing, since
+the only node a member's node could ask is itself; that waits for the design that gives a member's nodes a
+fleet of their own. A request from outside the holder's fleet is never acted on and draws no result: the
+holder's attention shows only a count of such requests, naming the asking node and the kind and never the
+answer text, and never sends it to a window. Every string of a request the daemon did not compose (the
+answer, the note, the reason, the person's id, and the flow and step names it shows beside them) is folded,
+shortened, and fenced at render, as section 11 fences the strings of a window message (decision
+ade1b222). The build extends the vouching rule the vouch prints to say that a vouched node of the
+person's fleet can ask this node to resume, pause, or stop its flow runs.
+
+The asking node's view (designed and not built; the message lane row's first increment). The attention
+query lists each paused flow run another node of this node's fleet started apart from this node's own,
+naming that node and its state on the node list (below), with a lever that records a request
+(`coa flow-run request <flow-run> resume`, `pause`, or `stop`) rather than acting on the flow run, which
+the flow run service still refuses. It lists each request this node recorded that has no result yet as
+waiting on its holder, and the result once it arrives. The courier does not deliver a peer's pause to a
+window in the first build: the deliver-to-window step sends only the paused flow runs this node started,
+so one pause reaches one window, the holder's.
+
+Older builds (designed and not built; the message lane row). A build that predates the request events
+stops that origin's import at the first of them, as import already does for any event type a build does
+not know (above), and the same holds for `node_agreement_key_published` and for any member the lane adds
+to an event type that already exists, such as the resume's `request`, which a build without it refuses as
+a member it would not write back. So a node that records a request, or publishes an agreement key, stops
+every older build's import of its lines from there until that build is replaced.
+
+The transient message (designed and not built; the message lane row's second increment). A transient
+message is one JSON object, written by the line's rules: one way to write it, RFC 8785 string escapes, ids
+lowercase and hyphenated, and an ed25519 signature by the sender node's key over its UTF-8 bytes with the
+signature member removed. Its members, in this order and nothing else:
+
+- `transient`: the message format's version, the integer 1, first so that no message can be read as a
+  line, which begins with `format`.
+- `kind`: a core kind such as `heartbeat`, or a module's kind, prefixed with the module's name as its step
+  names are.
+- `sender`: the sender's node id.
+- `recipient`: the recipient's node id, always a node id. A message for a member is one the sender
+  resolves to that member's node ids before signing, one message each, which is intended and not built.
+- `id`: a UUIDv7 the sender gives it.
+- `sent` and `expires`: UTC, written as a line's `recorded` is.
+- `body`: the kind's JSON, with only the whitespace outside its strings removed.
+- `signer`: the sender node's ed25519 public key, as a line writes it.
+- `signature`: the signature, as a line writes it.
+
+The recipient is inside the signed bytes and the sender is bound into the sealed box (sealing, below), so a
+message can be neither re-addressed nor re-sealed to another node as if sent to it. Each core kind declares
+a maximum lifetime, and a message whose `expires` is later than its `sent` by more than that is refused. A
+receiver refuses an expired message, and one whose id it has already seen while that id is unexpired. It
+keeps seen ids in memory only, so a restart forgets them and allows one replay of a message within its
+lifetime; that is why nothing that changes state is transient, and a request is recorded. The receiver
+tolerates five minutes of difference between clocks: it refuses a message whose `sent` is more than five
+minutes after its own clock or whose `expires` is more than five minutes before it, and keeps a seen id
+until its clock passes that id's `expires` by five minutes. A core kind is sent to and accepted from the
+receiver's own fleet only. A transient message names no project, because a heartbeat is about a node, so
+the receiver reads its fleet across the projects it holds: the sender is in its fleet when, in at least one
+project it holds, the sender is in this node's fleet by the private scope's definition and the message's
+signer is the key the trust function lets sign for the sender there. A node whose key any project the
+receiver holds records as revoked is neither sealed to nor accepted from, whatever another project says.
+Acceptance rules and lifetimes for module kinds are left to the module work. Core never hands a transient
+body to an agent, and a module kind that does must mark it as another author's text.
+
+The heartbeat (designed and not built; the message lane row's second increment). The heartbeat is the
+first transient kind. A daemon sends one every 60 seconds while it runs to each node of its fleet that has
+a published agreement key, with a lifetime of two minutes and a body that carries the daemon's build
+version and nothing about work: no project, parcel, flow run, step, or count. It is carried by the relay
+alone; no transient message is ever written to a git remote, and a node that names no relay sends none.
+Alive or unreachable is judged by the receiver's clock when a beat arrives: a node is alive while its last
+accepted beat arrived within two intervals, by the receiver's clock, and otherwise unreachable since that
+beat's arrival. A beat's `sent` and `expires` bound replay only and never decide presence. Presence is
+node-local state, kept by the receiving daemon, and never an event. The surface that shows each peer node's
+state is the node list, `coa node list`, which does not exist today (`coa node show` shows this node alone,
+and no surface lists peer nodes). The first increment brings it, listing each node of this node's fleet in
+the projects it holds with the time the node's last ledger line arrived (the last time this node's import
+stored a line of that origin in any project), labelled as that and not as presence, since an idle node
+writes no line. The second increment adds presence: a node is then shown as alive or as unreachable since
+a time, and where this node names no relay or the relay is unreachable, the list still shows the time the
+last ledger line arrived, labelled the same way.
+
+The agreement key (designed and not built; the message lane row's second increment). Each node's X25519
+agreement key lives in its own owner-only file in the node home, `node-agreement.json`, with its generation,
+and never in `node-identity.json`, which is never rewritten while an agreement key must rotate on its own.
+A node makes it and publishes it when it is first given a relay, and not at first start, so a node that
+names no relay makes no agreement key, records no new identity event, and still sends and carries out
+requests over git. The key is published by the identity event `node_agreement_key_published` on the team
+chain, in each project the node holds, naming the node id, the 32-byte public key in the line format's key
+form, and a generation, an integer from 1 the node raises on rotation, because a node publishes in every
+project it holds and those chains share no order. The event counts only when the node it names is the
+record's own origin and its signer may sign for that origin, so no node can publish a key for another. In
+one project, a node's agreement key is the counting record with the highest generation, and two counting
+records of one generation with different keys leave that node with no key there. When the projects a
+sender holds carry different keys or generations for one node, the sender seals to the record with the
+highest generation that counts in any of them, and to none when two projects carry different keys at that
+generation, which the node list shows. A node that rotates keeps its previous private key until every box sealed to
+it could have expired (sealing, below), so a box sealed before its senders stored the new record still
+opens.
+
+Sealing (designed and not built; the message lane row's second increment). What crosses the relay is
+sealed once per recipient node, one sealed box each, with no group key: a fleet is a few nodes, and per
+recipient sealing needs no group key, no distribution of one, and no rotation on a change of membership.
+A box is RFC 9180 (HPKE) base mode with the suite DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, and
+ChaCha20-Poly1305, sealed to the recipient's agreement key. The box carries a header naming its format,
+the sender's node id, the recipient's node id, the recipient key's generation, what it holds (a transient
+message or a ledger line), and its expiry, and the header's exact bytes after a fixed context,
+`coanda-sealed-box-v1`, are HPKE's `info`, so a box whose header was changed does not open. A receiver that
+opens a box with its key of the named generation refuses a transient message inside it unless the
+message's `sender` is the header's sender and its `recipient` is the header's recipient and this node, and
+refuses a line inside it unless the line's origin is the header's sender, which is how the sender is bound
+into the box. A box's expiry is the expiry of the transient message it holds, or, for a line, a lifetime
+the build sets, since git brings any line a relay drops. The pinned BouncyCastle has X25519, HKDF, and ChaCha20-Poly1305 and no HPKE type, so the build
+composes base mode from them and checks its sealing against the RFC's published test vectors for this
+suite.
+
+Signing (designed and not built; the message lane row's second increment). A node's ed25519 key signs
+three kinds of bytes, and none can ever be read as another: a ledger line, whose signed bytes begin
+`{"format":`; a transient message, whose signed bytes begin `{"transient":`; and a relay challenge, whose
+signed bytes begin with the fixed context `coanda-relay-challenge-v1` and a zero byte, which no line or
+message can begin with, since both begin with `{`. A line reader takes only bytes that begin as a line and a
+message reader only bytes that begin as a message, and each refuses the other's. After the context, the
+challenge holds the relay key's fingerprint, the relay's fresh nonce, the node's own fresh nonce, and the
+node id, so a node never signs bytes a relay chose alone and a signature given to one relay is worthless to
+another.
+
+The relay node (designed and not built; the message lane row's second increment). The relay node is a role
+of the same binary, fixed when its home is set up, that runs no project, flow, agent, module, or credential
+profile, holds no one's agreement key, reads no ledger, and calls no node's loopback API. It keeps only
+undelivered sealed boxes until delivery or expiry within a per-key cap on what it holds for one recipient
+key, the admission list, and per-key counters for its caps, and of heartbeats it keeps only the latest box
+per sender and recipient. It writes no access log. This settles the question this section left open, pass-through
+or store-and-forward, as bounded store-and-forward of sealed boxes, since a request waiting on an
+offline node and a heartbeat's last arrival both need a box to wait. Nodes dial out to the relay and only the
+relay role listens, so an ordinary node opens nothing beyond the loopback. The connection runs over TLS
+1.3. The relay has its own key, the key of its self-signed certificate, and a node pins it in its
+configuration beside the relay's address, from a fingerprint a person carries from the relay's host as
+`coa join --root` carries the owner's, never read from the network or vouched for by a certificate
+authority. Inside TLS a node is admitted by signing the challenge above with its node key, and only when
+that key is on the admission list; the relay stores and forwards nothing for a connection that has not
+passed it. The person who hosts the relay keeps the admission list. Revoking a node in a project does not
+remove it from that list, and the removal is the person's, at the relay; until then a revoked node can still
+connect and collect boxes sealed to it, though no sender seals to it once it stores the revocation. The
+first build serves one person's fleet. An observer on the path sees the node's and the relay's network
+addresses, when they connect, and the sizes and timing of what crosses, and not the node keys, which cross
+inside TLS, nor anything sealed. The relay itself sees the node key of the sender and the recipient of every
+box, its size, its times, and the network addresses of the nodes, which is the whole of its view, and which
+whoever hosts it sees.
+
+The relay as a carrier (designed and not built; the message lane row's third increment). The relay becomes
+a later kind of both the fleet carrier and the ledger home, always beside a git carrier and never the only
+one, since a carrier that keeps nothing past delivery cannot serve a join or a regenerated chain; so it
+carries a chain's lines only where that chain has a git carrier. Its address and key are node configuration,
+never a replicated setting, for the reason the fleet carrier's address is. A node still pushes to git as
+before and also sends each new line over the relay; import is idempotent on origin, scope, and sequence, so
+a line arriving both ways is stored once, and when the relay is unreachable, nodes fall back to git with only
+latency changed. In its first build the fast lane seals a line only to nodes of the sender's own fleet, for
+both chains, and teammates receive team lines through git, so no line is ever sealed to another person's
+node. A relayed line passes every check its chain's import makes, and fleet import's rule on when a fleet
+line is stored extends to the relay kind (above); a relayed team line is stored only when its box opened with
+this node's agreement key and its sender is in this node's fleet. A relayed line that does not extend the
+chain this node holds for its origin is dropped and left for git to bring. The relay never counts toward
+holding any claim: a claim is held only after a push to every clone and a fetch from each (the claim, above).
+
+What sealing protects (designed and not built; the message lane row). Sealing protects what crosses the
+relay and not the ledger at rest: a recorded request is an ordinary event that whoever reads its chain
+reads, and the team chain is as readable on its remote as it is today. A revoked node or a removed member
+can still read everything it already received, every box sealed to it before its senders stored the
+revocation or removal while it keeps the old private key, and the team chain on any remote it can still
+reach; a revoked node of the fleet also reads the fleet carrier until the person withdraws its access
+there. Later, and not designed here: takeover
+(an owner's node taking over a flow run another of its nodes holds), claims on private parcels and whether
+the relay may count toward a held claim (both for takeover's own discovery), a relay shared by more than one
+person, group keys, forward secrecy against a later theft of an agreement key, a messages module's chat
+kind, and a message for a member.
 
 There are no locks or leases. Contention is settled by hash arbitration, the lowest line hash among claims
 that did not see each other, with a publish-and-fetch round before a node acts on its claim (the claim,
@@ -1380,7 +1634,9 @@ and so does one recorded while no window is attached, since attaching a window s
 run from inside that session: the CLI asks the executor's adapter for the inbox the session exports,
 and the daemon keeps its address and token in the node tenant alone, never in a project's events.
 The deliver-to-window step takes no arguments; it sends every paused flow run of the project's attention
-the window has not been sent in one message, oldest pause first, up to what one send accepts; a parcel held
+that this node started (the message lane of section 6, designed and not built, which the message lane row
+of `prototype-plan.md` section 3 builds, adds a peer's paused flow run to attention, and the step does not
+send it, so one pause reaches one window) and that the window has not been sent in one message, oldest pause first, up to what one send accepts; a parcel held
 because a blocker closed without releasing it and a follow held after a failed start are listed by
 `coa attention list` but never sent, nor kept among the window's delivered entries. It answers
 done with the verdict `delivered`, `no-window`, `nothing-undelivered`, or `failed`. It never pauses,
@@ -1994,8 +2250,11 @@ the remote maps onto a fetched ledger ref. The refspec is forced, so a peer's re
 as it stands and import, not git, judges it.
 
 The ledger home setting's default kind is "the project's repos, all of them"; the relay is a later
-kind. A project with no repos has no carrier until it exists, and the relay arrives without the
-module system hearing of it. Section 6's rules hold: each repo's ref namespace carries the project-wide events
+kind, always beside a git carrier and never the only one, with its address in node configuration and
+not in the setting (designed and not built; the message lane of section 6, which the message lane row of
+`prototype-plan.md` section 3 builds). A project with no repos has no carrier, and the relay does not
+change that, since it carries no chain that has no git carrier; the relay arrives without the module
+system hearing of it. Section 6's rules hold: each repo's ref namespace carries the project-wide events
 (membership, definitions, settings, and the events of parcels whose type declares no tag field,
 decisions among them) plus the events whose tag names that repo; a node pushes to and
 imports from every repo it holds; import is idempotent on origin plus sequence, so an event that
@@ -2016,9 +2275,10 @@ same signed bytes under the origin's own ref, with no envelope, the chain intact
 unchanged. The field set that narrows a parcel's repos is tagged with the old and the new repos, so
 forwarding pushes it to both sets and a node losing sight of the parcel learns it moved rather than
 seeing it freeze. With forwarding comes an import that tolerates a parcel stream a node holds a prefix
-of, with surfaces showing the parcel as continuing in a repository this node does not hold. A dumb
-pass-through relay cannot give partial access without reading the tag or per-repo-set encryption;
-that is a later reopening.
+of, with surfaces showing the parcel as continuing in a repository this node does not hold. A relay
+that reads nothing it carries cannot give partial access without reading the tag or per-repo-set
+encryption; that is a later reopening, and until it is designed the relay's fast lane carries a line only
+to the sender's own fleet (section 6).
 
 ### 14.10 The software engineering module
 
@@ -2172,7 +2432,10 @@ one-live-flow-run rule; credential confinement, agents acting on a mailbox or a 
 steps with narrow argument schemas; several module versions on one node; and the owner's own
 modules.
 
-Foreclosed or left to reopen: hosted or multi-tenant Coanda until modules run under OS isolation;
+Foreclosed or left to reopen: hosted or multi-tenant Coanda until modules run under OS isolation,
+which does not reach the relay node of section 6 (designed and not built; the message lane row of
+`prototype-plan.md` section 3), since a relay node runs no module or agent, while a relay for more than
+one person stays a later decision;
 the single binary of section 13 becomes a binary plus an artifact, and cold install to first merged
 pull request is measured with the module install in it; executors as modules are not in the
 contract, though capability-based describe leaves the room; modules depending on modules need a
@@ -2219,9 +2482,16 @@ scope row of `prototype-plan.md` section 3 builds right after phase 6's gate; th
 is not in the release archive, the owner-signed path with per-node acceptance, module sharing through a ref, module
 export and install from a file, and the credential profile commands (section 14.12); then Jira and Linear, succession commands, portal,
 ledger move and forwarding ref, fork notices and three-way diff, courier binding, challenge and walk
-flows, export and import of definitions, service registration, MCP.
+flows, export and import of definitions, service registration, MCP. Outside that order, the message lane of
+section 6, designed and not built, is folded in when a need shows, by the message lane row of
+`prototype-plan.md` section 3, which follows the private scope row: requests between a person's own nodes,
+then agreement keys, the relay node, sealed transient messages, and the heartbeat, then the relay as a fast
+lane for ledger lines within a person's own fleet.
 
-Deferred: cross-project relations, relay (and its encryption question), template sharing between
+Deferred: cross-project relations, takeover (an owner's node taking over a flow run another of its
+nodes holds, which needs its own discovery once requests between nodes have shipped, carrying whether the
+relay may count toward a held claim and how a claim on a private parcel is held), a relay shared by more
+than one person, group keys, forward secrecy, a messages module's chat kind, template sharing between
 people, other vendors, modules under OS isolation (section 14.5), user-authored skills in the
 store, business lifecycles, offline heir key.
 
