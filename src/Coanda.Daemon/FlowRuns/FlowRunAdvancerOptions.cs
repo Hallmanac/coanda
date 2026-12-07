@@ -23,4 +23,10 @@ public sealed record FlowRunAdvancerOptions(TimeSpan AgentStepLimit, TimeSpan Ch
     /// id; null awaits nothing. Only a test supplies it, to fail or refuse that pause.
     /// </summary>
     internal Func<Guid, CancellationToken, Task>? Pausing { get; init; }
+
+    /// <summary>
+    /// What the runner awaits at the start of readying a group visit's member launches, given the flow run's id; null
+    /// awaits nothing. Only a test supplies it, to fail that readying as a store failure would.
+    /// </summary>
+    internal Func<Guid, CancellationToken, Task>? PreparingLaunches { get; init; }
 }

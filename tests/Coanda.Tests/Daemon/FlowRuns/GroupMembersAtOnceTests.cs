@@ -450,6 +450,118 @@ public sealed class GroupMembersAtOnceTests
     }
 
     [Fact]
+    public async Task A_failure_readying_the_launches_that_the_next_pass_gets_past_leaves_the_left_session_running_and_its_answer_recorded()
+    {
+        using var temp = new TemporaryHome();
+        var executor = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
+        {
+            ["reviewer-adversarial"] = [Review("clean", 1)],
+            ["reviewer-conformance"] = [Review("clean", 2)],
+        });
+        (RunningDaemon daemon, DaemonClient client, Guid flowRunId, SessionHandle left) = await LeftRunningAsync(temp, executor, before => before == 0);
+        await using RunningDaemon running = daemon;
+        using DaemonClient reading = client;
+
+        FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
+
+        // the failed pass left the session running, so the next pass reattached it and recorded its answer
+        Assert.Equal("alike", ended.Outcome);
+        FlowRunStepView adversarial = Assert.Single(ended.Steps, s => s.Step == Adversarial);
+        Assert.Null(adversarial.Unanswered);
+        Assert.Equal("clean", adversarial.Answer?.GetProperty("verdict").GetString());
+        Assert.Equal(left, executor.Spawns[0].Handle);
+        Assert.Equal(["reviewer-adversarial", "reviewer-conformance"], executor.Spawns.Select(s => s.Handle.Agent));
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_failure_readying_the_launches_that_pauses_the_flow_run_when_it_fails_again_ends_the_left_session()
+    {
+        using var temp = new TemporaryHome();
+        var executor = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
+        {
+            ["reviewer-adversarial"] = [Review("clean", 1)],
+        });
+        (RunningDaemon daemon, DaemonClient client, Guid flowRunId, SessionHandle left) = await LeftRunningAsync(temp, executor, _ => true);
+        await using RunningDaemon running = daemon;
+        using DaemonClient reading = client;
+
+        FlowRunView paused = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "paused");
+
+        Assert.Equal(FlowRunLevers.PerformAgain("reviews"), paused.Lever);
+
+        // the pause is recorded before the session it left unwatched is ended, so the stop follows it
+        await FlowRunDriver.UntilAsync(() => Task.FromResult(executor.Stops.Count > 0), "the left session is stopped");
+        Assert.Equal([left], executor.Stops);
+        Assert.Equal([left], executor.Spawns.Select(s => s.Handle));
+
+        await daemon.StopAsync(None);
+    }
+
+    /// <summary>
+    /// Starts a group of the two reviewers whose first pass waits while the adversarial member is recorded as launched
+    /// with its session open and the conformance member not yet launched, as a daemon stop between their launches
+    /// leaves them, then lets that pass go on. Each readying of the launches fails as a store failure would while
+    /// <paramref name="failing"/> says so, given how many readyings came before it.
+    /// </summary>
+    private static async Task<(RunningDaemon Daemon, DaemonClient Client, Guid FlowRunId, SessionHandle Left)> LeftRunningAsync(
+        TemporaryHome temp, ScriptedExecutor executor, Func<int, bool> failing)
+    {
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int advances = 0;
+        int preparings = 0;
+        RunningDaemon daemon = await Daemons.StartAsync(
+            temp.Home,
+            new DaemonOptions
+            {
+                Executor = executor,
+                FlowRunCheckInterval = TimeSpan.FromMilliseconds(200),
+                FlowRunAdvancing = (_, token) => Interlocked.Increment(ref advances) == 1 ? held.Task.WaitAsync(token) : Task.CompletedTask,
+                FlowRunLaunchesPreparing = (_, _) => failing(Interlocked.Increment(ref preparings) - 1)
+                    ? Task.FromException(new InvalidOperationException("the store failed"))
+                    : Task.CompletedTask,
+            },
+            None);
+        await RegisteredProjects.AddAsync(daemon, Project, None);
+        await Publishing.TypeAsync(daemon, Project, Source);
+        var client = new DaemonClient(temp.Home);
+
+        Flow pair = new()
+        {
+            Name = "pair",
+            Accepts = [Source.Name],
+            Outcome = "alike",
+            Budget = 10m,
+            SpawnCap = 8,
+            Steps =
+            [
+                new FlowStep
+                {
+                    Name = "reviews",
+                    Members = [Adversarial, Conformance],
+                    Join = "verdict",
+                    Transitions = [On("settled", "mixed", Flow.End, outcome: "mixed"), On("settled", "alike", Flow.End)],
+                },
+                Member(Adversarial, "reviewer-adversarial"),
+                Member(Conformance, "reviewer-conformance"),
+            ],
+        };
+        Guid flowRunId = await StartAsync(daemon, client, pair);
+
+        FlowRunService flowRuns = daemon.Services.GetRequiredService<FlowRunService>();
+        Principal principal = FlowRunAdvancer.PrincipalFor(flowRunId);
+        AgentDefinition reviewer = SoftwareAgents.ReviewerAdversarial;
+        await flowRuns.EnterMembersAsync(principal, Project, flowRunId, None);
+        await flowRuns.SpawnedAsync(principal, Project, flowRunId, Adversarial, reviewer.Hash, reviewer.Model, [], None);
+        SessionHandle left = await executor.SpawnAsync(
+            reviewer, "context", temp.Home.Path, new SpawnCaps(1m, TimeSpan.FromMinutes(1)), reviewer.ResolveAnswerSchema(), null, null, None);
+        await flowRuns.SessionOpenedAsync(principal, Project, flowRunId, Adversarial, left.Id, None);
+        held.SetResult();
+        return (daemon, client, flowRunId, left);
+    }
+
+    [Fact]
     public async Task Members_launched_together_share_the_unspent_budget_rounded_down_and_a_resume_shares_it_among_only_the_members_it_runs()
     {
         using var temp = new TemporaryHome();

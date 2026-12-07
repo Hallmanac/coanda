@@ -140,6 +140,7 @@ public sealed class DaemonHost
             Advancing = options.FlowRunAdvancing,
             Reading = options.FlowRunReading,
             Pausing = options.FlowRunPausing,
+            PreparingLaunches = options.FlowRunLaunchesPreparing,
         });
         builder.Services.AddSingleton<ICommandRunner>(options.CommandRunner ?? new NoCommandRunner());
         builder.Services.AddSingleton<FlowRunWorkers>();

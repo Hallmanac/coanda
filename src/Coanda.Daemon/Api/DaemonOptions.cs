@@ -150,6 +150,12 @@ public sealed record DaemonOptions
     internal Func<Guid, CancellationToken, Task>? FlowRunPausing { get; init; }
 
     /// <summary>
+    /// What the flow run advancer awaits at the start of readying a group visit's member launches, given the flow run's
+    /// id; null, as <c>coa daemon run</c> leaves it, awaits nothing. Only a test supplies it, to fail that readying.
+    /// </summary>
+    internal Func<Guid, CancellationToken, Task>? FlowRunLaunchesPreparing { get; init; }
+
+    /// <summary>
     /// How long a hosted module's watch call may run before the daemon treats it as failed, cancels its token,
     /// and tries the request again on the watch retry's backoff (<see cref="Modules.ModuleWatches"/>); two
     /// minutes by default. Only a test shortens it.
