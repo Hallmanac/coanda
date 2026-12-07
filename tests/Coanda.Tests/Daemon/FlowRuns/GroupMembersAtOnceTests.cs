@@ -500,9 +500,11 @@ public sealed class GroupMembersAtOnceTests
     }
 
     [Theory]
-    [InlineData("pause")]
-    [InlineData("stop")]
-    public async Task A_persons_pause_or_stop_before_a_failed_readying_is_advanced_again_ends_the_left_session(string how)
+    [InlineData("pause", 0)]
+    [InlineData("stop", 0)]
+    [InlineData("pause", 1)]
+    [InlineData("stop", 1)]
+    public async Task A_persons_pause_or_stop_during_a_failed_readying_ends_the_left_session(string how, int during)
     {
         using var temp = new TemporaryHome();
         var executor = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
@@ -516,8 +518,9 @@ public sealed class GroupMembersAtOnceTests
             _ => true,
             async (flowRunId, before) =>
             {
-                // the person's pause or stop lands while the readying that fails is still running
-                if (before == 0)
+                // the person's pause or stop lands while a readying that fails is still running: the first pass's,
+                // or the one the check advances again, whose failure would pause the flow run itself
+                if (before == during)
                 {
                     _ = how == "pause"
                         ? await FlowRunDriver.PauseAsync(person, Project, flowRunId, "A person pauses it.")
@@ -530,7 +533,8 @@ public sealed class GroupMembersAtOnceTests
         FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, how == "pause" ? "paused" : "stopped");
         Assert.Equal(how == "pause" ? "A person pauses it." : "A person stops it.", how == "pause" ? ended.PauseReason : ended.StopReason);
 
-        // no pass of a paused or stopped flow run reattaches the session, so the pass after the failure ends it
+        // no pass of a paused or stopped flow run reattaches the session, so the pass after the failure ends it, or,
+        // when the failed pass was the check's, the settling of that failure does
         await FlowRunDriver.UntilAsync(() => Task.FromResult(executor.Stops.Count > 0), "the left session is stopped");
         Assert.Equal([left], executor.Stops);
         Assert.Equal([left], executor.Spawns.Select(s => s.Handle));
