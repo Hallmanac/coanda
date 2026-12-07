@@ -60,7 +60,7 @@ public sealed class WindowLaunchCommandTests
 
             if (!OperatingSystem.IsWindows())
             {
-                IReadOnlyList<string> recorded = await RunLineAsync(executable, relaunched.Output.TrimEnd('\n'), Path.Combine(root, "ran.txt"));
+                IReadOnlyList<string> recorded = await RunLineAsync(executable, relaunched.Output.TrimEnd('\n'), home.Path, Path.Combine(root, "ran.txt"));
                 Assert.Equal(
                     [
                         "--append-system-prompt-file", persona,
@@ -70,6 +70,7 @@ public sealed class WindowLaunchCommandTests
                         $"project={Alpha}",
                         $"home={home.Path}",
                         "token=unset",
+                        "session-home=unset",
                     ],
                     recorded);
             }
@@ -126,36 +127,43 @@ public sealed class WindowLaunchCommandTests
     }
 
     /// <summary>
-    /// Runs <paramref name="line"/> through <c>eval</c> in a POSIX shell, with no session token in its environment,
-    /// after writing at <paramref name="executable"/> a script that records its arguments, then the project, home,
-    /// and session token it was started with, one per line, to <paramref name="record"/>.
+    /// Runs <paramref name="line"/> through <c>eval</c> in a POSIX shell whose environment holds a session token and
+    /// names <paramref name="sessionHome"/> as its session home, as an agent step's session does, after writing at
+    /// <paramref name="executable"/> a script that records its arguments, then the project, home, session token,
+    /// and session home it was started with, one per line, to <paramref name="record"/>. The shell then prints its own
+    /// session token and session home, which the line must leave as they were.
     /// </summary>
     [UnsupportedOSPlatform("windows")]
-    private static async Task<IReadOnlyList<string>> RunLineAsync(string executable, string line, string record)
+    private static async Task<IReadOnlyList<string>> RunLineAsync(string executable, string line, string sessionHome, string record)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(executable)!);
         await File.WriteAllTextAsync(
             executable,
             $$"""
             #!/bin/sh
-            { printf '%s\n' "$@"; printf 'project=%s\n' "$COANDA_PROJECT"; printf 'home=%s\n' "$COANDA_HOME"; printf 'token=%s\n' "${{{SessionAccess.TokenVariable}}-unset}"; } > {{WindowLaunch.Quoted(record)}}
+            { printf '%s\n' "$@"; printf 'project=%s\n' "$COANDA_PROJECT"; printf 'home=%s\n' "$COANDA_HOME"; printf 'token=%s\n' "${{{SessionAccess.TokenVariable}}-unset}"; printf 'session-home=%s\n' "${{{SessionAccess.HomeVariable}}-unset}"; } > {{WindowLaunch.Quoted(record)}}
 
             """,
             None);
         File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
-        var start = new ProcessStartInfo("/bin/sh") { UseShellExecute = false };
-        foreach (string argument in new[] { "-c", "eval \"$1\"", "sh", line })
+        const string Token = "a-session-token";
+        var start = new ProcessStartInfo("/bin/sh") { UseShellExecute = false, RedirectStandardOutput = true };
+        string after = $"printf '%s\\n' \"${{{SessionAccess.TokenVariable}}}\" \"${{{SessionAccess.HomeVariable}}}\"";
+        foreach (string argument in new[] { "-c", $"eval \"$1\" && {after}", "sh", line })
         {
             start.ArgumentList.Add(argument);
         }
 
-        start.Environment.Remove(SessionAccess.TokenVariable);
+        start.Environment[SessionAccess.TokenVariable] = Token;
+        start.Environment[SessionAccess.HomeVariable] = sessionHome;
         start.Environment.Remove(SessionAccess.ProjectVariable);
         start.Environment.Remove(NodeHome.EnvironmentVariable);
         using Process shell = Process.Start(start) ?? throw new InvalidOperationException("The shell did not start.");
+        string printed = await shell.StandardOutput.ReadToEndAsync(None);
         await shell.WaitForExitAsync(None);
         Assert.Equal(0, shell.ExitCode);
+        Assert.Equal($"{Token}\n{sessionHome}\n", printed);
         return [.. (await File.ReadAllTextAsync(record, None)).Split('\n', StringSplitOptions.RemoveEmptyEntries)];
     }
 }
