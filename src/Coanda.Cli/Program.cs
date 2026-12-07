@@ -158,6 +158,9 @@ app.Configure(config =>
             .WithExample("window", "attach", "--project", "coanda");
         window.AddCommand<WindowShowCommand>("show").WithDescription("Show whether the project has a window attached and since when, and its latest delivery and latest failed delivery.")
             .WithExample("window", "show", "--project", "coanda");
+        window.AddCommand<WindowLaunchCommand>("launch").WithDescription("Print the one shell line that starts the project's window from the published agent named window; it is the only thing on standard output, so it can be captured and run.")
+            .WithExample("window", "launch")
+            .WithExample("window", "launch", "--project", "coanda");
     });
 });
 
