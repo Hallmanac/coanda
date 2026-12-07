@@ -76,11 +76,14 @@ public static class FlowRunEndpoints
             {
                 // A done result is recorded as the same result answered at the dispatch would be: checked
                 // against the step's result schema, against the visit the service records it on. The
-                // service hands the flow run to the daemon's workers; the record answers without waiting.
+                // service hands the flow run to the daemon's workers; the record answers without waiting. The
+                // request's JSON binding lets a result through with no verdict, which no result may record.
                 string project = request.Project.Trim();
                 Func<FlowStep, SystemStepAnswer> outcomeOf = request.Outcome switch
                 {
-                    DispatchAnswer.Done { Result: { } result } => step => systemSteps.RecordedDone(step, result),
+                    DispatchAnswer.Done { Result: { Verdict: not null } result } => step => systemSteps.RecordedDone(step, result),
+                    DispatchAnswer.Done { Result: not null } => throw new DomainException(
+                        $"Dispatch {Ids.Short(request.DispatchId)} is recorded done with its result's verdict; the request's result gives none."),
                     DispatchAnswer.Done => throw new DomainException(
                         $"Dispatch {Ids.Short(request.DispatchId)} is recorded done with its result document; the request gives none."),
                     DispatchAnswer.Paused paused => _ => new SystemStepAnswer.Paused(paused.Reason, paused.Lever),
