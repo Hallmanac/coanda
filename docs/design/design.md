@@ -1060,7 +1060,9 @@ named once by a plain name, with no two names differing only by case. A member d
 it routes nowhere of its own; no transition of any step targets it; it is not the flow's first step; it belongs
 to one group and is not itself a group, so groups do not nest; it is not named `settled` or the group's join
 field, since the joined result gives those names other meanings; and none of its step sources names a sibling
-member or its own group. The join field is a plain name other than `settled`. A flow breaking any of these is
+member or its own group, and its session source never resolves to a sibling's transcript: one whose parcel fields
+name its own flow run and a sibling member gives no file, and its context line names the sibling and this rule as
+the reason. The join field is a plain name other than `settled`. A flow breaking any of these is
 refused when it is drafted or imported, and a flow run that enters a group of a flow that breaks one anyway (a
 flow imported before the rule, say) pauses naming the rule and launches no member. Every other step, a group
 included, still needs at least one transition; a member alone may have none. A flow that declares no group
@@ -1122,8 +1124,17 @@ gave the same value and `mixed` otherwise; the join field carries the shared val
 joined result like any other, so a flow sends a clean, alike review on and a mixed one to a fix. A step source
 naming a member carries that member's latest answer, and one naming the group carries its latest joined
 result. A resume at a group takes no answer, since its members are agent steps that answer for themselves. A
-member's session acts only on its own visit: its token resolves only while that visit expects its launch, it
-records an answer, usage, spawn, or session only for its own step, and it records no system step's outcome. A
+member's session acts only on its own visit: its token resolves only while that visit expects its launch, and it
+records an answer, usage, spawn, respawn, or session only for its own step. No agent step's session, a member's
+or a lone step's, moves, routes, or ends its flow run: entering a step or a group, entering a group's members,
+joining them, recording a member's end without an answer, a system step's dispatch, result, and outcome, a resume
+on an awaited event or on derived parcels, a stop for a lost claim, and a flow run's end are the daemon's own, and
+the service refuses each to a session's principal whatever flow run it names.
+Binding a token to its own step does not keep members apart, though: every member's session runs as the same
+operating system user in the same work path, so a member holding `shell` can read a sibling's token from that
+sibling's process environment and act as the sibling with it, and can rewrite a live sibling's `prompt.md`, its
+skills, and `.coanda/review.diff`; both shipped reviewers hold `shell`. This is a stated limit, not one Coanda
+closes. A
 pause inside a group, in attention and on the flow run, names the group as its step, and `coa flow-run show`
 lists each member visit indented under its group with what that member spent. A daemon that restarts mid-group
 reattaches every member whose session was running, launches none of them again, runs no member that already
