@@ -56,7 +56,7 @@ public sealed class PhaseOneGateTests
         Assert.Equal("pr-opened", flowRun.Outcome);
         Assert.Equal(SoftwareFlows.Build.Hash, flowRun.FlowHash);
 
-        // The merge follows the build's end with no step taken by hand, merges the head open-pr recorded, and closes the task.
+        // The merge follows the build's end, waits at its hold until a person answers merge, merges the head open-pr recorded, and closes the task.
         FlowRunView merge = await FlowRunDriver.MergedAsync(client, Project, parcel.Id, flowRun.Id);
         Assert.Equal(SoftwareFlows.Merge.Hash, merge.FlowHash);
         Assert.Equal("merged", merge.Outcome);
@@ -66,7 +66,7 @@ public sealed class PhaseOneGateTests
         Assert.NotEmpty(head);
         FakeGitHub.Sent mergeRequest = Assert.Single(github.Requests, r => r.IsMerge);
         Assert.Equal(head, JsonNode.Parse(mergeRequest.Body ?? "{}")?["sha"]?.GetValue<string>());
-        Assert.Equal(FakeGitHub.MergeCommit, merge.Steps.Single().Result.GetValueOrDefault().GetProperty("commit").GetString());
+        Assert.Equal(FakeGitHub.MergeCommit, merge.Steps.Single(s => s.Step == "gated-merge").Result.GetValueOrDefault().GetProperty("commit").GetString());
 
         ParcelView after = await client.GetAsync<ParcelView>($"/parcels/{parcel.Id}?project={Project}", None);
         Assert.Equal("closed", after.Stage);

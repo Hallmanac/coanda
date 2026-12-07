@@ -148,13 +148,14 @@ public sealed class StoreRebuiltTests
         //   content (the discovery agent's listing the parcels it derives), and the discovery agent has
         //   also come to be confined to the read and search tools;
         // - the build flow as its next version, since it has gained the review diff step;
+        // - the merge flow as its next version, since it has gained the hold before its gated merge;
         // - the idea type as its next version, since the idea has come to derive tasks;
         // - the discovery flow as its next version, since it has gained the checkout step it runs first,
         //   the gate step, and the carried-forward and stopped end outcomes, and its derive-parcels step
         //   has come to name the step it derives from;
         // - and the rebase flow and its trigger, which main never shipped, as their first versions.
         List<Definition> held = await HeldAsync(store);
-        Assert.Equal(26, held.Count);
+        Assert.Equal(27, held.Count);
         Definition task = held.Where(d => d.Kind == DefinitionKind.ParcelType && d.Name == "task").MaxBy(d => d.VersionNumber)
             ?? throw new InvalidOperationException("No task type.");
         Assert.Equal((DefinitionScope.Module, SoftwareTypes.Task.Hash, DefinitionStatus.Published), (task.Scope, task.ContentHash, task.Status));
@@ -165,6 +166,9 @@ public sealed class StoreRebuiltTests
         Definition build = held.Where(d => d.Kind == DefinitionKind.Flow && d.Name == "build" && d.Scope == DefinitionScope.Module).MaxBy(d => d.VersionNumber)
             ?? throw new InvalidOperationException("No build flow.");
         Assert.Equal((3, SoftwareFlows.Build.Hash, DefinitionStatus.Published), (build.VersionNumber, build.ContentHash, build.Status));
+        Definition merge = held.Where(d => d.Kind == DefinitionKind.Flow && d.Name == "merge" && d.Scope == DefinitionScope.Module).MaxBy(d => d.VersionNumber)
+            ?? throw new InvalidOperationException("No merge flow.");
+        Assert.Equal((2, SoftwareFlows.Merge.Hash, DefinitionStatus.Published), (merge.VersionNumber, merge.ContentHash, merge.Status));
         List<Definition> ideas = [.. held.Where(d => d.Kind == DefinitionKind.ParcelType && d.Name == "idea").OrderBy(d => d.VersionNumber)];
         Assert.Equal(
             [(1, PreviousTypes.IdeaBeforeDerive.Hash, DefinitionStatus.Published), (2, SoftwareTypes.Idea.Hash, DefinitionStatus.Published)],
@@ -178,7 +182,7 @@ public sealed class StoreRebuiltTests
         Assert.Equal((1, DefinitionScope.Module, SoftwareFlows.Rebase.Hash, DefinitionStatus.Published), (rebase.VersionNumber, rebase.Scope, rebase.ContentHash, rebase.Status));
         Definition trigger = Assert.Single(held, d => d.Kind == DefinitionKind.Trigger && d.Name == SoftwareDefinitions.RebaseOnBaseMoved.Name);
         Assert.Equal((1, DefinitionScope.Module, SoftwareDefinitions.RebaseOnBaseMoved.Hash), (trigger.VersionNumber, trigger.Scope, trigger.ContentHash));
-        Definition[] started = [task, build, rebase, trigger, ideas[1], discoveries[1], .. agents.Where(d => d.VersionNumber == 2)];
+        Definition[] started = [task, build, merge, rebase, trigger, ideas[1], discoveries[1], .. agents.Where(d => d.VersionNumber == 2)];
 
         // What main recorded in shipped scope the rebuild wrote as the software module's, at version 0.1.0, with the content and hash it was stored with.
         List<Definition> recorded = [.. held.Where(d => !started.Contains(d) && d.Scope == DefinitionScope.Module)];

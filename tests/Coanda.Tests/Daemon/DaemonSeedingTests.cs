@@ -19,6 +19,9 @@ namespace Coanda.Tests.Daemon;
 
 public sealed class DaemonSeedingTests
 {
+    /// <summary>The shipped merge flow's hash, its hold included.</summary>
+    private const string MergeHash = "daf95e36659622d6";
+
     private static async Task<List<TypeView>> TypesAsync(DaemonClient client, string project) =>
         await client.GetAsync<List<TypeView>>($"/types?project={Uri.EscapeDataString(project)}", CancellationToken.None);
 
@@ -263,7 +266,44 @@ public sealed class DaemonSeedingTests
         Assert.Equal(DefinitionStatus.Published, merge.Status);
         Assert.Equal(SoftwareFlows.Merge.Hash, merge.ContentHash);
         Assert.NotEqual(previous.Hash, merge.ContentHash);
-        Assert.Equal(["gated-merge", "wait-for-checks", "worktree", "rebase"], Flow.FromJson(merge.Content).Steps.Select(s => s.Name));
+        Assert.Equal(["hold", "gated-merge", "wait-for-checks", "worktree", "rebase"], Flow.FromJson(merge.Content).Steps.Select(s => s.Name));
+    }
+
+    [Fact]
+    public async Task A_start_against_a_store_holding_the_merge_flow_before_its_hold_publishes_the_new_one_as_its_next_version_and_the_other_flows_keep_their_hashes()
+    {
+        using var temp = new TemporaryHome();
+        Flow[] others = [SoftwareFlows.Build, SoftwareFlows.Rebase, SoftwareFlows.Discovery, SoftwareFlows.ReviewOnAssignment];
+        // the flows as a node seeded before the merge's hold holds them
+        IDocumentStore seeded = await SeededStore.OpenAsync(
+            temp.Home.DatabasePath,
+            [.. SoftwareDefinitions.ParcelTypes, ModuleDefinition.FromFlow(PreviousFlows.MergeBeforeHold), .. others.Select(ModuleDefinition.FromFlow)]);
+        await seeded.DisposeAsync();
+
+        await RunAndStopAsync(temp.Home, _ => Task.CompletedTask);
+
+        await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
+        await using IQuerySession session = store.QuerySession(Tenants.Node);
+        List<Definition> flows = [.. (await session.Query<Definition>().ToListAsync(CancellationToken.None)).Where(d => d.Kind == DefinitionKind.Flow)];
+        Assert.Equal(
+            [
+                (1, "3ea9bf7b75a6e9f4", DefinitionStatus.Published),
+                (2, MergeHash, DefinitionStatus.Published),
+            ],
+            flows.Where(d => d.Name == "merge").OrderBy(d => d.VersionNumber).Select(d => (d.VersionNumber, d.ContentHash, d.Status)));
+        Assert.Equal(
+            [CoreSystemSteps.WaitForHuman, SoftwareSteps.GatedMerge, CoreSystemSteps.Timer, SoftwareSteps.Worktree, SoftwareSteps.Rebase],
+            Flow.FromJson(flows.Single(d => d.Name == "merge" && d.VersionNumber == 2).Content).Steps.Select(s => s.SystemStep));
+        Assert.Equivalent(
+            new[]
+            {
+                ("build", 1, "96172170513f94b9"),
+                ("rebase", 1, "fcea4a4c035a0144"),
+                ("discovery", 1, "f0e7d2556f20559e"),
+                ("review-on-assignment", 1, "fabaabb2eb82ff10"),
+            },
+            flows.Where(d => d.Name != "merge").Select(d => (d.Name, d.VersionNumber, d.ContentHash)),
+            strict: true);
     }
 
     [Fact]
@@ -299,7 +339,7 @@ public sealed class DaemonSeedingTests
             new[]
             {
                 ("build", 1, "96172170513f94b9"),
-                ("merge", 1, "3ea9bf7b75a6e9f4"),
+                ("merge", 1, MergeHash),
                 ("rebase", 1, "fcea4a4c035a0144"),
                 ("review-on-assignment", 1, "fabaabb2eb82ff10"),
             },

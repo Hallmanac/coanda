@@ -158,6 +158,8 @@ public sealed class FollowTests
 
         FlowRunView build = await FlowRunDriver.BoundAsync(client, Project, parcel.Id);
         await FlowRunDriver.UntilAsync(client, Project, build.Id, "ended");
+        // the shipped merge waits at its hold for a person's merge answer
+        await FlowRunDriver.MergedAsync(client, Project, parcel.Id, build.Id);
         List<FlowRunView> followers = [];
         await FlowRunDriver.UntilAsync(
             async () =>
@@ -191,6 +193,8 @@ public sealed class FollowTests
 
         FlowRunView build = await FlowRunDriver.BoundAsync(client, Project, parcel.Id);
         await FlowRunDriver.UntilAsync(client, Project, build.Id, "ended");
+        // the shipped merge waits at its hold for a person's merge answer
+        await FlowRunDriver.MergedAsync(client, Project, parcel.Id, build.Id);
         List<FlowRunView> followers = [];
         await FlowRunDriver.UntilAsync(
             async () =>

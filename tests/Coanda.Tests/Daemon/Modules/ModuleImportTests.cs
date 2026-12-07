@@ -34,7 +34,8 @@ public sealed class ModuleImportTests
     /// it as the type's tag field, the five agents, which have since come to carry their answer
     /// schema as content, and whose two reviewers have since been told to read the review diff (the
     /// hashes they had before are pinned in <see cref="Coanda.Tests.Core.SoftwareAgentsTests"/>), the
-    /// build flow, which has since gained its review diff step (the hash it had before is pinned in
+    /// build flow, which has since gained its review diff step, the merge flow, which has since come to
+    /// hold for a person's merge answer before its gated merge (the hashes they had before are pinned in
     /// <see cref="Coanda.Tests.Core.SoftwareFlowsTests"/>), and the three discovery definitions, which have
     /// since come to derive tasks: the idea type declares the task type in its derive list, the discovery
     /// flow's derive-parcels step names the step it derives from and waits behind a gate where a person
@@ -50,7 +51,7 @@ public sealed class ModuleImportTests
         { DefinitionKind.ParcelType, "idea", "ba8ba31be0a921be" },
         { DefinitionKind.ParcelType, "task", "2a4ba0903f0321be" },
         { DefinitionKind.Flow, "build", "96172170513f94b9" },
-        { DefinitionKind.Flow, "merge", "3ea9bf7b75a6e9f4" },
+        { DefinitionKind.Flow, "merge", "daf95e36659622d6" },
         { DefinitionKind.Flow, "rebase", "fcea4a4c035a0144" },
         { DefinitionKind.Flow, "discovery", "f0e7d2556f20559e" },
         { DefinitionKind.Flow, "review-on-assignment", "fabaabb2eb82ff10" },

@@ -212,8 +212,36 @@ public sealed class SoftwareFlowsTests
         Assert.Equal("completed", merge.Closes);
         Assert.True(SoftwareTypes.Task.IsResolution(merge.Closes!));
         Assert.All(merge.Steps.SelectMany(s => s.Transitions), t => Assert.True(t.VisitCap > 0));
-        Assert.Equal(SoftwareSteps.GatedMerge, merge.First!.SystemStep);
+        Assert.Equal(CoreSystemSteps.WaitForHuman, merge.First!.SystemStep);
         Assert.Equal(Flow.End, Next(merge, "gated-merge", "merged"));
+    }
+
+    [Fact]
+    public void The_merge_flow_holds_for_a_persons_answer_merge_once_before_its_gated_merge()
+    {
+        Flow merge = SoftwareFlows.Merge;
+        FlowStep hold = merge.First!;
+        FlowTransition onMerge = Assert.Single(hold.Transitions);
+
+        Assert.Equal("hold", hold.Name);
+        Assert.Equal(CoreSystemSteps.WaitForHuman, hold.SystemStep);
+        Assert.Equal((WaitForHumanAnswer.Field, "merge", "gated-merge"), (onMerge.Field, onMerge.Value.GetString(), onMerge.Target));
+        Assert.Null(onMerge.Outcome);
+        Assert.Equal(1, onMerge.VisitCap);
+        Assert.Equal(SoftwareSteps.GatedMerge, merge.Step(onMerge.Target)!.SystemStep);
+        // the flow run passes the hold once: nothing after it leads back
+        Assert.DoesNotContain(merge.Steps.SelectMany(s => s.Transitions), t => t.Target == hold.Name);
+        // a person takes the merge with an answer and leaves it with a stop, so no answer ends the flow run
+        Assert.Equal(["merge"], WaitForHumanAnswer.Accepted(merge, hold, 1, 0));
+        Assert.NotNull(WaitForHumanAnswer.Refusal(merge, hold, 1, 0, "stop"));
+
+        string lever = hold.Arguments["lever"].GetString()!;
+        Assert.Contains("coa parcel show", lever, StringComparison.Ordinal);
+        Assert.Contains("pull-request", lever, StringComparison.Ordinal);
+        Assert.Contains("--answer merge", lever, StringComparison.Ordinal);
+        Assert.Contains("coa flow-run stop", lever, StringComparison.Ordinal);
+        Assert.Contains("cannot be resumed", lever, StringComparison.Ordinal);
+        Assert.Contains("back to build", lever, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -298,7 +326,7 @@ public sealed class SoftwareFlowsTests
     {
         Flow merge = SoftwareFlows.Merge;
         int laps = RebaseLapCap(merge).VisitCap;
-        FlowRunPosition position = Interpreter.Start(merge);
+        FlowRunPosition position = PastTheHold(merge);
         using JsonDocument behind = JsonDocument.Parse("""{"verdict":"behind"}""");
         using JsonDocument done = JsonDocument.Parse("""{"verdict":"done"}""");
 
@@ -322,7 +350,7 @@ public sealed class SoftwareFlowsTests
     }
 
     [Fact]
-    public void The_build_discovery_and_review_on_assignment_flows_hash_to_literals()
+    public void The_build_discovery_merge_and_review_on_assignment_flows_hash_to_literals()
     {
         Assert.Equal("96172170513f94b9", SoftwareFlows.Build.Hash);
         // the build flow as main shipped it before its review diff step
@@ -337,6 +365,19 @@ public sealed class SoftwareFlowsTests
         // the discovery flow as main shipped it before its derive-parcels step named the step it derives from
         Assert.Equal("c8b01e99a6cc7916", PreviousFlows.DiscoveryBeforeDerive.Hash);
         Assert.Equal("fabaabb2eb82ff10", SoftwareFlows.ReviewOnAssignment.Hash);
+        Assert.Equal("daf95e36659622d6", SoftwareFlows.Merge.Hash);
+        // the merge flow as main shipped it before its hold
+        Assert.Equal("3ea9bf7b75a6e9f4", PreviousFlows.MergeBeforeHold.Hash);
+    }
+
+    /// <summary>The merge flow run's position once a person answered its hold with merge: at its gated merge's first visit.</summary>
+    private static FlowRunPosition PastTheHold(Flow merge)
+    {
+        FlowRunPosition start = Interpreter.Start(merge);
+        using JsonDocument answered = JsonDocument.Parse("""{"verdict":"done","systemStep":"wait-for-human","answer":"merge"}""");
+        FlowRunMove move = Interpreter.Decide(merge, start, answered);
+        Assert.Equal(new FlowRunMove.GoTo("gated-merge"), move);
+        return Interpreter.Apply(merge, start, (FlowRunMove.GoTo)move);
     }
 
     /// <summary>The visit cap on the merge's worktree step's transition to the rebase, which bounds the rebase laps.</summary>
@@ -351,7 +392,7 @@ public sealed class SoftwareFlowsTests
     {
         Flow merge = SoftwareFlows.Merge;
         int cap = SoftwareFlows.MergePendingCap;
-        FlowRunPosition position = Interpreter.Start(merge);
+        FlowRunPosition position = PastTheHold(merge);
         using JsonDocument pending = JsonDocument.Parse("""{"verdict":"pending"}""");
         using JsonDocument done = JsonDocument.Parse("""{"verdict":"done"}""");
 
