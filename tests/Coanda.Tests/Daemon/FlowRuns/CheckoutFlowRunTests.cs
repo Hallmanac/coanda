@@ -156,11 +156,12 @@ public sealed class CheckoutFlowRunTests
         executor.Open();
         FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, started.Id, "ended");
         Assert.Equal("carried-forward", ended.Outcome);
-        await FlowRunDriver.UntilAsync(() => !Directory.Exists(workPath), "the ended flow run's checkout is removed");
+        // git deletes the work path before the clone's entry for it, so wait for both to be gone
+        await FlowRunDriver.UntilAsync(
+            async () => !Directory.Exists(workPath)
+                && !ListedWorktree.Parse(await GitAsync(clone, "worktree", "list", "--porcelain")).Any(w => RealPath.Same(w.Path, workPath)),
+            "the ended flow run's checkout and the clone's entry for it are removed");
 
-        Assert.DoesNotContain(
-            ListedWorktree.Parse(await GitAsync(clone, "worktree", "list", "--porcelain")),
-            w => RealPath.Same(w.Path, workPath));
         Assert.Equal(string.Empty, await GitAsync(clone, "for-each-ref", "refs/heads/"));
         Assert.False((await TryGitAsync(clone, "config", "--get-regexp", @"^branch\.")).Succeeded, "no branch setting was written");
 
