@@ -607,7 +607,8 @@ a default:
   the parcel or flow run it names is on.
 - The chain of the flow run whose stream holds it, by the rule above: `flow_run_started`, which names the
   flow run's parcel, `step_started`, `agent_step_spawned`, `agent_step_session_opened`,
-  `agent_step_respawned`, `agent_step_answered`, `agent_step_usage_recorded`, `system_step_dispatched`,
+  `agent_step_respawned`, `agent_step_answered`, `agent_step_unanswered`, `agent_step_usage_recorded`,
+  `group_step_started`, `group_members_entered`, `group_joined`, `system_step_dispatched`,
   `system_step_completed`, `flow_run_paused`, `flow_run_resumed`, `flow_run_stopped`, and
   `flow_run_ended`.
 - `external_event_recorded`, in the stored external event's own stream, which may name a parcel without
