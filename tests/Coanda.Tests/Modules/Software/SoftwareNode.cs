@@ -249,11 +249,23 @@ internal sealed class SoftwareNode : IAsyncDisposable
         DispatchAnswer answer = await (module ?? Services.GetRequiredService<SoftwareModule>()).DispatchAsync(request, cancellationToken ?? None);
         return answer switch
         {
-            DispatchAnswer.Done done => new SystemStepAnswer.Done(JsonSerializer.SerializeToElement(done.Result, ModuleJson.Options)),
+            DispatchAnswer.Done done => Checked(step, JsonSerializer.SerializeToElement(done.Result, ModuleJson.Options)),
             DispatchAnswer.Paused paused => new SystemStepAnswer.Paused(paused.Reason, paused.Lever),
             DispatchAnswer.Running => new SystemStepAnswer.Running(),
             _ => throw new InvalidOperationException($"The module answered {answer.GetType().Name}."),
         };
+    }
+
+    /// <summary>
+    /// The done result <paramref name="result"/> of the step <paramref name="step"/>, once it meets the
+    /// result schema the hosted module describes for the step, as the core's system step path checks it
+    /// before it records the result; a test that reaches the module directly would otherwise skip that check.
+    /// </summary>
+    private SystemStepAnswer.Done Checked(string step, JsonElement result)
+    {
+        IReadOnlyList<string> refusals = Services.GetRequiredService<HostedModules>().RefusalsOf(SoftwareSteps.Module, step, result);
+        Assert.True(refusals.Count == 0, $"The result {result.GetRawText()} of step '{step}' fails its result schema: {string.Join("; ", refusals)}.");
+        return new SystemStepAnswer.Done(result);
     }
 
     /// <summary>
