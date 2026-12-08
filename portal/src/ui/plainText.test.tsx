@@ -49,12 +49,104 @@ const Controls = [
 // and the first, a letter's, and the last of the tag characters.
 const Invisible = ['\u200B', '\u2060', '\uFEFF', '\u{E0000}', '\u{E0041}', '\u{E007F}'];
 
+// The first and last code point of each range plain() marks, as [first, last].
+const Ranges: readonly (readonly [number, number])[] = [
+  [0x0000, 0x0008],
+  [0x000b, 0x000c],
+  [0x000e, 0x001f],
+  [0x007f, 0x009f],
+  [0x00ad, 0x00ad],
+  [0x034f, 0x034f],
+  [0x061c, 0x061c],
+  [0x115f, 0x1160],
+  [0x17b4, 0x17b5],
+  [0x180b, 0x180f],
+  [0x200b, 0x200b],
+  [0x200e, 0x200f],
+  [0x2028, 0x2029],
+  [0x202a, 0x202e],
+  [0x2060, 0x206f],
+  [0x3164, 0x3164],
+  [0xfe00, 0xfe0d],
+  [0xfeff, 0xfeff],
+  [0xffa0, 0xffa0],
+  [0xfff0, 0xfff8],
+  [0xfff9, 0xfffb],
+  [0x1bca0, 0x1bca3],
+  [0x1d173, 0x1d17a],
+  [0xe0000, 0xe0fff],
+];
+
+/** The mark plain() writes for a code point. */
+const mark = (point: number) => `[U+${point.toString(16).toUpperCase().padStart(4, '0')}]`;
+
 describe('plain', () => {
   it('marks every bidirectional control, zero-width character, and tag character by its code point and leaves other text as it is', () => {
     expect(plain(`a${Controls.join('')}b`)).toBe('a[U+061C][U+200E][U+200F][U+202A][U+202B][U+202C][U+202D][U+202E][U+2066][U+2067][U+2068][U+2069]b');
     expect(plain(`a${Invisible.join('')}b`)).toBe('a[U+200B][U+2060][U+FEFF][U+E0000][U+E0041][U+E007F]b');
     expect(plain('Plain text, with \u00e9 and \u{1F600}, stays.\nSo does a line break.')).toBe('Plain text, with \u00e9 and \u{1F600}, stays.\nSo does a line break.');
-    expect(plain('\u{E0080}')).toBe('\u{E0080}');
+    expect(plain('\u{E0080}')).toBe('[U+E0080]');
+  });
+
+  it('marks the first and last character of every range it names', () => {
+    for (const [first, last] of Ranges) {
+      for (const point of [first, last]) {
+        expect(plain(`a${String.fromCodePoint(point)}b`)).toBe(`a${mark(point)}b`);
+      }
+    }
+  });
+
+  it('marks nothing just outside a range it names but a neighbouring range', () => {
+    const marked = (point: number) => Ranges.some(([first, last]) => point >= first && point <= last);
+    for (const [first, last] of Ranges) {
+      for (const point of [first - 1, last + 1]) {
+        if (point === 0x000d || point < 0 || marked(point)) {
+          continue;
+        }
+
+        const character = String.fromCodePoint(point);
+        expect(plain(character)).toBe(character);
+      }
+    }
+  });
+
+  it('leaves alone the joiners and presentation selectors, a tab, a line feed, and a carriage return a line feed follows', () => {
+    const kept = 'a\u200Cb\u200Dc\u{1F469}\u200D\u{1F4BB}\u2764\uFE0E\u2764\uFE0F\td\ne\r\nf';
+    expect(plain(kept)).toBe(kept);
+  });
+
+  it('marks a carriage return no line feed directly follows', () => {
+    expect(plain('a\rb')).toBe('a[U+000D]b');
+    expect(plain('a\r')).toBe('a[U+000D]');
+    expect(plain('a\r\rb\n')).toBe('a[U+000D][U+000D]b\n');
+    expect(plain('a\r\r\nb')).toBe('a[U+000D]\r\nb');
+  });
+
+  it('marks exactly the Default_Ignorable_Code_Points the pinned toolchain knows but the four it leaves, the annotation characters, the separators, and the controls', () => {
+    const ignorable = /^\p{Default_Ignorable_Code_Point}$/u;
+    const control = /^\p{Cc}$/u;
+    const left = [0x200c, 0x200d, 0xfe0e, 0xfe0f];
+    const differ: string[] = [];
+    for (let point = 0; point <= 0x10ffff; point += 1) {
+      if (point >= 0xd800 && point <= 0xdfff) {
+        continue;
+      }
+
+      const character = String.fromCodePoint(point);
+      const expected = (ignorable.test(character) && !left.includes(point))
+        || (point >= 0xfff9 && point <= 0xfffb)
+        || point === 0x2028
+        || point === 0x2029
+        || (control.test(character) && point !== 0x0009 && point !== 0x000a);
+      if (expected !== (plain(character) !== character)) {
+        differ.push(mark(point));
+      }
+    }
+
+    expect(differ).toEqual([]);
+    for (const point of left) {
+      expect(ignorable.test(String.fromCodePoint(point))).toBe(true);
+    }
   });
 });
 
