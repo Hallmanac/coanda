@@ -1381,7 +1381,17 @@ derived; a person's stop at its gate closes the idea as concluded, and since a c
 again, that stop is final. Each derived task starts at
 refine, as does a task created directly. A derived task may be created with field values its entry
 carries, such as its objective and criteria, recorded in the same save that creates it and held to the
-rules a set-field is held to, so it can leave refine with no person typing them. A derived task may also
+rules a set-field is held to, so it can leave refine with no person typing them. The one exception is the
+tag field, the repository a task works in: an entry names it in a `repos` member beside its fields, never
+among them, and the derive-parcels step records it as a set of the type's tag field by its own principal,
+in the same save and after the other values, although the software module owns that field and a set-field
+by that principal is refused it. The step sets it only to names that are each exactly one of the project's
+repository names, compared ordinally, none given twice, and refuses the whole list otherwise through its
+`failed` route, naming the project's repositories. An entry that names none derives a task with no
+repository, in a project with several too; that a task names exactly one, and names one where there are
+several, is the software module's rule, held by its discovery agent's answer schema. A task that arrives
+naming none meets its first checkout as before: the only repository of a project with one is filled in, and
+in a project with several the checkout pauses for a person to name it. A derived task may also
 be created blocked by earlier tasks of the list it is derived from, so its build flow waits for them to
 complete, while the flow bound to refine, the stage it is created at, is not held back. Fields are gated: an
 objective and criteria to leave refine, a PR to leave build. The task type binds the refine flow at refine,
