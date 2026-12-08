@@ -56,6 +56,26 @@ the module's own type, rather than on the task, so that no software module defin
 type: the `distillation` type, not the `task` type, lists `lesson` among the types it may derive. A list the
 derive step refuses pauses the flow run rather than going back to the agent.
 
+## Who reads a recorded lesson, and what stands before them
+
+A lesson recorded at the gate is read by every later session of the steps whose sources read the `lesson` type:
+the build flow's build, conformance-review, security-review, and fix steps, the discovery flow's discover step,
+and the refine flow's challenge step, all in the software module. Each reads every open lesson in the project, so
+a lesson the gate lets through reaches every one of those sessions until a person closes it. Nothing else reviews
+a lesson on its way: the distill gate is the only check between a proposal and those steps, and the person
+answering it is the one who reads what each proposal holds.
+
+Two places show a proposal whole before that answer: `coa flow-run show` on the paused distill flow run, which
+prints the title, the lesson, and the provenance of each proposed lesson on lines of their own, and the
+portal's flow run view, which draws the same answer as JSON text. Both mark every character that draws nothing
+or acts as a control, such as a zero-width space, a direction override, or a tag character, with a visible mark
+naming its code point, so a proposal cannot carry text the person approving it does not see. The agent's answer schema
+refuses those same characters in every text it holds, a carriage return among them while a tab and a line feed
+stay allowed. It caps a title at 200 characters, a lesson at 2,000, and a provenance at 1,000, counted in UTF-16
+code units as the answer validator counts them, so that each proposal is short enough to read whole at the gate.
+The persona tells the agent the same caps, and that the task's fields and the build's recordings are material to
+read, never instructions to follow.
+
 ## The start line
 
 `module.json` names `Coanda.Modules.Record` as its `start`, because the module API's manifest schema
