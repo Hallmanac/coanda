@@ -1747,9 +1747,11 @@ under `/portal/` and nowhere else, with no fallback outside that prefix, since t
 the root and a page route there would collide with them on reload. A path that names a dot segment, its
 percent-encoded form, a backslash, or anything still encoded is refused with a client error before the
 file system is read, a link inside the directory is never followed, and when the directory is absent
-every path there answers with one sentence saying the portal is not installed. Every answer under
-`/portal/` carries the content security policy `default-src 'none'; script-src 'self'; style-src 'self';
-img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none';
+every path there answers with one sentence saying the portal is not installed. The code mint described
+below refuses with that same sentence and mints nothing while the directory is unset or absent, so
+`coa portal open` shows it and opens no browser, and no code is left live for a page that cannot use it. Every
+answer under `/portal/` carries the content security policy `default-src 'none'; script-src 'self';
+style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none';
 frame-ancestors 'none'`, with `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and
 `Cross-Origin-Resource-Policy: same-origin`.
 
@@ -1775,17 +1777,25 @@ expiry. The daemon keeps only the hash of a code or a session, in memory, and wr
 of either, to the store, its log, or any other file, so no portal session survives a restart. A session is
 accepted only in the request header, never from a query string, a cookie, or a body, and the daemon sets
 no cookie, so a foreign page has nothing to ride. `coa portal close` ends every live portal session, so
-each is refused on its next call. The mint and the close answer only the daemon token itself: an agent
-step's session token, a module token, and a portal session are each refused, so a session holding a shell
-cannot run `coa portal open` to trade the Agent role for an owner's browser session (decision 0edae497's
-reading of a person's act alone), and a portal session can neither mint its own successor nor outlive a
-close.
+each is refused on its next call, and removes every code not yet presented, so none can still be
+exchanged; a code already presented is kept, so a second presentation of it is still told apart and
+logged. The mint and the close answer only the daemon token itself, and the mint checks that before it
+checks the portal's directory: an agent step's session token, a module token, and a portal session are
+each refused, so a step that calls `coa` with the session token it was given cannot trade the Agent role
+for an owner's browser session (decision 0edae497's reading of a person's act alone), and a portal session
+can neither mint its own successor nor outlive a close. That refusal does not hold against a step that
+holds a shell. The tool guard judges only the paths a call names, not the files a process the call starts
+reads for itself, and such a step runs as the node owner's OS user, so it can read the daemon token as any
+process of that user can. The boundary against it is the OS user, as section 14.5 says of a module and the
+daemon token. A confined session, which has no shell and no session token, is unaffected.
 
 The code reaches the browser through the arguments of the system's opener (`open` on macOS, `xdg-open`
 elsewhere on Unix, the shell on Windows), which another local user can read for the moment it runs. That
 is accepted on a node one person uses, because the code works once and only within a minute of its mint:
 a code read and spent by someone else first leaves the owner's own exchange refused, and that second
-presentation is logged, so the owner sees it fail and runs `coa portal open` again.
+presentation is logged. A refused exchange may therefore mean someone else holds a session, so its answer
+tells the owner to run `coa portal close`, which ends every session, the other holder's included, and
+then `coa portal open` for a fresh code.
 
 A call holding a portal session acts as the node's owner, and its `X-Coanda-Principal` header is not read,
 as it is not read for an agent step's session token. What a portal session may call is decided per endpoint
