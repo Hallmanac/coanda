@@ -68,6 +68,11 @@ public sealed class UnwrittenFollowsTests
 
         Assert.Equal([Source.Name, AfterSource.Name, AfterSourceToo.Name], await FlowNamesAsync(again, parcelId));
         IDocumentStore store = second.Services.GetRequiredService<IDocumentStore>();
+
+        // The loop deletes the kept follows only after it starts the follower, so the follower's start does not order it.
+        await FlowRunDriver.UntilAsync(
+            async () => await KeptAsync(store, parcelId) is null && await QueueAsync(store, parcelId) is null,
+            "the parcel keeps no unwritten follows and has no follow queue");
         Assert.Null(await KeptAsync(store, parcelId));
         Assert.Null(await QueueAsync(store, parcelId));
         await second.StopAsync(None);
@@ -148,7 +153,11 @@ public sealed class UnwrittenFollowsTests
 
         Assert.Equal([Source.Name, AfterSource.Name, AfterSourceToo.Name, CloseAfter.Name], await FlowNamesAsync(again, parcelId));
         Assert.Equal("closed", (await ParcelAsync(again, parcelId)).Stage);
-        Assert.Null(await QueueAsync(second.Services.GetRequiredService<IDocumentStore>(), parcelId));
+
+        // The loop deletes the follow queue only after it starts the last follower, which its end does not order.
+        IDocumentStore restarted = second.Services.GetRequiredService<IDocumentStore>();
+        await FlowRunDriver.UntilAsync(async () => await QueueAsync(restarted, parcelId) is null, "the parcel has no follow queue");
+        Assert.Null(await QueueAsync(restarted, parcelId));
         await second.StopAsync(None);
     }
 
