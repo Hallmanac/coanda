@@ -189,8 +189,10 @@ coa parcel set <id> objective --project coanda --text "<what it should do>"
 coa parcel set <id> criteria --project coanda --item "<how to tell it is done>"
 ```
 
-Leave it at refine. Do not move it to build here: the move belongs to the machine that holds the
-claim. The daemon pushes it within 15 seconds.
+Adding the task starts a refine flow run on the owner's node, since the task type binds the refine flow
+at refine and the task is unclaimed and the owner's own. Leave that run alone, and leave the task at
+refine. Do not move it to build here: the move belongs to the machine that holds the claim. The daemon
+pushes the task and the run within 15 seconds.
 
 ### 7. On the Windows machine: name this node's profiles for the project **(person at Windows)**
 
@@ -221,11 +223,21 @@ Recorded this node's claim on parcel <id>; this node holds it.
 When it says the claim is not yet held, it names why (a push or a fetch that failed, usually); run
 the same command again once that is fixed. Go on only once it reports held.
 
+Once the owner's node imports the claim, it stops the refine flow run it started on the task, with a
+reason naming this node as the winner, and pushes the stop. This node starts no refine flow run of its
+own for the task's creation.
+
 ### 9. On the Windows machine: move the task to build **(person at Windows)**
 
 ```
 coa parcel move <id> build --project coanda
 ```
+
+Until the owner's node's stop of its refine flow run has reached this node, the move is refused, because
+that run is still live in this node's record and only a live flow run moves its parcel. Check with
+`coa flow-run list --parcel <id> --project coanda`: once the refine flow run shows as stopped, run the
+move again. This node fetches every 15 seconds, so the stop arrives within about half a minute of the
+owner's node importing the claim.
 
 The move starts the build flow run on the Windows machine, which holds the parcel. Follow it with
 `coa flow-run list --parcel <id> --project coanda` and `coa flow-run show <flow-run-id> --project coanda`.
@@ -233,14 +245,15 @@ It ends with the outcome `pr-opened`, and `coa parcel show <id> --project coanda
 request in the task's `pull-request` field. A flow run that pauses names its reason and the lever
 that resumes it; fix the cause and run `coa flow-run resume <flow-run-id> --project coanda`.
 
-### 10. On the owner's node: confirm it started nothing
+### 10. On the owner's node: confirm it started nothing more
 
 ```
 coa flow-run list --parcel <id> --project coanda
 ```
 
-It lists the Windows machine's flow run, imported from its ledger, and no flow run the owner's node
-started: the owner's node does not hold the parcel, so its trigger loop starts nothing on it.
+It lists the refine flow run the owner's node started when the task was added, stopped since the
+claim, and the Windows machine's build flow run, imported from its ledger. The owner's node started
+nothing after the claim: it does not hold the parcel, so its trigger loop starts nothing on it.
 
 ## Afterwards
 

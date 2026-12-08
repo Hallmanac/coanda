@@ -224,10 +224,29 @@ is refused, because only the live flow run moves the task. The gate and the move
 are two decisions: the answer says the check is over, and the move says the task is ready to build, which
 the person may decide only after revising it further. A field changed after `finish` is not checked again.
 
-No stage binds the flow: a task created by hand holds no field yet, and a run at creation would answer
-`not-ready` every time, so a person starts it with `coa flow start refine --parcel <id>` once the task is
-written. The refine agent and the challenger name the discovery agent's model and effort, since each reads
-a checkout in depth and answers once.
+The task type binds the flow at `refine`, the stage a task is created at, so a task's creation starts it on
+the node that recorded the creation, with no `coa flow start` typed by anyone. Blocked-by relations do not
+hold it back: a task's blockers hold back only the build flow its later move to build starts, so a task
+derived blocked by another still open is refined at once beside it. A creation another node recorded
+starts nothing here unless this node holds the task, and a creation the trigger loop reads only after the
+task has moved on starts nothing either, so the build flow its move to build binds still starts. A task
+created under an earlier version of the task type, which bound no flow at `refine`, keeps that version and
+starts nothing at creation, and a person still starts the flow on it by hand with
+`coa flow start refine --parcel <id>`; a node that does not hold this version of the type logs a warning
+and starts nothing for the entry, so rebuild a project's nodes together, as for any module release.
+
+A task a person adds with `coa parcel add` carries no objective and no criteria at creation, so its refine
+flow run answers `not-ready` and pauses at `decide` rather than ending unseen. To check it again, the person
+writes the fields with `coa parcel set` and gives the person's step its re-check answer
+(`coa flow-run resume <run> --answer recheck`). The task can be moved to build only after the person's
+ending answer, `finish`, has ended the run, since a move is refused while the run is live. A script or
+window that adds a task and moves it straight to build must end the run first in the same way.
+
+A pursue at the discovery flow's gate starts one confined refine session per derived task at once, up to
+the derive step's limit of 50 tasks per answer. Each run that pauses raises an attention entry, and the
+courier sends the entries not yet sent in one message under its hourly cap (below), so a pursue of many
+tasks reaches the window in a few messages rather than one per task. The refine agent and the challenger
+name the discovery agent's model and effort, since each reads a checkout in depth and answers once.
 
 The recheck answer's visit cap is 2, so a person may ask for two rechecks in one run, and a run passes
 through the refine step at most three times; a task that needs more revision than that is better served

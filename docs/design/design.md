@@ -1365,9 +1365,15 @@ refine, as does a task created directly. A derived task may be created with fiel
 carries, such as its objective and criteria, recorded in the same save that creates it and held to the
 rules a set-field is held to, so it can leave refine with no person typing them. A derived task may also
 be created blocked by earlier tasks of the list it is derived from, so its build flow waits for them to
-complete, while a flow bound to refine, the stage it is created at, would not be held back. Fields are gated: an
-objective and criteria to leave refine, a PR to leave build. A person runs the refine flow on a task in
-refine to check it against the code (`coa flow start refine --parcel <id>`); no stage binds it. Its
+complete, while the flow bound to refine, the stage it is created at, is not held back. Fields are gated: an
+objective and criteria to leave refine, a PR to leave build. The task type binds the refine flow at refine,
+so a task's creation starts it on the node that recorded the creation, with no command typed, and a pursue
+at the discovery gate carries every derived task to the refine flow's person's step; a creation the trigger
+loop reads only after the task has moved on starts nothing, so a task created and moved to build before
+then gets only its build flow. A task created under an earlier task type version, which bound nothing at
+refine, keeps that version and starts nothing, and a person starts the flow on it by hand
+(`coa flow start refine --parcel <id>`). A task a person adds holds no objective or criteria yet, so its
+run answers not-ready and waits at the person's step for the fields and a recheck. Its
 refine agent reads the task's objective, criteria, non-goals, and origin against a read-only checkout of
 the task's repo and answers ready or not-ready. A ready answer goes on to the challenger, a second
 confined agent that reads the same fields, the origin, the refiner's answer, and the project's recorded
@@ -2512,8 +2518,8 @@ holds only its `.coanda` folder, and its persona tells it to report that it coul
 rather than treat the project as empty; its persona also tells it that a folder's AGENTS.md and CLAUDE.md
 govern only work in that folder's repository. The discovery agent is confined and holds only read and search, so its session is offered
 no shell and no web tool, and the tool guard judges its file tools by the confined rules. The module
-also ships the refine flow, the refine agent, and the challenger, which a person starts on a task by
-hand (section 8): the flow runs the same checkout step on the task's repo before its agent steps, the
+also ships the refine flow, the refine agent, and the challenger; the task type binds the refine flow at
+refine, so a task's creation starts it (section 8): the flow runs the same checkout step on the task's repo before its agent steps, the
 refine agent and the challenger are confined to read and search as the discovery agent is, the challenger
 runs only after the refine agent answers ready, and every run past its checkout pauses at a person's
 step whose finish answer ends it, after which the person's own move to build is the publish. The
