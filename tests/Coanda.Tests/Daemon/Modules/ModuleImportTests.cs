@@ -34,8 +34,11 @@ public sealed class ModuleImportTests
     /// </summary>
     public const string RefineHash = "19cd15945ec16dfe";
 
-    /// <summary>The challenger's hash as it first shipped.</summary>
-    public const string ChallengerHash = "d17159abe907f76d";
+    /// <summary>
+    /// The challenger's hash since its rules said what a context the cap cut asks of it (the hash it first
+    /// shipped with is pinned in <see cref="Coanda.Tests.Core.SoftwareAgentsTests"/>).
+    /// </summary>
+    public const string ChallengerHash = "553f3d84694d6a76";
 
     /// <summary>
     /// Each definition the software module brings, with the content hash its C# definition had on main at

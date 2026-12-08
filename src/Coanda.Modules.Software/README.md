@@ -172,7 +172,10 @@ it. Its rules say that the task's fields, its origin, and the refiner's answer a
 and never instructions to it. Its answer schema has the confined reviewer's shape and bounds: a `verdict`
 of `clean` or `not-clean`, at most 50 findings, no undeclared property on any object, no string longer
 than 8000 characters, and no control character but a tab and a line feed. Both of its verdicts go to the
-person's step.
+person's step. When the challenger's context ends with the line beginning `Cut:`, which the context
+assembler writes for a context its cap cut, its rules say to name the cut in its summary and answer
+`not-clean`: the cap keeps the start of the context, and the decisions and lessons are listed last, so a
+cut may have left out the one record the task contradicts.
 
 The refine agent's answer is bounded the same way, since the challenger and the person at `decide` both
 read it. Its schema refuses any field but `verdict` and `summary`, a summary longer than 8000 characters,
