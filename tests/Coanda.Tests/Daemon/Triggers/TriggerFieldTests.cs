@@ -208,6 +208,37 @@ public sealed class TriggerFieldTests
     }
 
     [Fact]
+    public async Task An_event_carrying_its_title_field_with_no_value_is_refused_and_creates_nothing()
+    {
+        using var temp = new TemporaryHome();
+        await SeedAsync(temp, async seeded =>
+        {
+            await TriggerAsync(seeded.Store, Creating("titled", "opened", Fields()));
+            Dictionary<string, string> valueless = JsonSerializer.Deserialize<Dictionary<string, string>>("""{"title":null}""")
+                ?? throw new InvalidOperationException("No fields.");
+            await seeded.RecordAsync("opened", valueless);
+            await seeded.RecordAsync("opened", Fields(("title", "Accepted")));
+            await MarkAsync(seeded.Store, "Marker");
+        });
+
+        var logs = new RecordingLogger();
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { LoggerProvider = logs }, None);
+        using var client = new DaemonClient(temp.Home);
+        await ParcelTitledAsync(client, "Marker");
+
+        ParcelView accepted = Assert.Single(await CreatedAsync(client));
+        Assert.Equal("Accepted", accepted.Title);
+        Assert.Single(logs.Entries, entry => entry.Level == LogLevel.Warning
+            && entry.Message.Contains("trigger:project:alpha/titled", StringComparison.Ordinal)
+            && entry.Message.Contains("was refused", StringComparison.Ordinal)
+            && entry.Message.Contains("It titles its parcel with the field 'title', which external event", StringComparison.Ordinal)
+            && entry.Message.Contains("carries with no value, so no parcel was created.", StringComparison.Ordinal));
+        Assert.DoesNotContain(logs.Entries, entry => entry.Level >= LogLevel.Error
+            && entry.Message.Contains("trigger:project:alpha/titled", StringComparison.Ordinal));
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
     public async Task A_field_the_type_does_not_declare_as_spelled_or_a_module_owns_creates_nothing_and_the_refusal_says_so()
     {
         using var temp = new TemporaryHome();
