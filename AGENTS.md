@@ -103,11 +103,18 @@ code, and `decisions.md` in its worktree carries the binding rules.
   is a file-based app a person runs with `dotnet run --file` to import a project's rendered hall9k decisions
   and lessons through `coa`; the project file keeps it out of the module's compilation and output, and
   `tests/Coanda.Tests/Modules/RecordModule/ImportScriptTests.cs` runs it.
+- `src/Coanda.Modules.Evals`: the evals module, which has no code of its own: a `module.json` named `evals`
+  and a `definitions` folder holding the `evaluation` parcel type, the confined `judge` agent, and the `judge`
+  flow, and no trigger, copied to `modules/evals/` beside `coa`. The executable composes it as the SDK's stock
+  module, and it stays off for a project until an owner switches it on. The judge flow, started on an
+  evaluation whose `flow-run` and `step` fields name a finished flow run of the same project and one of its
+  agent steps, gives the judge that step's kept prompt and transcript through a session source and writes its
+  score and rationale into the evaluation's fields with the core's set-field step.
 - `schemas/module/v1`: the module API's JSON schemas, with `index.json` naming each call's documents.
 - `src/Coanda.Cli`: the `coa` executable, thin; also hosts the daemon under `coa daemon`, and is the
   only project that references a module: `ModuleComposition.cs` builds the software module, gives it
-  its options, composes the record module as a stock module, and hands both to the daemon with the
-  modules a new project is switched on for.
+  its options, composes the record and evals modules as stock modules, and hands all three to the daemon
+  with the modules a new project is switched on for.
   `tests/Coanda.Tests/ProjectReferenceTests.cs` holds every project to its allowed references.
 - `tests/Coanda.Tests`: unit tests. No test creates a branch or touches GitHub.
 - `portal/`: the portal's page, a React and TypeScript package with its own `package-lock.json` and an `.npmrc`

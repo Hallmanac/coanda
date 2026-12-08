@@ -478,10 +478,11 @@ recorded: the daemon switches that project on for the listed modules at start. A
 are already recorded keeps them, whatever the list says; `coa project module` changes them.
 
 Every name in the list must be a module the starting daemon hosts. A name it does not host stops the
-start, and the refusal lists the modules it does host. `coa daemon run` hosts the software module
-and the record module today, so a node starts with a list naming either or both of them, or with `[]`.
+start, and the refusal lists the modules it does host. `coa daemon run` hosts the software, record,
+and evals modules today, so a node starts with a list naming any of them, or with `[]`.
 Leaving the list out means `["software"]`, so the record module, which ships the `decision` and
-`lesson` parcel types, is off for a new project unless the list names it or `coa project module`
+`lesson` parcel types, and the evals module, which ships the `evaluation` parcel type and the `judge`
+agent and flow, are each off for a new project unless the list names it or `coa project module`
 switches it on.
 
 `coa project add` sends only the settings given with `--setting`, by the names each module declares.
