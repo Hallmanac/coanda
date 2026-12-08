@@ -10,6 +10,11 @@ values alone. It sits beside `module.json` rather than inside `definitions/`, be
 importer reads every file in a kind folder as a definition and refuses any other file there, and the
 build copies only `module.json` and the JSON under `definitions/` to `modules/record/`.
 
+The module named `record` is not the `coa record export` and `coa record rebuild` commands. Those commands
+write the node's whole event record to a file and rebuild the database from such a file; they belong to `coa`
+itself, work whether or not this module is switched on for any project, and neither read nor write the
+`decision` and `lesson` parcels this module defines except as events like any other.
+
 ## Why a recorded decision or lesson is not closed
 
 A decision or lesson in force sits in `recorded`, a live stage, and not in the terminal stage. A step's
