@@ -14,6 +14,7 @@ using Coanda.Daemon.Api;
 using Coanda.Daemon.Api.Endpoints;
 using Coanda.Daemon.Executors;
 using Coanda.Daemon.FlowRuns;
+using Coanda.Daemon.Parcels;
 using Coanda.Daemon.Store;
 using Fisher;
 using JasperFx.Events.Documents;
@@ -361,6 +362,42 @@ public sealed class SessionPrincipalTests
         await FlowRunDriver.StopAsync(owner, Project, flowRun.Id, "Not needed any more.");
         Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(daemon, second, HttpMethod.Get, $"/flow-runs?project={Project}", null));
 
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_move_or_field_set_whose_token_resolved_before_its_launch_ended_is_refused_on_its_own_parcel_and_records_nothing()
+    {
+        using var temp = new TemporaryHome();
+        var executor = new GatedExecutor(BuildScript());
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
+        await RegisteredProjects.AddAsync(daemon, Project, None);
+        await PublishSingleAsync(daemon, Project);
+        using var owner = new DaemonClient(temp.Home, sessionToken: null);
+        FlowRunView flowRun = await StartSingleAsync(owner, Project, "Ended before it wrote");
+        await executor.Collecting.WaitAsync(Patience);
+
+        Principal early = await daemon.Services.GetRequiredService<SessionTokens>().ResolveAsync(AccessOf(executor, flowRun.Id).Token, None)
+            ?? throw new InvalidOperationException("The launch's token did not resolve while it ran.");
+        await FlowRunDriver.PauseAsync(owner, Project, flowRun.Id, "A person pauses it.");
+
+        // Each write names the session's own parcel, so only the ended launch refuses it.
+        ParcelService parcels = daemon.Services.GetRequiredService<ParcelService>();
+        string ended = $"A session's principal records only on flow run {Ids.Short(flowRun.Id)} in project '{Project}'*; that launch has ended, so it records nothing more.";
+        Func<Task>[] writes =
+        [
+            () => parcels.MoveAsync(early, Project, flowRun.ParcelId, "paused", None),
+            () => parcels.SetFieldAsync(early, Project, flowRun.ParcelId, "objective", FieldValue.OfText("Too late."), None),
+        ];
+        foreach (Func<Task> write in writes)
+        {
+            int recorded = (await EventsAsync(daemon, Project, flowRun.ParcelId)).Count;
+            DomainException refused = await Assert.ThrowsAsync<DomainException>(write);
+            Assert.Matches(WildcardPattern.ToRegex(ended), refused.Message);
+            Assert.Equal(recorded, (await EventsAsync(daemon, Project, flowRun.ParcelId)).Count);
+        }
+
+        await FlowRunDriver.UntilAsync(() => executor.Inner.Stops.Count == 1, "the paused agent step's session is stopped");
         await daemon.StopAsync(None);
     }
 
