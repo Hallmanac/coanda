@@ -591,7 +591,7 @@ public sealed class DaemonSeedingTests
                 ("reviewer-conformance", 1, "71a385135f95cdac"),
                 ("fix", 1, "0baad9fa364f3d0a"),
                 // the refine agent, the window, the confined reviewer, and the challenger, which the store did not hold, as their first versions
-                ("refine", 1, "6d6d2cefd88acea0"),
+                ("refine", 1, Coanda.Tests.Daemon.Modules.ModuleImportTests.RefineHash),
                 ("window", 1, "c72aa8e2c6021fb7"),
                 ("reviewer-assigned", 1, "fd3f81be2003cf3e"),
                 ("challenger", 1, Coanda.Tests.Daemon.Modules.ModuleImportTests.ChallengerHash),

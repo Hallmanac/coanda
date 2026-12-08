@@ -174,6 +174,12 @@ of `clean` or `not-clean`, at most 50 findings, no undeclared property on any ob
 than 8000 characters, and no control character but a tab and a line feed. Both of its verdicts go to the
 person's step.
 
+The refine agent's answer is bounded the same way, since the challenger and the person at `decide` both
+read it. Its schema refuses any field but `verdict` and `summary`, a summary longer than 8000 characters,
+and any control character in the summary but a tab and a line feed, and it still refuses a blank summary.
+The not-blank pattern and the control-character pattern are two patterns under `allOf` rather than one
+merged expression.
+
 No transition of the refine or challenge step ends the flow run, so every run that gets past its checkout
 pauses at `decide`, a `wait-for-human` step that attention lists, whatever the verdicts were. No refine
 run ends unseen. The step takes two answers. `finish` ends the flow run with the flow's outcome, `refined`,
