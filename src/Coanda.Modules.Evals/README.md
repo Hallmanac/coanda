@@ -48,14 +48,16 @@ firing while the evals module stays on, for example by filtering on a flow name 
 The hourly count is kept by the trigger's name across scopes, so a project's trigger of the same name shares the
 shipped trigger's count, and the cap read against it is the project trigger's own.
 
-An automatic judge on every build is a cost the owner opts into by switching the evals module on for a project.
-The module stays off for a new project unless the node's configuration names it, and switching it off stops the
-trigger, since a module's trigger fires only in a project the module is on for.
+An automatic judge of a sample of builds is a cost the owner opts into by switching the evals module on for a
+project. Each automatic judge writes a rationale that is kept for good on the project's ledger and on any remote
+that carries it, which may be public, and no person chooses which build's transcript is judged: the trigger picks
+the first build to end in each hour. The module stays off for a new project unless the node's configuration names
+it, and switching it off stops the trigger, since a module's trigger fires only in a project the module is on for.
 
 ## Why the trigger names another module's flow
 
-The module's own definitions name no type, flow, or agent of another module. The trigger is the one exception,
-which the project's design allows: a module's definition may name another module's type through a trigger. Its
-`flow` filter value and its fixed `step` value are text matched by name when a flow run ends, not references the
-importer resolves, so with no flow named `build` in a project the trigger never fires. It names no step of the
-judge flow.
+The module's own definitions name no type, flow, or agent of another module, and the trigger names none either in
+the sense the importer checks. Its `flow` filter value and its fixed `step` value are names matched as text when a
+flow run ends, which the importer does not resolve, so with no flow named `build` in a project the trigger never
+fires. The record module's `distill-on-build-end` trigger already follows the `build` flow the same way. The
+trigger names no step of the judge flow.

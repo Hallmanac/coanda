@@ -482,7 +482,8 @@ start, and the refusal lists the modules it does host. `coa daemon run` hosts th
 and evals modules today, so a node starts with a list naming any of them, or with `[]`.
 Leaving the list out means `["software"]`, so the record module, which ships the `decision` and
 `lesson` parcel types, and the evals module, which ships the `evaluation` parcel type, the `judge`
-agent and flow, and the `judge-on-end` trigger that judges the end of each `build` flow run, are each
+agent and flow, and the `judge-on-end` trigger, which judges at most one `build` flow run end an hour
+in a project (a ceiling of about 24 a day, as `src/Coanda.Modules.Evals/README.md` explains), are each
 off for a new project unless the list names it or `coa project module` switches it on. Before
 switching the evals module on, know that every rationale the judge writes is kept for good on the
 project's ledger and on any remote that carries it, which may be public.
