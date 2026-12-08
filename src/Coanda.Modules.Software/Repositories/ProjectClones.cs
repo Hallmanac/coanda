@@ -1082,30 +1082,34 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
         git.RunAsync(Git.Against(clone, "config", PushedKeyOf(branch), head), cancellationToken);
 
     /// <summary>
-    /// Removes the worktree at <paramref name="workPath"/>, the work path the core gives the flow run
-    /// <paramref name="flowRunId"/>, from whichever of the project's clones lists it, any uncommitted
-    /// changes in it included, logging the paths of the changes it discards; the branch and its commits
-    /// stay in the clone. A project with no clones, or whose clones do not list the path, is left alone.
-    /// Returns whether a worktree was removed. A failing git command in one clone does not keep the others
-    /// from being looked at. Once they all have been, a failure is logged and passed over when the worktree
-    /// was removed from another clone, since a path is one clone's worktree at most; otherwise the first
-    /// failure is thrown as the <see cref="GitCommandException"/> it was, because the worktree may be in
-    /// the clone that failed.
+    /// Removes every worktree of the flow run <paramref name="flowRunId"/> from whichever of the project's
+    /// clones lists it: one at <paramref name="workPath"/>, the work path the core gives the flow run, and
+    /// one directly under it, as the checkout step makes one per repo in a project with several
+    /// (<see cref="AtOrDirectlyUnder"/>). Any uncommitted changes in one are removed with it, logging the
+    /// paths of the changes it discards; a branch and its commits stay in the clone. A worktree anywhere
+    /// else, the work path's parent or a folder two below it included, is left alone, as is a project with
+    /// no clones, or whose clones list none of the flow run's. Returns whether a worktree was removed. A
+    /// failing git command in one clone does not keep the others from being looked at. Once they all have
+    /// been, a failure is logged and passed over when the worktree at the work path itself was removed from
+    /// another clone, since that path is one clone's worktree at most and no folder under it can be another
+    /// clone's; otherwise the first failure is thrown as the <see cref="GitCommandException"/> it was,
+    /// because a worktree of the flow run may be in the clone that failed.
     /// </summary>
     public async Task<bool> RemoveAsync(string project, Guid flowRunId, string workPath, CancellationToken cancellationToken)
     {
         bool removed = false;
+        bool removedWorkPath = false;
         GitCommandException? failed = null;
         foreach (string clone in ClonesOf(project))
         {
             try
             {
                 using Held held = await LockAsync(clone, cancellationToken);
-                ListedWorktree? entry = (await ListAsync(clone, cancellationToken)).FirstOrDefault(w => !w.Bare && RealPath.Same(w.Path, workPath));
-                if (entry is not null)
+                foreach (ListedWorktree entry in (await ListAsync(clone, cancellationToken)).Where(w => !w.Bare && AtOrDirectlyUnder(w.Path, workPath)))
                 {
                     await DiscardAsync(clone, entry, flowRunId, cancellationToken);
                     removed = true;
+                    removedWorkPath |= RealPath.Same(entry.Path, workPath);
                 }
             }
             catch (GitCommandException failure)
@@ -1114,7 +1118,7 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
             }
         }
 
-        if (failed is not null && !removed)
+        if (failed is not null && !removedWorkPath)
         {
             ExceptionDispatchInfo.Throw(failed);
         }
@@ -1132,10 +1136,11 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
     /// <c>git worktree repair</c> from the clone at its current path, so a worktree whose clone the core
     /// moved points at it again; a worktree no flow run cut is repaired too. A clone's repairs all run
     /// before anything else touches its worktrees. Then removes, as <see cref="RemoveAsync"/> does, every
-    /// worktree a clone lists whose path is the work path the core gives a flow run that has ended or been
-    /// stopped, which <paramref name="finalWorkPath"/> answers with, given the project and the flow run the
-    /// path's last segment names, and answers null for a flow run that is live or that the core does not
-    /// hold. A listed path that is not that flow run's work path, the clone's own included, is left alone. A
+    /// worktree a clone lists whose path, or whose path's parent, is the work path the core gives a flow run
+    /// that has ended or been stopped, which <paramref name="finalWorkPath"/> answers with, given the project
+    /// and the flow run that path's last segment names, and answers null for a flow run that is live or that
+    /// the core does not hold. A listed path that is neither that flow run's work path nor directly under it,
+    /// the clone's own included, is left alone. A
     /// clone whose worktrees cannot be listed, a worktree that cannot be repaired, and a worktree that
     /// cannot be removed are each logged and passed over; the next start tries again.
     /// </summary>
@@ -1182,12 +1187,9 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
             await RepairAsync(clone, entry.Path, cancellationToken);
         }
 
-        foreach (ListedWorktree entry in entries)
+        foreach (ListedWorktree entry in entries.Where(e => !e.Bare))
         {
-            if (entry.Bare
-                || FlowRunNamedBy(entry.Path) is not Guid flowRunId
-                || await finalWorkPath(project, flowRunId, cancellationToken) is not { } workPath
-                || !RealPath.Same(entry.Path, workPath))
+            if (await FinalFlowRunOfAsync(project, entry.Path, finalWorkPath, cancellationToken) is not Guid flowRunId)
             {
                 continue;
             }
@@ -1237,6 +1239,37 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
             ? [.. Directory.EnumerateDirectories(repos).Where(d => !Path.GetFileName(d).StartsWith('.')).Order(StringComparer.Ordinal)]
             : [];
     }
+
+    /// <summary>
+    /// The ended or stopped flow run a worktree listed at <paramref name="path"/> belongs to, or null when it
+    /// belongs to none: the flow run the path's last segment names when the path is that flow run's work
+    /// path as <paramref name="finalWorkPath"/> gives it, or else the one its parent's last segment names
+    /// when the parent is that flow run's work path.
+    /// </summary>
+    private static async Task<Guid?> FinalFlowRunOfAsync(
+        string project, string path, Func<string, Guid, CancellationToken, Task<string?>> finalWorkPath, CancellationToken cancellationToken)
+    {
+        string trimmed = Path.TrimEndingDirectorySeparator(path);
+        foreach (string candidate in new[] { trimmed, Path.GetDirectoryName(trimmed) }.OfType<string>())
+        {
+            if (FlowRunNamedBy(candidate) is Guid flowRunId
+                && await finalWorkPath(project, flowRunId, cancellationToken) is { } workPath
+                && RealPath.Same(candidate, workPath))
+            {
+                return flowRunId;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="path"/> is <paramref name="workPath"/> itself or a folder directly in it,
+    /// where a flow run's worktrees are: its one checkout, or one per repo in a project with several.
+    /// </summary>
+    private static bool AtOrDirectlyUnder(string path, string workPath) =>
+        RealPath.Same(path, workPath)
+        || (Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(path)) is { } parent && RealPath.Same(parent, workPath));
 
     /// <summary>
     /// The flow run whose id is the last segment of <paramref name="path"/>, or null when it names none. It
