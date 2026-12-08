@@ -104,6 +104,9 @@ public static class SoftwareDescribe
                     "head": { "type": "string", "minLength": 1 }
                     """),
                 Result(SoftwareSteps.Checkout, Results.DoneVerdict, """
+                    "heads": { "type": "object", "minProperties": 2, "additionalProperties": { "type": "string", "minLength": 1 } }
+                    """),
+                Result(SoftwareSteps.Checkout, Results.DoneVerdict, """
                     "reason": { "type": "string", "minLength": 1 }
                     """))),
             new StepDescription(SoftwareSteps.PullRequestDiff, NoArguments, Result(SoftwareSteps.PullRequestDiff, Results.DoneVerdict, """

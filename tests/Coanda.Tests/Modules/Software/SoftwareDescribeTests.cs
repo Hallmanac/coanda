@@ -104,7 +104,12 @@ public sealed class SoftwareDescribeTests
     [InlineData("""{ "verdict": "failed", "systemStep": "software/checkout", "head": "abc" }""", false)]
     [InlineData("""{ "verdict": "done", "systemStep": "software/checkout", "reason": "project 'p' has 0 repos" }""", true)]
     [InlineData("""{ "verdict": "done", "systemStep": "software/checkout", "head": "abc", "reason": "both" }""", false)]
-    public async Task The_checkout_result_names_the_commit_it_checked_out_and_no_branch_or_the_reason_it_made_none(string result, bool accepted)
+    [InlineData("""{ "verdict": "done", "systemStep": "software/checkout", "heads": { "api": "abc", "web": "def" } }""", true)]
+    [InlineData("""{ "verdict": "done", "systemStep": "software/checkout", "heads": { "api": "abc" } }""", false)]
+    [InlineData("""{ "verdict": "done", "systemStep": "software/checkout", "heads": { "api": "abc", "web": "" } }""", false)]
+    [InlineData("""{ "verdict": "done", "systemStep": "software/checkout", "heads": { "api": "abc", "web": 7 } }""", false)]
+    [InlineData("""{ "verdict": "done", "systemStep": "software/checkout", "heads": { "api": "abc", "web": "def" }, "head": "abc" }""", false)]
+    public async Task The_checkout_result_names_the_commit_it_checked_out_or_each_repos_commit_and_no_branch_or_the_reason_it_made_none(string result, bool accepted)
     {
         StepDescription described = SoftwareDescribe.Answer.Steps.Single(s => s.Name == SoftwareSteps.Checkout);
         JsonSchema schema = await JsonSchema.FromJsonAsync(described.ResultSchema.GetRawText(), None);
