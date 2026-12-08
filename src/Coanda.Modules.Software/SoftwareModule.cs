@@ -198,10 +198,22 @@ public sealed class SoftwareModule : IModule, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await baseMoves.DisposeAsync();
-        await reviewRequests.DisposeAsync();
-        starting.Dispose();
-        await services.DisposeAsync();
+        try
+        {
+            await baseMoves.DisposeAsync();
+        }
+        finally
+        {
+            try
+            {
+                await reviewRequests.DisposeAsync();
+            }
+            finally
+            {
+                starting.Dispose();
+                await services.DisposeAsync();
+            }
+        }
     }
 
     private async Task RemoveWorktreeAsync(string project, Guid flowRunId, CancellationToken cancellationToken)
