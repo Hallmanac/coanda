@@ -72,21 +72,24 @@ public sealed class ReviewRequestedTriggerTests
     }
 
     [Fact]
-    public async Task No_request_creates_anything_while_the_setting_is_absent_or_empty()
+    public async Task No_request_is_read_from_GitHub_or_creates_anything_while_the_setting_is_absent_or_empty()
     {
         var github = new FakeGitHub();
         Script(github, Open(51, Listed));
         await using SoftwareNode node = await SoftwareNode.StartAsync(github: github, reviewRequestInterval: Interval);
         using var client = new DaemonClient(node.Home);
 
-        // The checks read the request and its requester, and record nothing for it.
-        await ChecksAsync(node, 3);
-        Assert.Contains(github.Requests, r => r.IsIssueEvents && r.Segments[4] == "51");
+        // The shipped trigger's watch takes only a listed requester, so while none is listed no request can be
+        // recorded and the checks read nothing from GitHub.
+        await Task.Delay(Interval * 10, None);
+        await node.SetAsync(Project, SoftwareSettings.ReviewRequesters, Array.Empty<long>());
+        await Task.Delay(Interval * 10, None);
+        Assert.DoesNotContain(github.Requests, r => r.IsAccountRead || r.IsOpenListing || r.IsIssueEvents);
         await AssertNothingAsync(node, client, Project);
 
-        await node.SetAsync(Project, SoftwareSettings.ReviewRequesters, Array.Empty<long>());
-        await ChecksAsync(node, 3);
-        await AssertNothingAsync(node, client, Project);
+        // Listing the requester has the next check read the request, so the checks were running all along.
+        await node.SetAsync(Project, SoftwareSettings.ReviewRequesters, new[] { Listed });
+        await ReviewTitledAsync(node, "repo#51");
         await node.Daemon.StopAsync(None);
     }
 

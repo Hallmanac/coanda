@@ -407,6 +407,35 @@ public sealed class ReviewRequestsTests : IDisposable
         Assert.Equal(disposed, github.Requests.Count);
     }
 
+    [Fact]
+    public async Task A_project_listing_no_requester_whose_watches_take_only_listed_ones_reads_nothing_from_GitHub()
+    {
+        core.Project(Alpha, requesters: []);
+        Listing("example/repo", [PullRequest(16, "example/repo", reviewers: [Me])]);
+        Events(16, [ReviewRequested(56, requested: Me, requester: Account(601, "asker"))]);
+        await using ReviewRequests requests = await WatchingAsync(Alpha, Admitted, new Watch(ReviewRequests.Kind, [new WatchFilter(ReviewRequests.RequesterListedField, "true")]));
+
+        await requests.CheckAsync(Alpha, None);
+
+        Assert.Empty(github.Requests);
+        Assert.DoesNotContain(runner.Commands, c => c.Program == "gh");
+        Assert.Empty(core.Sent);
+    }
+
+    [Fact]
+    public async Task A_project_listing_no_requester_with_a_watch_taking_unlisted_ones_is_still_checked()
+    {
+        core.Project(Alpha, requesters: []);
+        Listing("example/repo", [PullRequest(17, "example/repo", reviewers: [Me])]);
+        Events(17, [ReviewRequested(57, requested: Me, requester: Account(601, "asker"))]);
+        await using ReviewRequests requests = await WatchingAsync(Alpha, Admitted, new Watch(ReviewRequests.Kind, [new WatchFilter(ReviewRequests.HeadInRepoField, "true")]));
+
+        await requests.CheckAsync(Alpha, None);
+
+        RecordedEvent recorded = Assert.Single(core.Sent);
+        Assert.Equal("false", recorded.Fields["requester-listed"]);
+    }
+
     private static WatchRequest Watching(string project) => new(project, [new Watch(ReviewRequests.Kind, [])]);
 
     /// <summary>The watch the shipped trigger compiles to: admitted requests only.</summary>

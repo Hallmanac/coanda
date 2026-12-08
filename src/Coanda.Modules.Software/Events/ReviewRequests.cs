@@ -42,6 +42,12 @@ namespace Coanda.Modules.Software.Events;
 /// check finds it matching, as when its account is listed after it was made, is recorded then.
 /// </para>
 /// <para>
+/// A project whose <see cref="SoftwareSettings.ReviewRequesters"/> lists no account, and each of whose
+/// <see cref="Kind"/> watches filters <see cref="RequesterListedField"/> on <c>true</c>, can have no request
+/// recorded, so its check reads neither its token nor GitHub once it has read the settings. A watch with no
+/// filter on that field still takes an unlisted requester, and a project holding one is checked as any other.
+/// </para>
+/// <para>
 /// A pull request requesting the token's account with no such issue event records nothing and is logged
 /// as a warning. A failure reading one repo or one pull request is logged and the check goes on to the
 /// next; a failure reading the project, the settings, the token, or its account is logged and the project
@@ -127,6 +133,14 @@ public sealed partial class ReviewRequests(
 
             CoreModuleSettings settings = await api.ModuleSettingsAsync(project, SoftwareSteps.Module, cancellationToken);
             listed = RequestersOf(settings);
+            if (listed.Count == 0 && !checks.MayMatch(project, RequesterListedField, Fact(false)))
+            {
+                logger.LogDebug(
+                    "Project {Project} lists no review requester and each of its {Kind} watches takes only a listed requester, so no request can be recorded and nothing is read from GitHub.",
+                    project, Kind);
+                return;
+            }
+
             token = await tokens.ReadAsync(settings.CredentialProfile, cancellationToken);
             account = await client.AccountAsync(token, cancellationToken);
         }

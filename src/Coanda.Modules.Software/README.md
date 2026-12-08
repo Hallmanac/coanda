@@ -332,6 +332,12 @@ receives every review request. An event that matches no watch is not recorded at
 sees it, so it counts toward no trigger's cap, and a later check that finds the same request still
 standing and now matching records it then.
 
+A project whose `review-requesters` setting lists no account, and each of whose review-request watches
+filters `requester-listed` on `true`, as the shipped trigger's does, can have no request recorded, so its
+check reads the project and the setting and then reads neither the token nor GitHub. A watch with no filter
+on `requester-listed` still takes a requester nobody listed, so a project holding one is checked as any
+other.
+
 ## The review trigger
 
 `definitions/triggers/review-on-review-requested.json` fires on `software/review-requested` with the
