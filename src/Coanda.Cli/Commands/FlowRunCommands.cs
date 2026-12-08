@@ -59,7 +59,12 @@ public sealed class FlowRunShowCommand : AsyncCommand<FlowRunIdSettings>
     {
         using var client = new DaemonClient(NodeHome.Resolve());
         string project = settings.ResolveProject();
-        FlowRunView flowRun = await FlowRunLookup.FindAsync(client, project, settings.Id, cancellationToken);
+        FlowRunView found = await FlowRunLookup.FindAsync(client, project, settings.Id, cancellationToken);
+
+        // Only the show of one flow run carries each launch's published model spec, so a short id found through the list is read again.
+        FlowRunView flowRun = Guid.TryParse(settings.Id, out _)
+            ? found
+            : await client.GetAsync<FlowRunView>($"/flow-runs/{found.Id}?project={Uri.EscapeDataString(project)}", cancellationToken);
         foreach (string line in FlowRunRendering.Show(flowRun))
         {
             AnsiConsole.WriteLine(line);

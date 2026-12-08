@@ -238,11 +238,42 @@ public sealed class FlowRunStoreTests
         Assert.Contains("Reason  The build agent asked a question.", lines);
         Assert.Contains("Lever   Answer it in the journal.", lines);
         int steps = lines.ToList().IndexOf("Steps");
-        Assert.Equal(["  worktree  system-step software/worktree  verdict=done  path=/tmp/wt  reused=false", "  build  agent-step build  verdict=done  files=3  tokens 1200, cost $0.42, 63s"], lines.Skip(steps + 1));
+        Assert.Equal(
+            [
+                "  worktree  system-step software/worktree  verdict=done  path=/tmp/wt  reused=false",
+                "  build  agent-step build  verdict=done  files=3  tokens 1200, cost $0.42, 63s",
+                $"    model {Model}",
+            ],
+            lines.Skip(steps + 1));
 
         List<FlowRunView> listed = await client.GetAsync<List<FlowRunView>>($"/flow-runs?project={Project}&parcel={parcel.Id}", none);
         FlowRunView row = Assert.Single(listed);
         Assert.Equal([Ids.Short(flowRun.Id), "build v1", "paused", "build"], FlowRunRendering.ListRow(row).Take(4));
+
+        await daemon.StopAsync(none);
+    }
+
+    [Fact]
+    public async Task Flow_run_show_prints_a_launchs_recorded_model_spec_and_says_so_when_its_recorded_hash_resolves_to_no_definition_held_here()
+    {
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, CancellationToken.None);
+        await RegisteredProjects.AddAsync(daemon, Project, CancellationToken.None);
+        using var client = new DaemonClient(temp.Home);
+        FlowRunService flowRuns = daemon.Services.GetRequiredService<FlowRunService>();
+        CancellationToken none = CancellationToken.None;
+
+        ParcelView parcel = await client.PostAsync<ParcelView>("/parcels", new ParcelAddRequest(Project, "task", "Launched elsewhere", null), none);
+        FlowRun flowRun = await RunToAnsweredBuildAsync(flowRuns, parcel.Id);
+        FlowRunView shown = await client.GetAsync<FlowRunView>($"/flow-runs/{flowRun.Id}?project={Project}", none);
+
+        FlowRunStepView build = shown.Steps.Single(s => s.Step == "build");
+        Assert.NotNull(build.Published);
+        Assert.Null(build.Published.Model);
+        Assert.Null(shown.Steps.Single(s => s.Step == "worktree").Published);
+        IReadOnlyList<string> lines = FlowRunRendering.Show(shown);
+        Assert.Contains($"    model {Model}  (its agent's published model spec is not held on this node)", lines);
+        Assert.DoesNotContain(lines, line => line.Contains("differs", StringComparison.Ordinal));
 
         await daemon.StopAsync(none);
     }
@@ -283,6 +314,7 @@ public sealed class FlowRunStoreTests
                 "    tasks[2]  second",
                 $"    prompt {promptHash}",
                 $"    transcript {transcriptHash}",
+                $"    model {Model}",
             ],
             lines.Skip(start + 1));
 
@@ -320,6 +352,7 @@ public sealed class FlowRunStoreTests
                 "  worktree  system-step software/worktree  verdict=done  path=/tmp/wt  reused=false",
                 "  build  agent-step build  verdict=done  tokens 1200, cost $0.42, 63s",
                 "    tasks[1]  only",
+                $"    model {Model}",
             ],
             lines.Skip(start + 1));
 

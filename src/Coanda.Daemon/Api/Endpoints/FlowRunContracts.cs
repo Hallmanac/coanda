@@ -85,7 +85,9 @@ public sealed record FlowRunView(
 /// visit (kind <c>group-step</c>) carries its joined result once recorded, and is followed by its members' visits,
 /// each an agent step naming the group in <see cref="Group"/>, with the <see cref="Cost"/> that member spent and,
 /// when its launch ended without an answer, why (<see cref="Unanswered"/>). A visit that is no member carries
-/// neither a group nor a cost.
+/// neither a group nor a cost. An agent step launch's <see cref="Model"/> is the model spec it ran with, which a node-local
+/// overlay may have made differ from its agent's published one; the show of one flow run, and no list, carries in
+/// <see cref="Published"/> the model spec of the agent definition <see cref="AgentHash"/> resolves to on this node.
 /// </summary>
 public sealed record FlowRunStepView(
     string Step,
@@ -103,7 +105,8 @@ public sealed record FlowRunStepView(
     string? TranscriptHash,
     string? Group = null,
     decimal? Cost = null,
-    string? Unanswered = null)
+    string? Unanswered = null,
+    PublishedModelView? Published = null)
 {
     public static FlowRunStepView From(FlowRunStepEntry entry) => new(
         entry.Step,
@@ -119,3 +122,9 @@ public sealed record FlowRunStepView(
         entry.Group is null ? null : entry.Cost,
         entry.UnansweredAt is null ? null : entry.UnansweredReason);
 }
+
+/// <summary>
+/// The model spec of the agent definition a launch's recorded hash resolves to on this node, or a null
+/// <see cref="Model"/> when this node holds no definition with that hash, as for an owner-scope agent another node launched.
+/// </summary>
+public sealed record PublishedModelView(ModelSpec? Model);

@@ -59,6 +59,7 @@ internal static class FlowRunRendering
             lines.Add(Step(step));
             lines.AddRange(Entries(step));
             lines.AddRange(Hashes(step));
+            lines.AddRange(Model(step));
         }
 
         // An answer or a result is an agent's or a module's text, member names included, so every line is
@@ -129,6 +130,27 @@ internal static class FlowRunRendering
         {
             yield return $"    transcript {transcript}";
         }
+    }
+
+    /// <summary>
+    /// The model spec an agent step's launch recorded, on a line of its own. When the view carries the model spec of the
+    /// agent definition the launch's recorded hash resolves to on this node, a launch that ran on another one, through a
+    /// node-local overlay, is marked as differing from it, and a launch whose hash resolves to no definition held here
+    /// says so and is not marked. A step that recorded no launch prints nothing.
+    /// </summary>
+    public static IEnumerable<string> Model(FlowRunStepView step)
+    {
+        if (step.Model is not { } model)
+        {
+            yield break;
+        }
+
+        yield return step.Published switch
+        {
+            { Model: null } => $"    model {model}  (its agent's published model spec is not held on this node)",
+            { Model: { } published } when published != model => $"    model {model}  differs from its agent's published model spec {published}",
+            _ => $"    model {model}",
+        };
     }
 
     /// <summary>The top-level string, number, and boolean fields of a document, as name=value.</summary>
