@@ -169,7 +169,7 @@ app.Configure(config =>
 
     config.AddBranch("window", window =>
     {
-        window.SetDescription("The live session a person keeps open for a project, into which the deliver-to-window step sends the project's paused flow runs and held parcels; a follow held after a failed start is never sent.");
+        window.SetDescription("The live session a person keeps open for a project, into which the deliver-to-window step sends the project's paused flow runs; a held parcel and a follow held after a failed start are never sent.");
         window.AddCommand<WindowAttachCommand>("attach").WithDescription("Make the session this runs inside the window of the project, replacing any window attached before; run it from inside that session.")
             .WithExample("window", "attach")
             .WithExample("window", "attach", "--project", "coanda");
