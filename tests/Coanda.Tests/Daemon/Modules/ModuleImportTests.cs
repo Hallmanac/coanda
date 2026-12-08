@@ -105,6 +105,13 @@ public sealed class ModuleImportTests
         { DefinitionKind.Trigger, "distill-on-build-end", "2da831d671071398" },
     };
 
+    public static TheoryData<DefinitionKind, string, string> EvalsHashes() => new()
+    {
+        { DefinitionKind.ParcelType, "evaluation", "6c135858807159b8" },
+        { DefinitionKind.Flow, "judge", "928fa5237ad23801" },
+        { DefinitionKind.Agent, "judge", "6bc1f11d2cfe2914" },
+    };
+
     private static async Task StartAndStopAsync(NodeHome home, DaemonOptions? options = null) =>
         await StartAndStopAsync(home, options ?? new DaemonOptions(), new SoftwareHosting { ModulePath = SoftwareModules.Shipped });
 
@@ -156,7 +163,7 @@ public sealed class ModuleImportTests
     }
 
     [Fact]
-    public async Task The_software_module_brings_exactly_the_twenty_four_definitions_the_record_module_its_six_and_nothing_else_is_imported()
+    public async Task The_software_module_brings_exactly_the_twenty_four_definitions_the_record_module_its_six_the_evals_module_its_three_and_nothing_else_is_imported()
     {
         using var temp = new TemporaryHome();
         await StartAndStopAsync(temp.Home);
@@ -170,10 +177,17 @@ public sealed class ModuleImportTests
             RecordHashes().Select(row => ((DefinitionKind)row[0], (string)row[1], (string)row[2])),
             held.Where(d => d.Module == RecordDefinitions.Manifest.Name).Select(d => (d.Kind, d.Name, d.ContentHash)),
             strict: true);
-        Assert.Equal(HashesOnMain().Count + RecordHashes().Count, held.Count);
+        Assert.Equivalent(
+            EvalsHashes().Select(row => ((DefinitionKind)row[0], (string)row[1], (string)row[2])),
+            held.Where(d => d.Module == EvalsDefinitions.Manifest.Name).Select(d => (d.Kind, d.Name, d.ContentHash)),
+            strict: true);
+        Assert.Equal(HashesOnMain().Count + RecordHashes().Count + EvalsHashes().Count, held.Count);
         Assert.All(
             held.Where(d => d.Module == RecordDefinitions.Manifest.Name),
             d => Assert.Equal((DefinitionScope.Module, DefinitionStatus.Published, 1, RecordDefinitions.Manifest.Version), (d.Scope, d.Status, d.VersionNumber, d.ModuleVersion)));
+        Assert.All(
+            held.Where(d => d.Module == EvalsDefinitions.Manifest.Name),
+            d => Assert.Equal((DefinitionScope.Module, DefinitionStatus.Published, 1, EvalsDefinitions.Manifest.Version), (d.Scope, d.Status, d.VersionNumber, d.ModuleVersion)));
     }
 
     [Fact]
@@ -219,7 +233,7 @@ public sealed class ModuleImportTests
         await StartAndStopAsync(temp.Home, options);
 
         List<Definition> held = await InNodeAsync(temp.Home);
-        Assert.Equal(HashesOnMain().Count + RecordHashes().Count + 1, held.Count);
+        Assert.Equal(HashesOnMain().Count + RecordHashes().Count + EvalsHashes().Count + 1, held.Count);
         Definition next = Assert.Single(held, d => d.Name == "review-on-assignment" && d.VersionNumber == 2);
         Assert.Equal((SoftwareFlows.ReviewOnAssignment with { Budget = 4m }).Hash, next.ContentHash);
         Assert.Equal(("software", SoftwareDefinitions.Manifest.Version), (next.Module, next.ModuleVersion));
@@ -246,7 +260,7 @@ public sealed class ModuleImportTests
         await StartAndStopAsync(temp.Home, options);
 
         List<Definition> held = await InNodeAsync(temp.Home);
-        Assert.Equal(HashesOnMain().Count + RecordHashes().Count + 1, held.Count);
+        Assert.Equal(HashesOnMain().Count + RecordHashes().Count + EvalsHashes().Count + 1, held.Count);
         Assert.DoesNotContain(held, d => d.Name == "review-on-assignment" && d.VersionNumber == 3);
         await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
         await RegisteredProjects.AddAsync(store, "alpha", None);
@@ -380,7 +394,7 @@ public sealed class ModuleImportTests
         List<Definition> held = await InNodeAsync(temp.Home);
         Definition article = Assert.Single(held, d => d.Module == "cms");
         Assert.Equal(("article", 1, "1.0.0", DefinitionScope.Module), (article.Name, article.VersionNumber, article.ModuleVersion, article.Scope));
-        Assert.Equal(HashesOnMain().Count + RecordHashes().Count + 1, held.Count);
+        Assert.Equal(HashesOnMain().Count + RecordHashes().Count + EvalsHashes().Count + 1, held.Count);
     }
 
     [Fact]
@@ -411,7 +425,7 @@ public sealed class ModuleImportTests
         Assert.All(
             held.Where(d => d.Module == "tracker"),
             d => Assert.Equal((DefinitionScope.Module, DefinitionStatus.Published, 1, "2.1.0"), (d.Scope, d.Status, d.VersionNumber, d.ModuleVersion)));
-        Assert.Equal(HashesOnMain().Count + RecordHashes().Count + 2, held.Count);
+        Assert.Equal(HashesOnMain().Count + RecordHashes().Count + EvalsHashes().Count + 2, held.Count);
     }
 
     [Fact]

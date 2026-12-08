@@ -90,8 +90,8 @@ public sealed class ConfiguredDefaultModulesTests
     }
 
     [Theory]
-    [InlineData(new[] { StandIn }, "it hosts 'record', 'software'")]
-    [InlineData(new[] { SoftwareSteps.Module, "mail" }, "it hosts 'record', 'software'")]
+    [InlineData(new[] { StandIn }, "it hosts 'evals', 'record', 'software'")]
+    [InlineData(new[] { SoftwareSteps.Module, "mail" }, "it hosts 'evals', 'record', 'software'")]
     public async Task A_default_module_the_daemon_does_not_host_stops_the_start_naming_the_file_the_module_and_the_hosted_modules(string[] defaults, string hosts)
     {
         using var temp = new TemporaryHome();
@@ -118,7 +118,7 @@ public sealed class ConfiguredDefaultModulesTests
     }
 
     [Theory]
-    [InlineData("""{ "executor": "scripted", "defaultModules": ["mail"] }""", "names the module 'mail' in \"defaultModules\", which this daemon does not host; it hosts 'cms', 'record', 'software'.")]
+    [InlineData("""{ "executor": "scripted", "defaultModules": ["mail"] }""", "names the module 'mail' in \"defaultModules\", which this daemon does not host; it hosts 'cms', 'evals', 'record', 'software'.")]
     [InlineData("""{ "executor": "scripted", "defaultModules": ["cms", "cms"] }""", "names the module 'cms' more than once in \"defaultModules\"; entry 2 repeats it.")]
     [InlineData("""{ "executor": "scripted", "defaultModules": null }""", "gives \"defaultModules\" as null")]
     [InlineData("""{ "executor": "scripted", "defaultModules": [null] }""", "gives entry 1 of \"defaultModules\" as null")]

@@ -81,8 +81,8 @@ public sealed class DaemonSeedingTests
         },
         ["alpha"]);
         int afterFirst = await StreamCountAsync(temp.Home);
-        // Each definition the software and record modules bring is drafted and published once.
-        Assert.Equal((SoftwareDefinitions.All.Count + RecordDefinitions.All.Count) * 2, afterFirst);
+        // Each definition the software, record, and evals modules bring is drafted and published once.
+        Assert.Equal((SoftwareDefinitions.All.Count + RecordDefinitions.All.Count + EvalsDefinitions.All.Count) * 2, afterFirst);
 
         await RunAndStopAsync(temp.Home, _ => Task.CompletedTask);
         Assert.Equal(afterFirst, await StreamCountAsync(temp.Home));
@@ -127,8 +127,8 @@ public sealed class DaemonSeedingTests
 
         await RunAndStopAsync(temp.Home, _ => Task.CompletedTask);
         int afterFirst = await StreamCountAsync(temp.Home);
-        // Each definition the software and record modules bring is drafted and published once.
-        Assert.Equal((SoftwareDefinitions.All.Count + RecordDefinitions.All.Count) * 2, afterFirst);
+        // Each definition the software, record, and evals modules bring is drafted and published once.
+        Assert.Equal((SoftwareDefinitions.All.Count + RecordDefinitions.All.Count + EvalsDefinitions.All.Count) * 2, afterFirst);
 
         await using (IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath))
         {
