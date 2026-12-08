@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionGranted, answer, fakeDaemon, flowRunView, heldFollowView, heldParcelView, nodeView, pausedView, projectView, statusView, stepView } from '../test/fakeDaemon';
+import { plain } from '../plain';
 import { button, click, openPage, openScreen, setVisible, type OpenedPage } from '../test/page';
 
 // Text another author wrote, built to become markup, a link, or a script if the page ever read it as anything but text.
@@ -28,6 +29,19 @@ const Controls = [
   '\u2068',
   '\u2069',
 ];
+
+// The characters that draw nothing yet change what text says: the zero-width space, word joiner, and byte order mark,
+// and the first, a letter's, and the last of the tag characters.
+const Invisible = ['\u200B', '\u2060', '\uFEFF', '\u{E0000}', '\u{E0041}', '\u{E007F}'];
+
+describe('plain', () => {
+  it('marks every bidirectional control, zero-width character, and tag character by its code point and leaves other text as it is', () => {
+    expect(plain(`a${Controls.join('')}b`)).toBe('a[U+061C][U+200E][U+200F][U+202A][U+202B][U+202C][U+202D][U+202E][U+2066][U+2067][U+2068][U+2069]b');
+    expect(plain(`a${Invisible.join('')}b`)).toBe('a[U+200B][U+2060][U+FEFF][U+E0000][U+E0041][U+E007F]b');
+    expect(plain('Plain text, with \u00e9 and \u{1F600}, stays.\nSo does a line break.')).toBe('Plain text, with \u00e9 and \u{1F600}, stays.\nSo does a line break.');
+    expect(plain('\u{E0080}')).toBe('\u{E0080}');
+  });
+});
 
 describe('text another author wrote', () => {
   let page: OpenedPage | undefined;
