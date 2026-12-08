@@ -95,8 +95,37 @@ public static class PreviousAgents
         return shipped with { Persona = shipped.Persona with { Rules = rules } };
     }
 
+    /// <summary>
+    /// The sentence the discovery agent's rules carried, after the one confining it to its work path, before a
+    /// project with several repos gave it a folder per repo, and the sentences that replaced it.
+    /// </summary>
+    private static readonly (string Before, string Now) SeveralReposWording = (
+        "It normally holds a checkout of the project's own repository at its primary branch, but none is made when the project has no single repository to check out. ",
+        "It normally holds a checkout of the project's own repository at its primary branch. In a project with several repositories it holds instead one folder per repository, named after it, beside its .coanda folder, each a checkout of that repository's primary branch, and a folder's AGENTS.md and CLAUDE.md govern only work in that folder's repository. ");
+
+    /// <summary>
+    /// The discovery agent as main shipped it before a project with several repos gave it a checkout of each,
+    /// in a folder of its work path named after the repo: its rules with the sentence they carried then.
+    /// </summary>
+    public static AgentDefinition DiscoveryBeforeSeveralRepos
+    {
+        get
+        {
+            AgentDefinition shipped = SoftwareAgents.Discovery;
+            if (!shipped.Persona.Rules.Contains(SeveralReposWording.Now, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("The discovery agent's rules do not describe a folder per repo.");
+            }
+
+            return shipped with
+            {
+                Persona = shipped.Persona with { Rules = shipped.Persona.Rules.Replace(SeveralReposWording.Now, SeveralReposWording.Before, StringComparison.Ordinal) },
+            };
+        }
+    }
+
     /// <summary>The discovery agent as main shipped it before its context listed the project's decisions and lessons.</summary>
-    public static AgentDefinition DiscoveryBeforeRecord => BeforeRecord(SoftwareAgents.Discovery);
+    public static AgentDefinition DiscoveryBeforeRecord => BeforeRecord(DiscoveryBeforeSeveralRepos);
 
     /// <summary>
     /// The discovery agent as main shipped it before an entry of its <c>parcels</c> could name the earlier entries
