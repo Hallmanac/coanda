@@ -15,6 +15,7 @@ using Coanda.Daemon.FlowRuns;
 using Coanda.Daemon.Projects;
 using Coanda.Daemon.Windows;
 using Coanda.Modules.Software;
+using Coanda.Tests.Core;
 using Coanda.Tests.Daemon.FlowRuns;
 using Fisher;
 using Microsoft.Extensions.DependencyInjection;
@@ -91,7 +92,8 @@ public sealed class ModuleScopeResolutionTests
         await SetModulesAsync(daemon, SoftwareSteps.Module);
 
         ParcelView added = await client.PostAsync<ParcelView>("/parcels", new ParcelAddRequest(Project, "task", "Once it is on", null), None);
-        Assert.Equal(SoftwareTypes.Task.Hash, added.TypeHash);
+        // the task type the test daemon hosts, the shipped one without its refine binding
+        Assert.Equal(PreviousTypes.TaskBeforeRefineBinding.Hash, added.TypeHash);
         Assert.Equal(
             [.. SoftwareTypes.All.Select(t => t.Name).Append(Note.Name).Order(StringComparer.Ordinal)],
             (await TypesAsync(client)).Select(t => t.Name));

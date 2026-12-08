@@ -465,7 +465,9 @@ public sealed class SoftwareFlowsTests
         Assert.Equal("96172170513f94b9", PreviousFlows.BuildBeforeRecord.Hash);
         // the build flow as main shipped it before its review diff step
         Assert.Equal("728a81e81272ed5e", PreviousFlows.BuildBeforeReviewDiff.Hash);
-        Assert.Equal("46c7a4f9dd04e1ca", SoftwareFlows.Discovery.Hash);
+        Assert.Equal("4be87533509f5488", SoftwareFlows.Discovery.Hash);
+        // the discovery flow as main shipped it before its gate's lever said a pursue starts a refine flow run per derived task
+        Assert.Equal("46c7a4f9dd04e1ca", PreviousFlows.DiscoveryBeforeRefineLever.Hash);
         // the discovery flow as main shipped it before its discover step read the project's decisions and lessons
         Assert.Equal("99394fe8fe3dc80e", PreviousFlows.DiscoveryBeforeRecord.Hash);
         // the discovery flow as main shipped it before its endings closed the idea

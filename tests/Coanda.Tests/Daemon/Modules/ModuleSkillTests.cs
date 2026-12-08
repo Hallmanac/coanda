@@ -394,13 +394,17 @@ public sealed class ModuleSkillTests
         await daemon.StopAsync(None);
     }
 
-    /// <summary>A copy of the software module's directory as the build left it beside the daemon, for a test to add to.</summary>
+    /// <summary>
+    /// A copy of the software module's directory whose task type binds no flow at <c>refine</c>
+    /// (<see cref="SoftwareModules.WithoutRefineBinding"/>), so a task the test creates starts only the flow it names.
+    /// </summary>
     private static string CopyOfSoftware(TemporaryHome temp)
     {
         string copy = Path.Combine(temp.Home.Path, "software-module");
-        foreach (string file in Directory.EnumerateFiles(ModuleComposition.SoftwareModulePath, "*", SearchOption.AllDirectories))
+        string source = SoftwareModules.WithoutRefineBinding;
+        foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
         {
-            string target = Path.Combine(copy, Path.GetRelativePath(ModuleComposition.SoftwareModulePath, file));
+            string target = Path.Combine(copy, Path.GetRelativePath(source, file));
             Directory.CreateDirectory(Path.GetDirectoryName(target) ?? copy);
             File.Copy(file, target);
         }

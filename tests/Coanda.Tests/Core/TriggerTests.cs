@@ -45,7 +45,7 @@ public sealed class TriggerTests
         Assert.Equal("parcel-entered", entered.Kind);
         Assert.Equivalent(new Dictionary<string, string> { ["type"] = "task", ["stage"] = "build" }, entered.Fields, strict: true);
 
-        Trigger binding = Trigger.ForBinding(SoftwareTypes.Task, SoftwareTypes.Task.FlowBindings[0]);
+        Trigger binding = Trigger.ForBinding(SoftwareTypes.Task, SoftwareTypes.Task.FlowBindings.Single(b => b.Stage == "build"));
         Assert.True(binding.Matches(entered));
         Assert.False(binding.Matches(TriggerEvent.ParcelEntered("task", "review")));
         Assert.False(binding.Matches(TriggerEvent.ParcelEntered("idea", "build")));

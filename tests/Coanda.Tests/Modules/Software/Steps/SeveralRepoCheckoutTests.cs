@@ -4,12 +4,14 @@ using Coanda.Core.Parcels;
 using Coanda.Core.Projects;
 using Coanda.Core.Projects.Events;
 using Coanda.Core.Registry;
+using Coanda.Core.Types;
 using Coanda.Daemon.FlowRuns;
 using Coanda.Daemon.SystemSteps;
 using Coanda.Modules.Software;
 using Coanda.Modules.Software.Repositories;
 using Coanda.Modules.Software.Steps;
 using Coanda.Sdk.Commands;
+using Coanda.Tests.Core;
 using Coanda.Tests.Daemon;
 using Coanda.Tests.Daemon.Commands;
 using Coanda.Tests.Daemon.FlowRuns;
@@ -307,9 +309,11 @@ public sealed class SeveralRepoCheckoutTests : IAsyncLifetime
     /// <summary>A flow run sitting in its checkout step on a parcel whose type version declares no repos field.</summary>
     private async Task<Idea> IdeaAsync()
     {
-        await Publishing.TypeAsync(node.Daemon, Multi, SoftwareTypes.UnownedTask);
+        // without the refine binding too, so the task's creation starts no refine flow run beside the one this test holds
+        ParcelType unowned = PreviousTypes.UnownedTaskBeforeRefineBinding;
+        await Publishing.TypeAsync(node.Daemon, Multi, unowned);
         Parcel parcel = await node.TaskAsync("Read every repo", Multi);
-        Assert.Equal(SoftwareTypes.UnownedTask.Hash, parcel.TypeHash);
+        Assert.Equal(unowned.Hash, parcel.TypeHash);
         (Guid flowRunId, Guid dispatchId) = await node.HeldAsync(parcel.Id, Step, Multi);
         runner.ForgetCommands();
         return new Idea(parcel.Id, flowRunId, dispatchId, node.Home.FlowRunWorkPath(Multi, flowRunId));

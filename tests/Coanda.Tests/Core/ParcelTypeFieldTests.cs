@@ -26,9 +26,10 @@ public sealed class ParcelTypeFieldTests
         Assert.Equal([("repos", "software")], SoftwareTypes.Task.Fields.Where(f => f.Owner is not null).Select(f => (f.Name, f.Owner)));
         // without the repos field or its releasing list, the task's hash is the one it had before a field could name an owner
         Assert.Equal("f5bc1ad145ab7a9f", PreviousTypes.UnownedTaskBeforeRelease.Hash);
-        // the task as main shipped it before its releasing list, and as it ships now
+        // the task as main shipped it before its releasing list, before it bound the refine flow at refine, and as it ships now
         Assert.Equal("3e16509d2543dbb9", PreviousTypes.TaskBeforeRelease.Hash);
-        Assert.Equal("2a4ba0903f0321be", SoftwareTypes.Task.Hash);
+        Assert.Equal("2a4ba0903f0321be", PreviousTypes.TaskBeforeRefineBinding.Hash);
+        Assert.Equal("49dcf001fe68dc79", SoftwareTypes.Task.Hash);
         Assert.DoesNotContain("\"Owner\"", ParcelType.CanonicalJson(SoftwareTypes.UnownedTask), StringComparison.Ordinal);
     }
 

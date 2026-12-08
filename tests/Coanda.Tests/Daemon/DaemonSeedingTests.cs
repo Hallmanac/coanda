@@ -26,7 +26,7 @@ public sealed class DaemonSeedingTests
     private const string MergeHash = "daf95e36659622d6";
 
     /// <summary>The shipped discovery flow's hash, which a start publishes as the newest discovery version.</summary>
-    private const string DiscoveryHash = "46c7a4f9dd04e1ca";
+    private const string DiscoveryHash = "4be87533509f5488";
 
     /// <summary>The shipped refine flow's hash, since it came to challenge a ready task and pause for a person.</summary>
     private const string RefineHash = Coanda.Tests.Core.SoftwareFlowsTests.RefineHash;
@@ -38,13 +38,13 @@ public sealed class DaemonSeedingTests
         await client.GetAsync<List<TypeView>>($"/types?project={Uri.EscapeDataString(project)}", CancellationToken.None);
 
     /// <summary>
-    /// Starts a daemon over <paramref name="home"/> as it is, since what a start seeds into a home with no
+    /// Starts a daemon hosting the software module as it ships over <paramref name="home"/> as it is, since what a start seeds into a home with no
     /// record is these tests' subject, registers <paramref name="projects"/> with the software module switched on,
     /// so its definitions resolve there, acts, and stops it.
     /// </summary>
     private static async Task RunAndStopAsync(NodeHome home, Func<DaemonClient, Task> act, string[]? projects = null)
     {
-        await using RunningDaemon daemon = await Daemons.StartOnNewHomeAsync(home, CancellationToken.None);
+        await using RunningDaemon daemon = await Daemons.StartOnNewHomeAsync(home, new DaemonOptions(), new SoftwareHosting { ModulePath = SoftwareModules.Shipped }, CancellationToken.None);
         foreach (string project in projects ?? [])
         {
             await RegisteredProjects.AddAsync(daemon, project, CancellationToken.None);

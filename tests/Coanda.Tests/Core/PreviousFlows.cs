@@ -113,8 +113,26 @@ public static class PreviousFlows
     /// <summary>The build flow as main shipped it before its build, conformance-review, and fix steps read the project's decisions and lessons.</summary>
     public static Flow BuildBeforeRecord => BeforeRecord(BuildBeforeGroup);
 
+    /// <summary>The lever the discovery flow's gate paused with before the task type bound the refine flow at refine.</summary>
+    public const string DiscoveryGateLeverBeforeRefineBinding =
+        "Read the discovery step's answer with coa flow-run show first. Then run coa flow-run resume with --answer pursue to derive the tasks that answer lists, which closes the idea as split once they are derived, or with --answer stop to end the flow run with nothing derived, which closes the idea as concluded. A closed idea cannot be reopened.";
+
+    /// <summary>
+    /// The discovery flow as main shipped it before its gate's lever said that a pursue starts a refine flow run on each
+    /// derived task: today's, with the gate's lever as it read before.
+    /// </summary>
+    public static Flow DiscoveryBeforeRefineLever => SoftwareFlows.Discovery with
+    {
+        Steps =
+        [
+            .. SoftwareFlows.Discovery.Steps.Select(s => s.SystemStep == CoreSystemSteps.WaitForHuman
+                ? s with { Arguments = new Dictionary<string, JsonElement>(s.Arguments) { ["lever"] = JsonSerializer.SerializeToElement(DiscoveryGateLeverBeforeRefineBinding) } }
+                : s),
+        ],
+    };
+
     /// <summary>The discovery flow as main shipped it before its discover step read the project's decisions and lessons.</summary>
-    public static Flow DiscoveryBeforeRecord => BeforeRecord(SoftwareFlows.Discovery);
+    public static Flow DiscoveryBeforeRecord => BeforeRecord(DiscoveryBeforeRefineLever);
 
     /// <summary>
     /// The build flow as main shipped it before its review diff step: <see cref="BuildBeforeRecord"/>, with that step taken out

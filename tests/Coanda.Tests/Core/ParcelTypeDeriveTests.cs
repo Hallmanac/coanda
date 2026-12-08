@@ -22,7 +22,8 @@ public sealed class ParcelTypeDeriveTests
         Assert.Equal("ba8ba31be0a921be", SoftwareTypes.Idea.Hash);
         Assert.Equal("e6c4447a6bc6586d", PreviousTypes.IdeaBeforeDerive.Hash);
         Assert.Equal("3e16509d2543dbb9", PreviousTypes.TaskBeforeRelease.Hash);
-        Assert.Equal("2a4ba0903f0321be", SoftwareTypes.Task.Hash);
+        Assert.Equal("2a4ba0903f0321be", PreviousTypes.TaskBeforeRefineBinding.Hash);
+        Assert.Equal("49dcf001fe68dc79", SoftwareTypes.Task.Hash);
     }
 
     [Fact]

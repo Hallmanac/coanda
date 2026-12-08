@@ -16,6 +16,7 @@ using Coanda.Daemon.Executors;
 using Coanda.Daemon.FlowRuns;
 using Coanda.Daemon;
 using Coanda.Modules.Software;
+using Coanda.Tests.Core;
 using Coanda.Tests.Daemon.Commands;
 using Coanda.Tests.Modules.Software.GitHub;
 using Fisher;
@@ -372,7 +373,8 @@ public sealed class MergeFlowRunTests
         var github = new FakeGitHub();
         var hold = new HoldingGate();
         await using Harness harness = await Harness.StartAsync(github, project: null, hold);
-        await harness.PublishTypeAsync(SoftwareTypes.UnownedTask with
+        // without the refine binding, so the task it creates starts no refine flow run that would hold its move to build
+        await harness.PublishTypeAsync(PreviousTypes.UnownedTaskBeforeRefineBinding with
         {
             GateBindings = [.. SoftwareTypes.Task.GateBindings, new GateBinding("review", SoftwareTypes.Closed, HoldingGate.GateName)],
         });

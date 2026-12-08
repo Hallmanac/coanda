@@ -18,7 +18,9 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Coanda.Tests.Daemon.FlowRuns;
 
 /// <summary>
-/// The shipped refine flow on the scripted executor and command runner, started by hand on a task in refine:
+/// The shipped refine flow on the scripted executor and command runner, started by hand on a task in refine, which
+/// the test daemon's task type does not start at creation (<see cref="SoftwareModules.WithoutRefineBinding"/>; the
+/// shipped binding's start is <see cref="RefineOnCreationTests"/>'s subject):
 /// it checks the task's repo out read-only, runs the confined refine agent with the task's objective,
 /// criteria, non-goals, and origin, runs the confined challenger after a <c>ready</c> answer, and then
 /// pauses at the person's step whatever the verdicts were. The person's <c>finish</c> ends the flow run with
@@ -51,7 +53,7 @@ public sealed class RefineFlowRunTests
         return (daemon, new DaemonClient(temp.Home));
     }
 
-    /// <summary>Adds a task, which enters refine and starts no flow run, and sets its objective and criteria.</summary>
+    /// <summary>Adds a task, which enters refine and, under the test daemon's task type, starts no flow run, and sets its objective and criteria.</summary>
     private static async Task<ParcelView> BriefedTaskAsync(DaemonClient client)
     {
         ParcelView task = await client.PostAsync<ParcelView>("/parcels", new ParcelAddRequest(Project, "task", "Give the parcel type named fields", null), None);

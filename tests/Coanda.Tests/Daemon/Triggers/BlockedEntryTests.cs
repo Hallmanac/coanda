@@ -538,7 +538,8 @@ public sealed class BlockedEntryTests
 
         await Publishing.TypeAsync(daemon, Project, PreviousTypes.UnownedTaskBeforeRelease);
         Guid blocker = await TaskAsync(parcels, "Created before the releasing list");
-        ParcelType newer = await Publishing.TypeAsync(daemon, Project, SoftwareTypes.UnownedTask);
+        // the releasing list without the refine binding, so creating the blocked task starts no refine flow run that would hold its move
+        ParcelType newer = await Publishing.TypeAsync(daemon, Project, PreviousTypes.UnownedTaskBeforeRefineBinding);
         Guid blocked = await TaskAsync(parcels, "Created under the releasing list");
         Assert.Equal(PreviousTypes.UnownedTaskBeforeRelease.Hash, (await parcels.ShowAsync(Owner, Project, blocker, None))?.TypeHash);
         Assert.Equal(newer.Hash, (await parcels.ShowAsync(Owner, Project, blocked, None))?.TypeHash);
