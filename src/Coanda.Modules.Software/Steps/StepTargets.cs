@@ -74,6 +74,18 @@ public static class StepTargets
             return Needed<RepoTarget>.Paused(pause);
         }
 
+        return await TargetOfAsync(context, project, chosen, clones, cancellationToken);
+    }
+
+    /// <summary>
+    /// The repo <paramref name="chosen"/> of <paramref name="project"/> with its primary branch, found as
+    /// <see cref="TargetAsync"/> finds the primary branch of the repo it chooses: the module's setting first,
+    /// then the remote's default, pausing with the setting's lever, whose example names the repo, when neither
+    /// names one, and with the perform-again lever when the remote cannot be reached.
+    /// </summary>
+    public static async Task<Needed<RepoTarget>> TargetOfAsync(
+        StepContext context, CoreProject project, CoreRepo chosen, ProjectClones clones, CancellationToken cancellationToken)
+    {
         if (NamedPrimaryBranch(await context.SettingsAsync(cancellationToken), chosen.Name) is { } named)
         {
             return Needed<RepoTarget>.Ready(new RepoTarget(project.Name, chosen.Name, chosen.Remote, named));

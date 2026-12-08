@@ -172,6 +172,54 @@ public sealed class ProjectCloneSweepTests : IDisposable
             StringComparer.Ordinal);
     }
 
+    [Fact]
+    public async Task The_sweep_removes_each_repos_checkout_directly_under_an_ended_flow_runs_work_path_and_no_worktree_elsewhere()
+    {
+        string api = MakeClone("multi", "api");
+        string web = MakeClone("multi", "web");
+        Guid endedId = Ids.New();
+        string ended = WorktreeDirectory("multi", endedId);
+        string apiFolder = Directory.CreateDirectory(Path.Combine(ended, "api")).FullName;
+        string webFolder = Directory.CreateDirectory(Path.Combine(ended, "web")).FullName;
+        string parent = Path.GetDirectoryName(ended) ?? throw new InvalidOperationException("The work path has no parent.");
+        string sibling = WorktreeDirectory("multi", Ids.New());
+        string twoBelow = Directory.CreateDirectory(Path.Combine(apiFolder, "nested")).FullName;
+        Guid liveId = Ids.New();
+        string liveFolder = Directory.CreateDirectory(Path.Combine(WorktreeDirectory("multi", liveId), "web")).FullName;
+        runner.AddWorktreeDetached(api, apiFolder, ScriptedCommandRunner.PrimaryHead);
+        runner.AddWorktreeDetached(api, parent, ScriptedCommandRunner.PrimaryHead);
+        runner.AddWorktreeDetached(api, sibling, ScriptedCommandRunner.PrimaryHead);
+        runner.AddWorktreeDetached(web, webFolder, ScriptedCommandRunner.PrimaryHead);
+        runner.AddWorktreeDetached(web, twoBelow, ScriptedCommandRunner.PrimaryHead);
+        runner.AddWorktreeDetached(web, liveFolder, ScriptedCommandRunner.PrimaryHead);
+
+        await SweepAsync((_, flowRunId, _) => Task.FromResult<string?>(flowRunId == endedId ? ended : null));
+
+        Assert.Equal([parent, sibling], runner.Worktrees(api));
+        Assert.Equal([twoBelow, liveFolder], runner.Worktrees(web));
+        Assert.DoesNotContain(log.Entries, e => e.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task A_clone_whose_listing_fails_does_not_keep_the_sweep_from_removing_the_other_clones_checkout_under_the_same_work_path()
+    {
+        string api = MakeClone("multi", "api");
+        string web = MakeClone("multi", "web");
+        Guid endedId = Ids.New();
+        string ended = WorktreeDirectory("multi", endedId);
+        string apiFolder = Directory.CreateDirectory(Path.Combine(ended, "api")).FullName;
+        string webFolder = Directory.CreateDirectory(Path.Combine(ended, "web")).FullName;
+        runner.AddWorktreeDetached(api, apiFolder, ScriptedCommandRunner.PrimaryHead);
+        runner.AddWorktreeDetached(web, webFolder, ScriptedCommandRunner.PrimaryHead);
+        runner.On(c => c.IsGit("worktree", "list") && c.GitDirectory() == api, ScriptedCommandRunner.Fails(128, "fatal: unable to read worktrees"));
+
+        await SweepAsync((_, flowRunId, _) => Task.FromResult<string?>(flowRunId == endedId ? ended : null));
+
+        Assert.Equal([apiFolder], runner.Worktrees(api));
+        Assert.Empty(runner.Worktrees(web));
+        Assert.Contains(log.Entries, e => e.Level == LogLevel.Error && e.Message.Contains($"The worktrees of the clone at {api} could not be listed", StringComparison.Ordinal));
+    }
+
     private static Task<string?> NoFlowRunEnded(string project, Guid flowRunId, CancellationToken cancellationToken) =>
         Task.FromResult<string?>(null);
 

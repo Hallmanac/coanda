@@ -222,10 +222,10 @@ public sealed class CheckoutStepTests : IAsyncLifetime
             || (c.StartsWith("config ", StringComparison.Ordinal) && !c.StartsWith("config -z --name-only --get-regexp", StringComparison.Ordinal)));
     }
 
+    // A project with two or more repos checks each out into a folder of its own (SeveralRepoCheckoutTests).
     [Theory]
     [InlineData(0)]
-    [InlineData(2)]
-    public async Task A_parcel_whose_type_declares_no_repos_field_in_a_project_without_exactly_one_repo_answers_done_with_no_checkout(int repos)
+    public async Task A_parcel_whose_type_declares_no_repos_field_in_a_project_with_no_repos_answers_done_with_no_checkout(int repos)
     {
         const string other = "other";
         IReadOnlyList<ProjectRepo> held = [.. Enumerable.Range(1, repos).Select(i => new ProjectRepo($"r{i}", $"https://github.com/example/r{i}.git"))];

@@ -29,6 +29,13 @@ public static class Levers
         $"Stop the flow run; performing step '{step}' again would find no '{SoftwareSettings.ReposField}' field to name the repo by and pause the same way, while a task that keeps a type version declaring the field, created under it or migrated onto it (coa parcel migrate), can name it.";
 
     /// <summary>
+    /// Names the way out of a flow run whose checkout step, in a project with several repos, found a repo
+    /// whose name cannot be a folder of the work path: a repo keeps its name, so the flow run is stopped.
+    /// </summary>
+    public static string RepoNameUnusable(string step) =>
+        $"Stop the flow run; a repo keeps the name it was registered with, so performing step '{step}' again would find the same name and pause the same way.";
+
+    /// <summary>
     /// Names the way out of a flow run whose pull request's head is in a repository other than the one the
     /// parcel works in: a pull request's head repository never changes, so performing the step again refuses it the same way.
     /// </summary>
