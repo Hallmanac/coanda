@@ -158,8 +158,8 @@ internal static class DefinitionLookup
         return matches switch
         {
             [var one] => one.Id,
-            [] => throw new DomainException($"No definition that can govern '{project}' matches '{idOrPrefix}'."),
-            _ => throw new DomainException($"'{idOrPrefix}' matches {matches.Count} definitions that can govern '{project}'; give more characters."),
+            [] => throw new DomainException($"No definition that '{project}' sees matches '{idOrPrefix}'."),
+            _ => throw new DomainException($"'{idOrPrefix}' matches {matches.Count} definitions that '{project}' sees; give more characters."),
         };
     }
 }

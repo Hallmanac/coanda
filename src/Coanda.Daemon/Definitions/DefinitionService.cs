@@ -171,8 +171,8 @@ public sealed class DefinitionService(
     }
 
     /// <summary>
-    /// Retires the published definition <paramref name="definitionId"/>, one of the definitions that can
-    /// govern <paramref name="project"/>, in the tenant that holds it.
+    /// Retires the published definition <paramref name="definitionId"/>, one of the definitions
+    /// <paramref name="project"/> sees (<see cref="ListAsync"/>), in the tenant that holds it.
     /// </summary>
     public async Task<Definition> RetireInProjectAsync(Principal principal, string project, Guid definitionId, CancellationToken cancellationToken)
     {
@@ -354,7 +354,7 @@ public sealed class DefinitionService(
     {
         IReadOnlyList<Definition> governing = await GoverningAsync(principal, project, cancellationToken);
         return governing.FirstOrDefault(d => d.Id == definitionId)
-            ?? throw new DomainException($"No definition {Ids.Short(definitionId)} can govern project '{project}'.");
+            ?? throw new DomainException($"No definition {Ids.Short(definitionId)} is one that project '{project}' sees.");
     }
 
     /// <summary>The project whose tenant holds <paramref name="definition"/>: its own in project scope, and none, the node tenant, otherwise.</summary>
