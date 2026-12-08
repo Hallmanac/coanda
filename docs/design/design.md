@@ -125,7 +125,7 @@ dispatches, records, and routes its steps under their `software/` names. For a f
 the build flow ended at the open pull request, whose open-pr step is named without the `software/`
 prefix and routes on `done` and not on `opened`, the daemon records `done` where the software module
 answers `opened`. Such a flow version keeps its content and its content hash, so the mapping stays
-until no stored flow run or agent in a live node home names the earlier form, which is the ending
+until no stored flow version in a live node home names the earlier form, which is the ending
 condition the engine vocabulary test's exception for it records. Agent content stored before an agent carried its answer schema as content, which
 names one of the schemas `build`, `review`, `fix`, or `discovery` and holds no schema content, is current too: it reads and keeps the content
 hash it was stored under, and the daemon validates its answers against the document the release
