@@ -408,6 +408,82 @@ public sealed class ReviewRequestsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_project_failure_found_again_is_logged_at_error_once_and_again_after_a_successful_check()
+    {
+        core.Project(Alpha);
+        Listing("example/repo", []);
+        bool failing = true;
+        github.On(r => failing && r.IsAccountRead, _ => FakeGitHub.Json(HttpStatusCode.Unauthorized, new JsonObject { ["message"] = "Bad credentials" }));
+        await using ReviewRequests requests = await WatchingAsync(Alpha);
+
+        await requests.CheckAsync(Alpha, None);
+        await requests.CheckAsync(Alpha, None);
+        Assert.Equal(1, Reported($"project {Alpha} for review requests failed"));
+        Assert.Equal(2, Logged($"project {Alpha} for review requests failed"));
+
+        failing = false;
+        await requests.CheckAsync(Alpha, None);
+        failing = true;
+        await requests.CheckAsync(Alpha, None);
+
+        Assert.Equal(2, Reported($"project {Alpha} for review requests failed"));
+        Assert.Equal(LogLevel.Error, log.Entries.Last(e => e.Message.Contains($"project {Alpha} for review requests failed", StringComparison.Ordinal)).Level);
+    }
+
+    [Fact]
+    public async Task A_repo_failure_found_again_is_logged_at_error_once_again_after_a_successful_check_and_again_when_it_changes()
+    {
+        core.Project(Alpha);
+        bool failing = true;
+        string message = "GitHub is down";
+        Listing("example/repo", []);
+        github.On(r => failing && r.IsOpenListing, _ => FakeGitHub.Json(HttpStatusCode.BadGateway, new JsonObject { ["message"] = message }));
+        await using ReviewRequests requests = await WatchingAsync(Alpha);
+        const string Site = "repo repo of project alpha for review requests failed";
+
+        await requests.CheckAsync(Alpha, None);
+        await requests.CheckAsync(Alpha, None);
+        Assert.Equal(1, Reported(Site));
+        Assert.Equal(2, Logged(Site));
+
+        failing = false;
+        await requests.CheckAsync(Alpha, None);
+        failing = true;
+        await requests.CheckAsync(Alpha, None);
+        Assert.Equal(2, Reported(Site));
+
+        message = "GitHub is down for maintenance";
+        await requests.CheckAsync(Alpha, None);
+        Assert.Equal(3, Reported(Site));
+    }
+
+    [Fact]
+    public async Task A_pull_request_failure_found_again_is_logged_at_error_once_and_again_after_a_successful_check()
+    {
+        core.Project(Alpha);
+        bool failing = true;
+        Listing("example/repo", [PullRequest(15, "example/repo", reviewers: [Me])]);
+        Events(15, [ReviewRequested(55, requested: Me, requester: Account(601, "asker"))]);
+        github.Refuse(r => failing && r.IsIssueEvents, HttpStatusCode.InternalServerError, "Events are down");
+        await using ReviewRequests requests = await WatchingAsync(Alpha);
+        const string Site = "pull request 15 of repo repo in project alpha for a review request failed";
+
+        await requests.CheckAsync(Alpha, None);
+        await requests.CheckAsync(Alpha, None);
+        Assert.Equal(1, Reported(Site));
+        Assert.Equal(2, Logged(Site));
+        Assert.Empty(core.Sent);
+
+        failing = false;
+        await requests.CheckAsync(Alpha, None);
+        Assert.Single(core.Sent);
+        failing = true;
+        await requests.CheckAsync(Alpha, None);
+
+        Assert.Equal(2, Reported(Site));
+    }
+
+    [Fact]
     public async Task A_project_listing_no_requester_whose_watches_take_only_listed_ones_reads_nothing_from_GitHub()
     {
         core.Project(Alpha, requesters: []);
@@ -435,6 +511,14 @@ public sealed class ReviewRequestsTests : IDisposable
         RecordedEvent recorded = Assert.Single(core.Sent);
         Assert.Equal("false", recorded.Fields["requester-listed"]);
     }
+
+    /// <summary>How many entries holding <paramref name="text"/> were logged at warning or above.</summary>
+    private int Reported(string text) =>
+        log.Entries.Count(e => e.Level >= LogLevel.Warning && e.Message.Contains(text, StringComparison.Ordinal));
+
+    /// <summary>How many entries holding <paramref name="text"/> were logged at any level.</summary>
+    private int Logged(string text) =>
+        log.Entries.Count(e => e.Message.Contains(text, StringComparison.Ordinal));
 
     private static WatchRequest Watching(string project) => new(project, [new Watch(ReviewRequests.Kind, [])]);
 

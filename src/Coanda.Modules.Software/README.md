@@ -338,6 +338,12 @@ check reads the project and the setting and then reads neither the token nor Git
 on `requester-listed` still takes a requester nobody listed, so a project holding one is checked as any
 other.
 
+A check that fails reading the project, its settings, the token, or the account, listing a repo's open pull
+requests, or checking one pull request logs the failure at error and the next check tries again. The same
+failure found again for the same project, repo, or pull request, with no successful check of it in between,
+is logged at debug, so a failure that persists is reported once rather than every five minutes, and is
+reported at error again once a check of it has succeeded or the failure has changed.
+
 ## The review trigger
 
 `definitions/triggers/review-on-review-requested.json` fires on `software/review-requested` with the
