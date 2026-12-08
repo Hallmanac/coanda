@@ -611,8 +611,9 @@ public sealed class TriggerLoop(
     /// (<see cref="ClosedAsync"/>). An entry handled again once its last blocker has released it
     /// starts the flow, as the same principal a start at the entry would have used, unless the parcel
     /// is closed, holds a live flow run, or has moved since the entry; it no longer waits either way.
-    /// An entry the parcel has migrated since (<see cref="MigratedSinceAsync"/>), whether it waits or the loop reads
-    /// it late, starts nothing and no longer waits.
+    /// An entry the parcel has migrated since (<see cref="MigratedSinceAsync"/>) or moved since (<see cref="MovedSinceAsync"/>),
+    /// whether it waits or the loop reads it late, starts nothing and no longer waits: a creation or a move the loop reads
+    /// only after a later move never starts the flow its stage binds at the stage the parcel has since left.
     /// </summary>
     private async Task EnteredAsync(StageEntry entry, CancellationToken cancellationToken)
     {
@@ -623,6 +624,15 @@ public sealed class TriggerLoop(
             logger.LogInformation(
                 "Parcel {Parcel} in project {Project} entered '{Stage}' under version {TypeHash} of its type '{Type}', but it has migrated onto another version since, so that entry starts nothing and no longer waits.",
                 Ids.Short(parcelId), project, stage, entry.TypeHash, entry.TypeName);
+            return;
+        }
+
+        if (await MovedSinceAsync(project, parcelId, entry.Version, cancellationToken))
+        {
+            await StopWaitingAsync(project, parcelId, entry.Version, cancellationToken);
+            logger.LogInformation(
+                "Parcel {Parcel} in project {Project} entered '{Stage}', but it has moved since, so that entry starts nothing and no longer waits.",
+                Ids.Short(parcelId), project, stage);
             return;
         }
 
@@ -904,6 +914,17 @@ public sealed class TriggerLoop(
             _ when events.Any(e => e.Version > version && e.Data is ParcelMigrated) => "the parcel has migrated onto another version of its type since that entry",
             _ => null,
         };
+    }
+
+    /// <summary>
+    /// Whether the parcel recorded a move after its entry at <paramref name="version"/>. The parcel has left the stage that
+    /// entry entered, so the flow bound there starts nothing for it, and the later move is an entry of its own.
+    /// </summary>
+    private async Task<bool> MovedSinceAsync(string project, Guid parcelId, long version, CancellationToken cancellationToken)
+    {
+        await using IQuerySession session = store.QuerySession(project);
+        IReadOnlyList<IEvent> events = await session.Events.FetchStreamAsync(parcelId, token: cancellationToken);
+        return events.Any(e => e.Version > version && e.Data is ParcelMoved);
     }
 
     /// <summary>
