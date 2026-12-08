@@ -8,7 +8,8 @@ namespace Coanda.Modules.Software;
 /// <summary>
 /// The software module's describe answer: its eight steps, each with the schema of the arguments a flow
 /// author writes for it (none, today) and of the result its done answer carries, its two external event
-/// kinds, <see cref="Events.BaseMoves.Kind"/> and <see cref="Events.ReviewRequests.Kind"/>, neither of which declares a field watchable, its subscriptions to the ends and stops of flow runs, whose worktrees it removes, and its
+/// kinds, <see cref="Events.BaseMoves.Kind"/>, which declares no field watchable, and <see cref="Events.ReviewRequests.Kind"/>,
+/// which declares its requester-listed and head-in-repo fields watchable, its subscriptions to the ends and stops of flow runs, whose worktrees it removes, and its
 /// settings schema. The settings schema is the one copy of the
 /// module's settings: the daemon checks the settings a project records for the module against this.
 /// </summary>
@@ -30,7 +31,8 @@ public static class SoftwareDescribe
     /// build and test commands fall back to their defaults; and a merge with no checks named waits on every
     /// check reported on the head instead, under the settle rule <see cref="GatedMergeStep"/> states for a
     /// head with none reported, so naming checks is how a project makes it wait for a check that has not
-    /// been reported by the time every reported one has finished. A branch, a command, and a check must each hold
+    /// been reported by the time every reported one has finished. The review requesters list the GitHub
+    /// accounts, by numeric id, whose review requests are admitted; unset or empty, it admits none. A branch, a command, and a check must each hold
     /// something other than white space. The credential profile setting names the profile a project's steps
     /// read their GitHub token through; it is required, and a project that selects none acts as the account
     /// the node's GitHub CLI is signed in to, which counts as its value.
@@ -48,6 +50,10 @@ public static class SoftwareDescribe
             new ReplicatedSetting(
                 SoftwareSettings.RequiredChecks,
                 Json("""{ "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "\\S" } }"""),
+                Required: false),
+            new ReplicatedSetting(
+                SoftwareSettings.ReviewRequesters,
+                Json("""{ "type": "array", "uniqueItems": true, "items": { "type": "integer", "minimum": 1 } }"""),
                 Required: false),
         ],
         new CredentialProfileSetting(Required: true, DefaultsToNodeIdentity: true));
@@ -115,7 +121,10 @@ public static class SoftwareDescribe
                 "base": { "type": "string", "minLength": 1 }
                 """)),
         ],
-        [new EventKindDescription(Events.BaseMoves.Kind, []), new EventKindDescription(Events.ReviewRequests.Kind, [])],
+        [
+            new EventKindDescription(Events.BaseMoves.Kind, []),
+            new EventKindDescription(Events.ReviewRequests.Kind, [Events.ReviewRequests.RequesterListedField, Events.ReviewRequests.HeadInRepoField]),
+        ],
         [CoreEventKind.FlowRunEnded, CoreEventKind.FlowRunStopped],
         Settings);
 

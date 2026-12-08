@@ -53,6 +53,7 @@ public sealed class SoftwareSettingsTests
                 (SoftwareSettings.Build, SettingSource.Default, "\"dotnet build\""),
                 (SoftwareSettings.Test, SettingSource.Default, "\"dotnet test\""),
                 (SoftwareSettings.RequiredChecks, SettingSource.Unset, "null"),
+                (SoftwareSettings.ReviewRequesters, SettingSource.Unset, "null"),
             ],
             shown.Replicated.Select(s => (s.Name, s.Source, s.Value?.GetRawText() ?? "null")));
         Assert.Equal(ModuleState.Configured, shown.Configuration.State);
@@ -72,6 +73,23 @@ public sealed class SoftwareSettingsTests
         Assert.Contains((SoftwareSettings.RequiredChecks, """[[" lint [[fast]] "]]"""), ProjectModuleShowCommand.ShowRows(shown));
     }
 
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("[583231]")]
+    [InlineData("[1, 9007199254740993, 583231]")]
+    public async Task The_review_requesters_are_set_as_a_list_of_unique_positive_whole_numbers_each_value_replacing_the_whole_list(string value)
+    {
+        await using SoftwareNode node = await SoftwareNode.StartAsync();
+        await node.Projects.AddAsync(Owner, "beta", [RegisteredProjects.Remote], RegisteredProjects.BranchOnly, None);
+
+        await SetAsync(node, "beta", SoftwareSettings.ReviewRequesters, "[7, 8]");
+        ModuleSettingsShown shown = await SetAsync(node, "beta", SoftwareSettings.ReviewRequesters, value);
+
+        ReplicatedSettingShown setting = shown.Replicated.Single(s => s.Name == SoftwareSettings.ReviewRequesters);
+        Assert.Equal((SettingSource.Set, JsonSerializer.Serialize(Json(value))), (setting.Source, setting.Value?.GetRawText()));
+        Assert.Equal(ModuleState.Configured, shown.Configuration.State);
+    }
+
     public static TheoryData<string, string, string> Blank => new()
     {
         { SoftwareSettings.Build, "\"\"", "PatternMismatch" },
@@ -82,6 +100,13 @@ public sealed class SoftwareSettingsTests
         { SoftwareSettings.PrimaryBranch, """{"repo":" "}""", "AdditionalPropertiesNotValid" },
         { SoftwareSettings.PrimaryBranch, "{}", "TooFewProperties" },
         { SoftwareSettings.PrimaryBranch, "\"main\"", "ObjectExpected" },
+        { SoftwareSettings.ReviewRequesters, "583231", "ArrayExpected" },
+        { SoftwareSettings.ReviewRequesters, "[0]", "ArrayItemNotValid" },
+        { SoftwareSettings.ReviewRequesters, "[-4]", "ArrayItemNotValid" },
+        { SoftwareSettings.ReviewRequesters, "[1.5]", "ArrayItemNotValid" },
+        { SoftwareSettings.ReviewRequesters, "[\"583231\"]", "ArrayItemNotValid" },
+        { SoftwareSettings.ReviewRequesters, "[\"octocat\"]", "ArrayItemNotValid" },
+        { SoftwareSettings.ReviewRequesters, "[7, 7]", "ItemsNotUnique" },
     };
 
     [Theory]

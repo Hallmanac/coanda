@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Coanda.Modules.Software.GitHub;
 using Coanda.Sdk.Client;
@@ -10,7 +11,8 @@ namespace Coanda.Modules.Software.Events;
 /// <summary>
 /// The module's producer of <see cref="Kind"/> events: while it holds a <see cref="Kind"/> watch for a
 /// project, it checks that project every interval and records one event for each open pull request in one
-/// of the project's GitHub repos on which the account the project's GitHub token acts as is a requested reviewer.
+/// of the project's GitHub repos on which the account the project's GitHub token acts as is a requested reviewer,
+/// when the event matches at least one of those watches' filters.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -23,11 +25,21 @@ namespace Coanda.Modules.Software.Events;
 /// <para>
 /// The event names no parcel and carries the repo's name, the pull request's number, the requester's login
 /// and numeric account id, and <c>&lt;repo&gt;#&lt;number&gt;</c> as a reference composed from the first
-/// two. The requester is the one GitHub names on the pull request's <c>review_requested</c> issue event with
-/// the highest id among those requesting the token's account, every page of its issue events read, and the
-/// external id is built from the repo, the number, and that event's id: a request still standing records
-/// nothing new, and a request made again after it was answered or withdrawn is a new issue event and records
-/// a new event. Nothing else of the pull request, its title, body, and branches included, is recorded.
+/// two. It also carries two facts as <c>true</c> or <c>false</c>: <see cref="RequesterListedField"/>, whether the
+/// requester's id is in the project's <see cref="SoftwareSettings.ReviewRequesters"/> as this check read it,
+/// and <see cref="HeadInRepoField"/>, whether GitHub reports the pull request's head repository and it is the
+/// repository the repo's remote names, compared without regard to letter case. The requester is the one GitHub
+/// names on the pull request's <c>review_requested</c> issue event with the highest id among those requesting
+/// the token's account, every page of its issue events read, and the external id is built from the repo, the
+/// number, and that event's id: a request still standing records nothing new, and a request made again after it
+/// was answered or withdrawn is a new issue event and records a new event. Nothing else of the pull request, its
+/// title, body, and branches included, is recorded.
+/// </para>
+/// <para>
+/// An event is recorded only when it matches at least one of the project's <see cref="Kind"/> watches, each
+/// filter's field holding exactly the filter's value, so a watch with no filters takes every request. One that
+/// matches none is not recorded at all, and so is not yet the core's: a request still standing when a later
+/// check finds it matching, as when its account is listed after it was made, is recorded then.
 /// </para>
 /// <para>
 /// A pull request requesting the token's account with no such issue event records nothing and is logged
@@ -62,6 +74,19 @@ public sealed partial class ReviewRequests(
     /// <summary>The event field holding <c>&lt;repo&gt;#&lt;number&gt;</c>.</summary>
     public const string ReferenceField = "reference";
 
+    /// <summary>
+    /// The event field holding <c>true</c> when the requester's numeric id is in the project's
+    /// <see cref="SoftwareSettings.ReviewRequesters"/> as the check read it, and <c>false</c> otherwise.
+    /// </summary>
+    public const string RequesterListedField = "requester-listed";
+
+    /// <summary>
+    /// The event field holding <c>true</c> when the pull request's head repository, as GitHub reports it, is the
+    /// repository the repo's remote names, compared without regard to letter case, and <c>false</c> otherwise,
+    /// including when GitHub reports none.
+    /// </summary>
+    public const string HeadInRepoField = "head-in-repo";
+
     private readonly WatchedChecks checks = new(Kind, clock, interval);
 
     /// <summary>
@@ -83,6 +108,7 @@ public sealed partial class ReviewRequests(
         List<(CoreRepo Repo, GitHubRepository Repository)> repos = [];
         string token;
         GitHubAccount account;
+        IReadOnlySet<long> listed;
         try
         {
             CoreProject record = await api.ProjectAsync(project, cancellationToken);
@@ -100,6 +126,7 @@ public sealed partial class ReviewRequests(
             }
 
             CoreModuleSettings settings = await api.ModuleSettingsAsync(project, SoftwareSteps.Module, cancellationToken);
+            listed = RequestersOf(settings);
             token = await tokens.ReadAsync(settings.CredentialProfile, cancellationToken);
             account = await client.AccountAsync(token, cancellationToken);
         }
@@ -126,7 +153,18 @@ public sealed partial class ReviewRequests(
             {
                 try
                 {
-                    if (await RequestedAsync(client, project, repo, repository, pullRequest.Number, account, token, cancellationToken) is { } requested)
+                    if (await RequestedAsync(client, project, repo, repository, pullRequest, account, listed, token, cancellationToken) is not { } requested)
+                    {
+                        continue;
+                    }
+
+                    if (!checks.Matches(project, requested.Fields))
+                    {
+                        logger.LogDebug(
+                            "Pull request {PullRequest} of repo {Repo} in project {Project} requests the review of the token's account, but the request matches none of the project's {Kind} watches ({RequesterListed} {Listed}, {HeadInRepo} {InRepo}); nothing is recorded for it.",
+                            pullRequest.Number, repo.Name, project, Kind, RequesterListedField, requested.Fields[RequesterListedField], HeadInRepoField, requested.Fields[HeadInRepoField]);
+                    }
+                    else
                     {
                         await api.RecordEventAsync(requested, cancellationToken);
                         // Recording the same request again is a no-op the core answers alike, so this is noted only at debug.
@@ -153,6 +191,33 @@ public sealed partial class ReviewRequests(
     public static string ReferenceOf(string repo, int number) =>
         string.Create(CultureInfo.InvariantCulture, $"{repo}#{number}");
 
+    /// <summary>
+    /// The numeric account ids <paramref name="settings"/> list under <see cref="SoftwareSettings.ReviewRequesters"/>:
+    /// none when the setting has no value. The daemon holds the value to the setting's schema, a list of unique
+    /// positive whole numbers, and any item that is not one is passed over. Each is read as a 64-bit whole number.
+    /// </summary>
+    public static IReadOnlySet<long> RequestersOf(CoreModuleSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        HashSet<long> ids = [];
+        if (settings.ValueOf(SoftwareSettings.ReviewRequesters) is { ValueKind: JsonValueKind.Array } value)
+        {
+            foreach (JsonElement item in value.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.Number
+                    && item.TryGetDecimal(out decimal number)
+                    && number >= 1
+                    && number <= long.MaxValue
+                    && number == decimal.Truncate(number))
+                {
+                    ids.Add((long)number);
+                }
+            }
+        }
+
+        return ids;
+    }
+
     /// <summary>Whether <paramref name="pullRequest"/> is open, based in <paramref name="repository"/>, and requests <paramref name="account"/>'s review.</summary>
     private static bool Requests(GitHubOpenPullRequest pullRequest, GitHubRepository repository, GitHubAccount account) =>
         pullRequest.IsOpen
@@ -161,19 +226,22 @@ public sealed partial class ReviewRequests(
         && pullRequest.RequestedReviewerIds.Contains(account.Id);
 
     /// <summary>
-    /// The event to record for pull request <paramref name="number"/>, from its latest review request of
-    /// <paramref name="account"/>, or null, logged, when its issue events hold none.
+    /// The event to record for <paramref name="pullRequest"/>, from its latest review request of
+    /// <paramref name="account"/>, or null, logged, when its issue events hold none. The requester is listed
+    /// when <paramref name="listed"/> holds its id.
     /// </summary>
     private async Task<RecordedEvent?> RequestedAsync(
         GitHubClient client,
         string project,
         CoreRepo repo,
         GitHubRepository repository,
-        int number,
+        GitHubOpenPullRequest pullRequest,
         GitHubAccount account,
+        IReadOnlySet<long> listed,
         string token,
         CancellationToken cancellationToken)
     {
+        int number = pullRequest.Number;
         IReadOnlyList<GitHubReviewRequest> requests = await client.ReviewRequestsAsync(repository, number, token, cancellationToken);
         GitHubReviewRequest? latest = requests.Where(r => r.RequestedReviewerId == account.Id).MaxBy(r => r.Id);
         if (latest is null)
@@ -199,9 +267,15 @@ public sealed partial class ReviewRequests(
                 [RequesterField] = requester.Login,
                 [RequesterIdField] = requester.Id.ToString(CultureInfo.InvariantCulture),
                 [ReferenceField] = ReferenceOf(repo.Name, number),
+                [RequesterListedField] = Fact(listed.Contains(requester.Id)),
+                [HeadInRepoField] = Fact(pullRequest.HeadRepository is { } head
+                    && string.Equals(head, repository.ToString(), StringComparison.OrdinalIgnoreCase)),
             },
             null);
     }
+
+    /// <summary>A fact as an event field holds it: <c>true</c> or <c>false</c>, as a trigger's filter writes it.</summary>
+    private static string Fact(bool holds) => holds ? "true" : "false";
 
     /// <summary>
     /// A GitHub login: letters, digits, hyphens, and underscores, starting with a letter or digit, at most 39 of

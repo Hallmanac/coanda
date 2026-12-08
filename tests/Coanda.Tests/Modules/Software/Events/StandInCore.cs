@@ -45,9 +45,17 @@ internal sealed class StandInCore
     /// <summary>
     /// Holds <paramref name="project"/> with <paramref name="repos"/> (one repo named <paramref name="repo"/> at
     /// <paramref name="remote"/> when none are given), the module's primary branch setting naming
-    /// <paramref name="primary"/> for every repo unless it is null, and no credential profile selected.
+    /// <paramref name="primary"/> for every repo unless it is null, its review requesters setting holding
+    /// <paramref name="requesters"/> unless it is null, and no credential profile selected. Holding a project
+    /// again replaces what was held for it, its parcels apart.
     /// </summary>
-    public StandInCore Project(string project, string? primary = "main", string repo = "repo", string remote = "https://github.com/example/repo.git", params CoreRepo[] repos)
+    public StandInCore Project(
+        string project,
+        string? primary = "main",
+        string repo = "repo",
+        string remote = "https://github.com/example/repo.git",
+        long[]? requesters = null,
+        params CoreRepo[] repos)
     {
         IReadOnlyList<CoreRepo> held = repos.Length == 0 ? [new CoreRepo(repo, remote)] : repos;
         JsonElement? branches = primary is null
@@ -59,7 +67,11 @@ internal sealed class StandInCore
             settings[project] = new CoreModuleSettings(
                 project,
                 SoftwareSteps.Module,
-                [new CoreReplicatedSetting(SoftwareSettings.PrimaryBranch, false, primary is null ? "Unset" : "Set", branches)],
+                [
+                    new CoreReplicatedSetting(SoftwareSettings.PrimaryBranch, false, primary is null ? "Unset" : "Set", branches),
+                    new CoreReplicatedSetting(
+                        SoftwareSettings.ReviewRequesters, false, requesters is null ? "Unset" : "Set", requesters is null ? null : JsonSerializer.SerializeToElement(requesters)),
+                ],
                 new CoreCredentialProfile(true, "Default", null));
             parcels.TryAdd(project, []);
         }

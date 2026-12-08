@@ -31,12 +31,13 @@ public sealed class SoftwareDescribeTests
     }
 
     [Fact]
-    public void The_answer_lists_exactly_the_base_moved_and_review_requested_event_kinds_with_no_watchable_fields()
+    public void The_answer_lists_exactly_the_base_moved_and_review_requested_event_kinds_and_only_the_review_requests_two_facts_are_watchable()
     {
         IReadOnlyList<EventKindDescription> kinds = SoftwareDescribe.Answer.EventKinds;
 
-        Assert.Equal(["software/base-moved", "software/review-requested"], kinds.Select(k => k.Kind));
-        Assert.All(kinds, k => Assert.Empty(k.WatchableFields));
+        Assert.Equal(
+            [("software/base-moved", ""), ("software/review-requested", "requester-listed head-in-repo")],
+            kinds.Select(k => (k.Kind, string.Join(' ', k.WatchableFields))));
     }
 
     [Fact]
@@ -63,7 +64,7 @@ public sealed class SoftwareDescribeTests
             Assert.Equal(JsonValueKind.Object, step.ResultSchema.ValueKind);
         });
         Assert.Same(SoftwareDescribe.Settings, answer.SettingsSchema);
-        Assert.Equal(["primary-branch", "build", "test", "required-checks"], answer.SettingsSchema.Replicated.Select(s => s.Name));
+        Assert.Equal(["primary-branch", "build", "test", "required-checks", "review-requesters"], answer.SettingsSchema.Replicated.Select(s => s.Name));
         Assert.Equal(new CredentialProfileSetting(Required: true, DefaultsToNodeIdentity: true), answer.SettingsSchema.CredentialProfile);
     }
 

@@ -272,7 +272,7 @@ public sealed class ProjectServiceTests
         {
             "a setting the module does not declare",
             [RegisteredProjects.Setting("colour", "red")],
-            "Module 'software' declares no replicated setting named 'colour'; it declares 'primary-branch', 'build', 'test', 'required-checks'."
+            "Module 'software' declares no replicated setting named 'colour'; it declares 'primary-branch', 'build', 'test', 'required-checks', 'review-requesters'."
         },
         {
             "a module the registration does not switch on",

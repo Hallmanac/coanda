@@ -35,7 +35,8 @@ namespace Coanda.Modules.Software;
 /// <para>
 /// While they hold one for <see cref="ReviewRequests.Kind"/>, it checks that project's GitHub repos every
 /// <see cref="SoftwareModuleOptions.ReviewRequestInterval"/> and records the event for each open pull
-/// request that requests the review of the account the project's GitHub token acts as (<see cref="ReviewRequests"/>).
+/// request that requests the review of the account the project's GitHub token acts as and matches one of those
+/// watches' filters (<see cref="ReviewRequests"/>).
 /// Each producer starts and stops its own checks, so a watch for one kind starts no checks of the other.
 /// </para>
 /// </remarks>
@@ -159,7 +160,8 @@ public sealed class SoftwareModule : IModule, IAsyncDisposable
     /// Watch: the module keeps the request's watches as the project's whole set, replacing the last
     /// request's, and checks the project for moved bases while that set holds a
     /// <see cref="BaseMoves.Kind"/> watch and for review requests while it holds a
-    /// <see cref="ReviewRequests.Kind"/> watch, so an empty set leaves it checking nothing there.
+    /// <see cref="ReviewRequests.Kind"/> watch, so an empty set leaves it checking nothing there. It records a
+    /// review request only when it matches at least one of those watches' filters.
     /// </summary>
     public async Task WatchAsync(WatchRequest request, CancellationToken cancellationToken)
     {

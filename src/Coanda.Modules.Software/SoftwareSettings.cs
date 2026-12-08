@@ -26,6 +26,13 @@ public static class SoftwareSettings
     /// </summary>
     public const string RequiredChecks = "required-checks";
 
+    /// <summary>
+    /// The GitHub accounts whose review requests may start a review in the project, each by its numeric account
+    /// id: a list of unique positive whole numbers. Unset or empty, it lists no account, so no review request
+    /// is admitted. The review request check reads it on each check, so a change applies from the next one.
+    /// </summary>
+    public const string ReviewRequesters = "review-requesters";
+
     /// <summary>The build command a project that sets none runs.</summary>
     public const string DefaultBuild = "dotnet build";
 

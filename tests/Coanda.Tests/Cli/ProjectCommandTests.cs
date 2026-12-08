@@ -412,6 +412,8 @@ public sealed partial class ProjectCommandTests
             ["parcel", "add", "--project", "try-coanda", "--type", "task", "--title", "Try Coanda"],
             ["parcel", "list", "--project", "try-coanda"],
             ["project", "add", "site", "--repo", "git@github.com:you/web.git", "--repo", "git@github.com:you/api.git"],
+            // the software module's README lists review requesters this way
+            ["project", "module", "set", "try-coanda", "software", "review-requesters", "[583231, 9919]"],
         ];
         List<string> outputs = [];
         foreach (string[] command in commands)
@@ -429,6 +431,7 @@ public sealed partial class ProjectCommandTests
                 (SoftwareSettings.Build, "\"dotnet build --configuration Release\""),
                 (SoftwareSettings.Test, "\"dotnet test --no-build\""),
                 (SoftwareSettings.RequiredChecks, """["build-test (ubuntu-latest)","build-test (windows-latest)"]"""),
+                (SoftwareSettings.ReviewRequesters, "[583231,9919]"),
             ],
             settings.Replicated.Select(s => (s.Name, s.Value?.GetRawText())));
         Assert.Contains(Squashed("dotnet test --no-build"), outputs[3], StringComparison.Ordinal);
