@@ -1,3 +1,4 @@
+using Coanda.Core.Agents;
 using Coanda.Core.Definitions;
 using Coanda.Core.FlowRuns;
 using Coanda.Core.Modules;
@@ -69,6 +70,7 @@ public static class StoreConfiguration
     [
         InlineSnapshot.Of<Project>(),
         InlineSnapshot.Of<ProjectProfile>(),
+        InlineSnapshot.Of<AgentOverlay>(),
         InlineSnapshot.Of<ModuleSettings>(),
         InlineSnapshot.Of<ModuleProfileSelection>(),
         InlineSnapshot.Of<Parcel>(),

@@ -702,9 +702,16 @@ public static partial class ClaudeCodeInvocation
         "--max-budget-usd", spendCap.ToString(CultureInfo.InvariantCulture),
     ];
 
+    /// <summary>
+    /// Whether <paramref name="value"/> is a plain token this adapter passes as a model or an effort: letters, digits,
+    /// dots, hyphens, underscores, and square brackets, not beginning with a hyphen. Anything else could be read as
+    /// another argument, so <see cref="Require"/> refuses it at spawn.
+    /// </summary>
+    public static bool IsPlain(string value) => PlainToken().IsMatch(value);
+
     private static void RequirePlain(AgentDefinition agent, string part, string value)
     {
-        if (!PlainToken().IsMatch(value))
+        if (!IsPlain(value))
         {
             throw new InvalidOperationException(
                 $"Agent '{agent.Name}' names the {part} '{value}', which is not a plain token (letters, digits, dots, hyphens, underscores, and square brackets, not beginning with a hyphen), so no process was started.");
