@@ -1359,12 +1359,20 @@ be created blocked by earlier tasks of the list it is derived from, so its build
 complete, while a flow bound to refine, the stage it is created at, would not be held back. Fields are gated: an
 objective and criteria to leave refine, a PR to leave build. A person runs the refine flow on a task in
 refine to check it against the code (`coa flow start refine --parcel <id>`); no stage binds it. Its
-agent reads the task's objective, criteria, non-goals, and origin against a read-only checkout of the
-task's repo, and the flow run ends with its verdict, the outcome refined or needs-work, and leaves the
-task open at refine with those fields as they were. The person's own move to build after that flow run
-ends is what starts the build flow, through the required-fields gate; a person who wants to build before
-it ends stops the refine flow run first, since a parcel with a live flow run is moved only by that flow
-run's own steps. In a project without exactly one repo, a refine run pauses at its checkout step: in a
+refine agent reads the task's objective, criteria, non-goals, and origin against a read-only checkout of
+the task's repo and answers ready or not-ready. A ready answer goes on to the challenger, a second
+confined agent that reads the same fields, the origin, the refiner's answer, and the project's recorded
+decisions and lessons, and checks what the refiner does not: whether the task contradicts what the
+project has settled, whether its scope holds together, and whether its non-goals bound it. It answers
+clean or not-clean. Whatever the verdicts, the flow run then pauses at a person's step, which attention
+lists, so no refine run ends unseen. The person reads the task's fields as they stand, not only the
+verdicts, and may revise them while the run is paused; the answer recheck runs the refine step again on
+the current fields (and the challenger again on a ready answer), and the answer finish ends the flow run
+with the outcome refined and leaves the task open at refine with its fields as they stand. Neither the
+flow nor any flow that follows it moves the task or starts a build. The person's own move to build after
+that flow run ends is the publish that starts the build flow, through the required-fields gate; the same
+move while the run is paused is refused, since a parcel with a live flow run is moved only by that flow
+run's own steps, and a person who wants to build without answering stops the refine flow run first. In a project without exactly one repo, a refine run pauses at its checkout step: in a
 project with several, until the task's repos field names one, which is what the checkout step the
 discovery flow also runs does for a task (an idea declares no repos field, so in a project with several
 repos its checkout makes one of each repo, in a folder of the work path named after the repo, and the
@@ -1935,8 +1943,8 @@ generic" is how a thing that belongs in a module gets into the engine.
 - **Mechanism in the engine, policy as data.** When a domain needs something only the engine can
   enforce, the engine gets the mechanism in a form with no domain noun in it, and the module or the
   definition declares the policy as data. The engine enforces a confined tool set, and an agent
-  definition declares it; the software module's discovery, refine, and reviewer-assigned agents are
-  the shipped agents that are confined. The engine caps the parcels a trigger
+  definition declares it; the software module's discovery, refine, reviewer-assigned, and challenger
+  agents are the shipped agents that are confined. The engine caps the parcels a trigger
   creates in an hour; the trigger says the number.
 - **The engine never names a module.** The engine learns what a module brings from its describe
   answer and its definitions. A convenience on a core surface, such as `coa project add` taking a
@@ -2466,9 +2474,11 @@ holds only its `.coanda` folder, and its persona tells it to report that it coul
 rather than treat the project as empty; its persona also tells it that a folder's AGENTS.md and CLAUDE.md
 govern only work in that folder's repository. The discovery agent is confined and holds only read and search, so its session is offered
 no shell and no web tool, and the tool guard judges its file tools by the confined rules. The module
-also ships the refine flow and the refine agent, which a person starts on a task by hand (section 8):
-the flow runs the same checkout step on the task's repo before its agent step, and the refine agent is
-confined to read and search as the discovery agent is. The
+also ships the refine flow, the refine agent, and the challenger, which a person starts on a task by
+hand (section 8): the flow runs the same checkout step on the task's repo before its agent steps, the
+refine agent and the challenger are confined to read and search as the discovery agent is, the challenger
+runs only after the refine agent answers ready, and every run past its checkout pauses at a person's
+step whose finish answer ends it, after which the person's own move to build is the publish. The
 checkout's files, AGENTS.md among them, are the owner's own repository text, which the agent follows
 as its persona tells it to: as guidance, except where it conflicts with the answer it is asked to
 give, its prohibitions, or the scope of the work it was given. The review-on-assignment flow reads a
@@ -2502,8 +2512,8 @@ the primary branch has moved ahead of, while it holds a watch for that kind. Its
 that asks the account the project's GitHub token acts as to review it, while it holds a watch for that
 kind; the event names no parcel, and no shipped trigger starts a flow on it yet. So at this commit the
 module ships four parcel types (idea, task, window-delivery, and review), seven flows (build, merge, discovery,
-review-on-assignment, rebase, refine, and courier), eight agents (build, reviewer-adversarial,
-reviewer-conformance, fix, discovery, refine, reviewer-assigned, and window), two triggers (`rebase-on-base-moved` and
+review-on-assignment, rebase, refine, and courier), nine agents (build, reviewer-adversarial,
+reviewer-conformance, fix, discovery, refine, reviewer-assigned, challenger, and window), two triggers (`rebase-on-base-moved` and
 `courier-on-attention`), two event kinds (`software/base-moved` and `software/review-requested`), and
 eight steps (worktree, gates, review-diff, open-pr, gated-merge, rebase, checkout, and pull-request-diff);
 review-on-assignment is the one shipped flow that uses the pull-request-diff step.
