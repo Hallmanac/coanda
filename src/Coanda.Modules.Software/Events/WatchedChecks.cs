@@ -6,12 +6,16 @@ namespace Coanda.Modules.Software.Events;
 /// The checks one of the module's event producers runs: while the last watch request for a project holds a
 /// watch for <paramref name="kind"/>, the producer's check runs on that project every
 /// <paramref name="interval"/>, timed on <paramref name="clock"/>, and once a later request holds none, or
-/// this is disposed, no check of it runs. A watch for any other kind starts nothing here.
+/// this is disposed, no check of it runs. A watch for any other kind starts nothing here. It also holds the
+/// project's watches for <paramref name="kind"/> as the last request carried them, which
+/// <see cref="Matches"/> applies to an event the producer is about to record.
 /// </summary>
 internal sealed class WatchedChecks(string kind, TimeProvider clock, TimeSpan interval) : IAsyncDisposable
 {
     private readonly SemaphoreSlim changing = new(1, 1);
     private readonly Dictionary<string, Checking> checking = new(StringComparer.Ordinal);
+    private readonly Lock holding = new();
+    private readonly Dictionary<string, IReadOnlyList<Watch>> held = new(StringComparer.Ordinal);
     private bool disposed;
 
     /// <summary>
@@ -26,9 +30,22 @@ internal sealed class WatchedChecks(string kind, TimeProvider clock, TimeSpan in
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            bool wanted = request.Watches.Any(w => string.Equals(w.Kind, kind, StringComparison.Ordinal));
-            checking.TryGetValue(request.Project, out Checking? held);
-            switch (wanted, held)
+            IReadOnlyList<Watch> watches = [.. request.Watches.Where(w => string.Equals(w.Kind, kind, StringComparison.Ordinal))];
+            bool wanted = watches.Count > 0;
+            lock (holding)
+            {
+                if (wanted)
+                {
+                    held[request.Project] = watches;
+                }
+                else
+                {
+                    held.Remove(request.Project);
+                }
+            }
+
+            checking.TryGetValue(request.Project, out Checking? running);
+            switch (wanted, running)
             {
                 case (true, null):
                     checking[request.Project] = Checking.Start(token => LoopAsync(request.Project, check, token));
@@ -45,6 +62,24 @@ internal sealed class WatchedChecks(string kind, TimeProvider clock, TimeSpan in
         }
     }
 
+    /// <summary>
+    /// Whether an event of the kind carrying <paramref name="fields"/> matches at least one watch held for
+    /// <paramref name="project"/>: a watch matches when each of its filters' fields holds exactly the filter's
+    /// value, so a watch with no filters matches every event, and a project holding no watch matches none.
+    /// </summary>
+    public bool Matches(string project, IReadOnlyDictionary<string, string> fields)
+    {
+        ArgumentNullException.ThrowIfNull(fields);
+        IReadOnlyList<Watch>? watches;
+        lock (holding)
+        {
+            held.TryGetValue(project, out watches);
+        }
+
+        return (watches ?? []).Any(watch => watch.Filters.All(filter =>
+            fields.TryGetValue(filter.Field, out string? value) && string.Equals(value, filter.Value, StringComparison.Ordinal)));
+    }
+
     public async ValueTask DisposeAsync()
     {
         List<Checking> stopping;
@@ -59,6 +94,10 @@ internal sealed class WatchedChecks(string kind, TimeProvider clock, TimeSpan in
             disposed = true;
             stopping = [.. checking.Values];
             checking.Clear();
+            lock (holding)
+            {
+                held.Clear();
+            }
         }
         finally
         {

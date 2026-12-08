@@ -178,7 +178,7 @@ public sealed class GitHubClient
 
     /// <summary>
     /// Every pull request GitHub lists open in <paramref name="repository"/>, every page read, each with its
-    /// base repository and the numeric ids of the accounts requested to review it. A team requested to review
+    /// base and head repositories and the numeric ids of the accounts requested to review it. A team requested to review
     /// is not an account and is not among them.
     /// </summary>
     public async Task<IReadOnlyList<GitHubOpenPullRequest>> OpenPullRequestsAsync(GitHubRepository repository, string token, CancellationToken cancellationToken)
@@ -192,6 +192,7 @@ public sealed class GitHubClient
                 p.Number,
                 p.State ?? string.Empty,
                 p.Base?.Repo?.FullName,
+                p.Head?.Repo?.FullName,
                 [.. (p.RequestedReviewers ?? []).Select(r => r.Id)])));
             if (listed.Count < PageSize)
             {
@@ -377,6 +378,7 @@ public sealed class GitHubClient
         [property: JsonPropertyName("number")] int Number,
         [property: JsonPropertyName("state")] string? State,
         [property: JsonPropertyName("base")] BranchDocument? Base,
+        [property: JsonPropertyName("head")] BranchDocument? Head,
         [property: JsonPropertyName("requested_reviewers")] List<ReviewerDocument>? RequestedReviewers);
 
     private sealed record ReviewerDocument([property: JsonPropertyName("id")] long Id);
