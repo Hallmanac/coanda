@@ -113,7 +113,10 @@ public static partial class DomainNounMatcher
         return [.. hits.OrderBy(hit => hit.Line).ThenBy(hit => hit.Noun, StringComparer.Ordinal)];
     }
 
-    /// <summary>The words of <paramref name="text"/>: split at every character that is not a letter, then each run of letters at case changes.</summary>
+    /// <summary>
+    /// The words of <paramref name="text"/>: split at every character that is not a letter, then each run of letters at
+    /// case changes, where a run of capitals with a lone lowercase s after it is one word, its written plural (PRs, URLs).
+    /// </summary>
     public static IReadOnlyList<string> Words(string text) =>
         [.. LetterRuns().Matches(text).SelectMany(run => CaseWords().Matches(run.Value).Select(word => word.Value))];
 
@@ -259,6 +262,6 @@ public static partial class DomainNounMatcher
     [GeneratedRegex(@"\p{L}+")]
     private static partial Regex LetterRuns();
 
-    [GeneratedRegex(@"\p{Lu}+(?!\p{Ll})|\p{Lu}?\p{Ll}+|\p{L}+")]
+    [GeneratedRegex(@"\p{Lu}{2,}s(?!\p{Ll})|\p{Lu}+(?!\p{Ll})|\p{Lu}?\p{Ll}+|\p{L}+")]
     private static partial Regex CaseWords();
 }
