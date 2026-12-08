@@ -101,7 +101,7 @@ public sealed class ModuleImportTests
         { DefinitionKind.ParcelType, "lesson", "c61c50dacf582721" },
         { DefinitionKind.ParcelType, "distillation", "05a1997cc1bc44d1" },
         { DefinitionKind.Flow, "distill", "95dbe3d50829251d" },
-        { DefinitionKind.Agent, "distill", "f3723d79326b1cdc" },
+        { DefinitionKind.Agent, "distill", "11026ccf1be354b0" },
         { DefinitionKind.Trigger, "distill-on-build-end", "2da831d671071398" },
     };
 
