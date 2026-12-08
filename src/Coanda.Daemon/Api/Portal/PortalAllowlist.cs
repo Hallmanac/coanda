@@ -53,12 +53,16 @@ public static class PortalAllowlist
         ["GET /flow-runs"] = PortalReach.Allowed,
         ["POST /flow-runs/{id:guid}/pause"] = PortalReach.Allowed,
 
+        // A project's parcels screen: the project's types, whose stages lay out its columns, and its parcel list, which
+        // also draws each parcel's view. No act on a parcel and no single parcel's route is open to a portal session.
+        ["GET /types"] = PortalReach.Allowed,
+        ["GET /parcels"] = PortalReach.Allowed,
+
         // Minting a code and closing sessions answer only the daemon token itself.
         [$"POST {PortalEndpoints.CodePath}"] = PortalReach.Refused,
         [$"POST {PortalEndpoints.ClosePath}"] = PortalReach.Refused,
 
         ["POST /stop"] = PortalReach.Refused,
-        ["GET /types"] = PortalReach.Refused,
         ["GET /flows"] = PortalReach.Refused,
         ["GET /agents"] = PortalReach.Refused,
         ["GET /definitions"] = PortalReach.Refused,
@@ -79,7 +83,6 @@ public static class PortalAllowlist
         ["POST /project-modules/profile"] = PortalReach.Refused,
         ["POST /project-modules/on"] = PortalReach.Refused,
         ["POST /project-modules/off"] = PortalReach.Refused,
-        ["GET /parcels"] = PortalReach.Refused,
         ["GET /parcels/{id:guid}"] = PortalReach.Refused,
         ["POST /parcels"] = PortalReach.Refused,
         ["POST /parcels/move"] = PortalReach.Refused,
