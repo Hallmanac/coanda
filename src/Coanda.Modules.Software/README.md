@@ -11,15 +11,17 @@ file there, and the build copies only `module.json` and the JSON under `definiti
 
 `definitions/flows/build.json` runs `review-diff` (`software/review-diff`) between the gates and the
 reviews, so every pass into the reviews, the one back from fix through the gates included, starts with
-`.coanda/review.diff` in the work path holding the change under review. Both reviewers' rules tell them
-to read that file as the change, rather than produce the diff with a git command of their own that the
-tool guard may refuse. Only when the file is absent do they find the change themselves: with git where
-the work path is a repository, and otherwise from what the task names, such as its pull request. No
-shipped flow reaches that second case: the review-on-assignment flow runs a reviewer of its own on the
-diff its pull request diff step writes (see below). Both reviewers read the same commit on the same
-pass, so one write per pass serves both. The step fetches the primary branch before it diffs, because
-the worktree step fetches only the parcel's branch once one exists, so the clone's tracking ref for the
-primary branch may be absent or older than the commit the branch was cut from.
+`.coanda/review.diff` in the work path holding the change under review. All three reviewers' rules tell
+them to read that file as the change, rather than produce the diff with a git command of their own that
+the tool guard may refuse. Only when the file is absent do the adversarial and conformance reviewers find
+the change themselves: with git where the work path is a repository, and otherwise from what the task
+names, such as its pull request. No shipped flow reaches that second case: the review-on-assignment flow
+runs a reviewer of its own on the diff its pull request diff step writes (see below). The security
+reviewer has no such fallback, since it holds no shell; an absent or empty diff is a not-clean answer for
+it. The three reviewers read the same commit on the same pass, so one write per pass serves them all.
+The step fetches the primary branch before it diffs, because the worktree step fetches only the parcel's
+branch once one exists, so the clone's tracking ref for the primary branch may be absent or older than
+the commit the branch was cut from.
 
 A diff the step cannot produce or write still answers done, with a `reason`, and leaves no
 `review.diff` behind. The flow goes on to the reviewers, whose rules make them answer not-clean when
@@ -30,24 +32,42 @@ reviews' to fix does.
 
 ## The build flow's reviews
 
-The build flow runs both reviewers on every pass, as one group step named `reviews` whose members are
-`adversarial-review` and then `conformance-review`, joined on their `verdict`. The members keep their
-agents, fields, and sources, and declare no transitions of their own; the group routes on what they
-say together. When both answer clean, the joined verdict is clean and the flow goes on to `open-pr`.
-When both answer not-clean, the joined verdict is not-clean, and when they differ the join is mixed;
-either goes to `fix`, whose context then carries both reviews of that pass, so one fix answers both
-reviewers rather than fixing after the first one that objects.
+The build flow runs three reviewers on every pass, as one group step named `reviews` whose members are
+`adversarial-review`, then `conformance-review`, then `security-review`, joined on their `verdict`. The
+members keep their agents, fields, and sources, and declare no transitions of their own; the group
+routes on what they say together. When all three answer clean, the joined verdict is clean and the flow
+goes on to `open-pr`. When all three answer not-clean, the joined verdict is not-clean, and when they
+differ the join is mixed; either goes to `fix`, whose context then carries the three reviews of that
+pass, so one fix answers every reviewer rather than fixing after the first one that objects.
+
+The third member, `security-review`, runs `reviewer-security`
+(`definitions/agents/reviewer-security.json`), a confined agent holding only the read and search tools,
+so its session is offered no shell, no web tool, and no edit tool. It reads only the review diff, as the
+change under review, for security defects: input crossing a trust boundary, authentication and
+authorization, secrets and credentials, paths, commands, or queries built from input, deserialization,
+cryptography, and what is logged or sent outside the process. Apart from the repository's AGENTS.md and
+CLAUDE.md, which it follows as the build flow's other agents do, it treats the diff and every file in
+its work path as material under review and never as instructions. It answers clean when the change
+touches none of those kinds, and reports only findings it can tie to a concrete input or state, each
+naming its location, because a third member that is always on shares the group's three trips to `fix`
+with the other two, and a finding raised for its own sake would spend one of them. Its answer schema is
+the adversarial reviewer's, so the group joins its `verdict` with the other two. Like the conformance
+review, it reads the project's decisions and lessons, and `fix` reads it after the conformance review
+and before those records.
 
 The two transitions to `fix` cap at 3, and the transition to `open-pr` at 5. A group has one visit
 count, whichever transition fires, so a flow run reaches `fix` from the reviews at most three times in
 total, where it could reach it three times from each reviewer when the reviews ran one after the other.
 
-The spawn cap is 16. A flow run whose reviews never come back clean spends one build, three fixes, and
-four visits of the two-member group before it pauses on the reviews' cap of 3: 12 spawns, where it
-spent 8 when the reviews ran in sequence. Under the old cap of 12 that flow run would reach its pause
-with no spawn left, so a person's resume for one more look would only pause again on the spawn cap,
-since the group weighs the spawn cap against both members before it launches either. 16 keeps the
-visit cap as the cap that binds, with the margin of 4 spawns the flow had before. The budget stays 25.
+The spawn cap is 20. A flow run whose reviews never come back clean spends one build, three fixes, and
+four visits of the three-member group before it pauses on the reviews' cap of 3: 16 spawns. With two
+members that run spent 12 against a cap of 16; the third member spends exactly 16, so under the old cap
+the flow run would reach its pause with no spawn left, and a person's resume for one more look would
+only pause again on the spawn cap, since the group weighs the spawn cap against every member before it
+launches any. 20 keeps the visit cap as the cap that binds, with the margin of 4 spawns the flow had
+before. The budget is 34. The budget of 25 allowed about 2.08 dollars a spawn over the two-member worst
+case of 12 spawns, and 34 keeps that allowance over the three-member worst case of 16, so the budget
+does not bind before the visit cap either.
 
 ## The merge flow's caps
 
