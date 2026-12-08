@@ -5,7 +5,8 @@ Written 2026-11-03 11:21 EST from the rulings in `journal.md`; replaces the plan
 14.12 orders and to rename the first scope. Amended on 2026-11-18 from the rulings on the core-first
 re-plan: the time statement and the dated kill criterion are dropped, phases 4 to 7 are re-phased
 (section 3), decisions and lessons migrate as parcels of their own types, and the text says that
-hall9k still builds Coanda's tasks. The design is `design.md`. This plan is read by the
+hall9k still builds Coanda's tasks. Amended on 2026-12-07: migration from hall9k became optional per project,
+and the first outside project starts fresh. The design is `design.md`. This plan is read by the
 coanda project's orchestrator window; Brian stays hands-off beyond the four duties in section 5.
 
 ## 1. What the first version proves
@@ -26,6 +27,9 @@ the same flows. The window, launched from its stored recipe, rules on one pause.
 its measurement events, and its prompt and transcript are kept as files whose hashes its events
 record. No file in a project home is edited by hand.
 
+The first real outside project is the NTSS platform repository, started fresh in Coanda with no import
+of hall9k's decisions, lessons, ideas, or tasks.
+
 ## 2. Repository and stack
 
 GitHub: `Hallmanac/coanda`, public since 2026-11-06 (the ledger refs are public with it, as
@@ -44,8 +48,10 @@ worktree, gates, open-pr, gated-merge, and rebase steps, its GitHub client and w
 definitions folder of its types, flows, and agents, with the primary branch, build and test commands,
 and required checks as its settings rather than the project's. Packages pinned centrally; Fisher pinned to one version.
 
-Seed decisions: hall9k's decisions and lessons migrate in phase 5, each as a parcel of its own type
-that carries its original id and date as fields (section 10).
+Seed decisions: phase 5's record module ships the decision and lesson types and an import script for
+hall9k's decisions and lessons, which a person may run by hand for a project; each parcel it imports
+carries its original id and date as fields, and a project is not seeded unless a person runs it
+(section 10).
 
 ## 3. Phases and gates
 
@@ -57,7 +63,7 @@ that carries its original id and date as fields (section 10).
 | Carve-out (after 2, before 3) | The software engineering module's contents moved into a module project that references only the SDK, hosted in process by the daemon through the constrained adapter; the Module principal, the dispatch id on the flow run, module-owned fields, two-scope settings with credential profiles, and the project reduced to a name plus a repos list; the wire contract's JSON schemas, with the SDK checked against them; the flow run's work path, worktree release through the feed, and the task type's module-owned repos field; the test that the module references only the SDK and the test that the adapter's surface is the schemas' surface | The build and merge flows land a merged PR on the coanda repository with every software step reached through the constrained adapter, and both tests pass | hall9k tasks |
 | 3 Replication | Signed JSONL export and import by scope, the hash chain, verification on import, members and vouches and succession event shapes, arbitration, join, ledger home setting, the event tag read at export from the field the parcel's type declares as its tag field (the task type's repos field), a retag being a field set on that field tagged with the old and the new repos (every repo carries the whole chain, and forwarding waits for multi-repo push and import) | The second node (the Windows machine, Brian's call on 2026-11-03 11:26 EST) clones, verifies, claims by arbitration, and builds | hall9k tasks |
 | 4 The engine for modules | Core, daemon, and SDK work only, in three waves. The boundary wave: the boundary rule (design.md section 14.1.1) goes into the design; the vocabulary test and the reference test; the host that composes the modules moves into the executable's project, so the daemon references Core and the SDK alone; the default modules come from the node configuration; `coa project add` renders a module's settings from its describe answer; the worktree repair moves to the software module; context is fenced and capped; an agent that names an MCP server is refused; a project may register with no repos; the core rule that tells a reader how to register a project stops quoting the software module's `--branch` option; a session's parcel record is named for the parcel and its type rather than written as `task.md` for every type; and any other fix the rule finds against main lands in this wave too. The shape wave: the external id and the parcel id on the stored external event, for idempotent event recording; triggers as the fourth kind of definition, which a module ships, with a target and a cap; relations, and a type's list of what it may derive; a person's answer on a resume; three new context source kinds, with the origin a created parcel records; the confined member of an agent; the hashes of a step's prompt and transcript on its event; the wave ends with both nodes rebuilt once. The mechanism wave: the trigger loop's new behaviour, with a trigger that targets the parcel an event names and a matching event resuming a waiting step; the in-process module reporting events through the watch call and watch requests, the watching node, and the cap; deriving parcels and waiting on blockers; the human step; the context sources; the measurement queries by flow hash and agent hash; the courier push's mechanism, which is the attention query and event and the deliver-to-window step, which keeps no backoff because a failed delivery spends nothing; the surface for definitions; skills a module ships; the feed from the beginning | A second module with no software noun in it, bringing a type, a flow, a trigger, an event kind, and a step, runs end to end on the scripted executor with no change to Core or the daemon made for it. In that run an event recorded twice makes one parcel, a second event resumes a waiting step, the flow derives two parcels, one waits on the other and resumes at its close, a person's answer is recorded and routed on, a step's context carries another flow run's answer, a parcel that a trigger created on a flow run's end reads that flow run's answer in its context, and a query by flow hash finds the run. The vocabulary test and the reference test pass. Confinement is proved apart from that run, by a test of what the Claude Code adapter writes for a confined agent. The gate run adds the shipped discovery flow deriving a task from an idea on the Mac and both nodes replicating on the new shapes | hall9k tasks |
-| 5 Modules and content | The software module's flows, agents, steps, event kinds, and skills at the level of the exit scenario, among them the discovery flow and the review-on-assignment flow, whose first trigger on an outside pull request is cut only with five requirements from the phase 3 security walk and a confined reviewer among its criteria (the five are listed below the table); the window recipe as a stored agent definition, with the courier's binding; the record module, with the decision and lesson types and their migration; the evals module's first version. Tasks run in parallel wherever they touch different definitions | The exit scenario minus Windows | hall9k tasks |
+| 5 Modules and content | The software module's flows, agents, steps, event kinds, and skills at the level of the exit scenario, among them the discovery flow and the review-on-assignment flow, whose first trigger on an outside pull request is cut only with five requirements from the phase 3 security walk and a confined reviewer among its criteria (the five are listed below the table); the window recipe as a stored agent definition, with the courier's binding; the record module, with the decision and lesson types and an optional import script a person may run for hall9k's decisions and lessons; the evals module's first version. Tasks run in parallel wherever they touch different definitions | The exit scenario minus Windows | hall9k tasks |
 | 6 Platform | Windows through the process seam, with the per-call git token; update, doctor, release pipeline with all assets; run ceilings; the module boundary on the wire: module mode, the HTTP and JSON contract, supervision with backoff and pausing, the feed over the wire, install from the release archive on first run, verification against the registry key and the owner's root key, and doctor checking modules. The shape wave: the window token, which `coa window launch` issues and the window's `coa` presents ahead of the daemon token, kept out of the daemon's environment and every process it starts (design.md section 11, the window's principal), and the `through` mark that every event recording an actor carries when the call came through the window (design.md section 6, the window mark), with a test that every such event carries it; the wave ends with both nodes rebuilt once. It may start while phase 5 is running | The exit scenario on Windows with the software engineering module installed as a separate artifact from the release archive, started and supervised by the daemon, verified against the registry key | hall9k tasks |
 | Portal (beside 5 and 6) | The owner's browser view of a node (design.md section 11), its own track by Brian's definition of ready for the NTSS cutover (decision 654360d5), outside phase 5's gate and adding no replicated shape before phase 6's shape wave. Four tasks, each its own pull request, in this order: the daemon and `coa` side, with no Node toolchain (the Host and Origin checks on every call, the constant-time token comparison, the one-time code and the in-memory portal session with their lifetimes, the per-endpoint allowlist that refuses by default, the files under `/portal/` with their security headers, and `coa portal open` and `coa portal close`); the `portal/` package and its needs-you screen, with Node on an ubuntu CI job only; the fleet home and flow runs; parcels by stage. Module settings wait until the settings a node executes are classed. It may run while phases 5 and 6 are running | On the Mac, `coa portal open` shows the node's paused flow runs and held entries in the browser, and a resume or a stop made there records what the same act from the shell records | hall9k tasks |
 | Private scope (after 6's gate) | Designed in design.md section 6 (the private scope) and not built. Three increments, each its own pull request, in this order: private parcels on the fleet chain (parcels start private in every project; their events and their flow runs' events go on each origin's fleet chain in line format 2; the fleet chain stays on the node until the node's configuration names a fleet carrier; fleet import reads only the person's own fleet; a claim on a private parcel is refused; surfaces mark a parcel private); sharing (the share command and the share event on the team chain, refused while a flow run on the parcel is live or while the parcel has private blockers, the export a node runs before it reads the positions a share records and before it stores an imported share, the fold that skips a fleet line a stored share covers and folds the uncovered ones again over the share's state, and the attention a fleet node shows for its own events a share did not cover); and sharing dependencies with notice (a share lists the private parcels the parcel is blocked by, transitively, asks the person to confirm, and shares them together). The row is built after phase 6's gate run, before any relay build, and before the two weeks of both nodes' real work that section 10's sunset criterion counts, and a release others install should follow it, since a release is what hardens the line format for others. Its last increment, claims on private parcels arbitrated among a person's own nodes, is recorded here and waits for the design of takeover, whose own discovery the message lane row names, and is not cut with the three; until it lands, a parcel a second node is to claim is shared first. Two things become Brian's when the build lands: naming a private remote as the fleet carrier on each of his nodes, the Windows node's configuration included, and publishing any release | On the Mac and Windows nodes, each naming the same private remote as its fleet carrier for the coanda project: a parcel created on the Mac reaches the Windows node on the fleet chain and appears on no team ref; shared, it is built from the share event alone by a node that holds the project's team chain only; and a share of a parcel with a private blocker lists the blocker and, once confirmed, shares both | hall9k tasks |
@@ -71,7 +77,8 @@ session's environment; and the rule that tells a session to follow the repositor
 files is off.
 
 Phase 7 is the replacement set that section 9 lists. It has no row of its own: what it builds is that
-list, and it is done when the list is complete, which section 10's sunset criterion asks for.
+list, and it is done when the list is complete, which section 10's sunset criterion asks for. The
+replacement set is a condition of sunset and not of a project's cutover.
 
 Estimated size: phase 0 about 4,000 lines; phases 1 to 6 about 20,000 more; the first version about
 25,000 lines of source. Parity after the first version is a multiple of that and well under hall9k's
@@ -100,7 +107,7 @@ separate loop; the daemon is the loop.
 Recorded from phase 2 on: cold install to first merged PR (minutes, Brian's clock); tokens and
 cost per merged PR; agent steps per merged PR; pauses per merged PR and who resolved them; flow
 hash and agent hash on every instance; rediscovered hall9k decisions per day (anything re-ruled
-that the migrated record already held).
+that hall9k's own decisions record, or a decision parcel the project holds in Coanda, already held).
 
 ## 7. Kill criteria
 
@@ -109,9 +116,9 @@ rediscovered rather than carried; replication on the git path turns out to need 
 protocol; the interpreter needs an expression beyond equality and a visit count to express a
 shipped flow.
 
-These criteria stay as the plan of 2026-11-03 wrote them, so day 14 counts from that date. Until the
-record migrates in phase 5, a rediscovered decision is one re-ruled that hall9k's own decisions
-record already held.
+These criteria stay as the plan of 2026-11-03 wrote them, so day 14 counts from that date. A
+rediscovered decision is one re-ruled that hall9k's own decisions record, or a decision parcel the
+project holds in Coanda, already held, whether or not anyone has imported hall9k's record.
 
 ## 8. After the first version, in order
 
@@ -127,7 +134,7 @@ of definitions; type migrate command; service registration; MCP last.
 
 ## 9. Replacement set (phase 7)
 
-Before sunset the repository carries what hall9k's does: README, LICENSE and NOTICE, CONTRIBUTING,
+Before sunset, as a condition of sunset and not of any project's cutover, the repository carries what hall9k's does: README, LICENSE and NOTICE, CONTRIBUTING,
 CODE_OF_CONDUCT, SECURITY, SUPPORT, AGENTS.md, the window recipe, and a docs folder with getting
 started, install, concepts, CLI map, operations, and scope, plus Mac and Windows setup guides.
 Written by Coanda's own content flow where it can. README rule (Brian, 2026-11-03 11:26 EST): the README stays
@@ -137,17 +144,29 @@ Coanda.
 
 ## 10. Migration and sunset
 
-Decisions and lessons migrate in phase 5 as parcels of their own types, the decision type and the
-lesson type that the record module ships, not as events; each parcel carries its original id and
-date as fields. Decision 833d8902 calls this the phase 4 migration because it was written under the
-earlier phase table; under the table in section 3 it is phase 5, and that is the phase the
-decision's number means. Open ideas become idea parcels at open. Draft and queued tasks become task
-parcels at refine. Tasks already under way finish on hall9k. Closed history stays in the hall9k repository, which is archived with a pointer.
+Migration from hall9k is optional per project and is not a condition of sunset. The record module that
+phase 5 ships carries the decision type and the lesson type and an import script for hall9k's
+decisions and lessons, which a person may run by hand for a project; each decision or lesson it
+imports becomes a parcel of its own type, not an event, carrying its original id and date as fields.
+Decision 833d8902 calls this the phase 4 migration because it was written under the earlier phase
+table; under the table in section 3 it is phase 5, and decision d9de5d6a narrows it to an import a
+person may run. A project that starts fresh, as the NTSS platform repository does, imports nothing.
+A project that does bring its open work across makes its open ideas idea parcels at open and its draft
+and queued tasks task parcels at refine.
 
-Sunset criterion: Coanda has run both nodes' real work for two weeks with no fall back to hall9k,
-the replacement set is complete, and the migration has landed. Then hall9k's daemons stop. The
-criterion excludes a project whose team stays on hall9k: that project stays on hall9k until its team
-moves to Coanda together, and there is no bridge between the two.
+A project's cutover is its own and is made at a boundary. Tasks already under way on hall9k finish
+there before it; from the boundary the project's hall9k automation stops on every node, and no
+repository runs under both daemons on any node. Closed history stays in the hall9k repository, which
+is archived with a pointer.
+
+Cutover stance (Brian, decision 654360d5): features that enable a project's cutover come first, a
+cutover never happens at all costs, and each phase gate sweep asks whether the next cutover is ready
+against Brian's definition of ready.
+
+Sunset criterion: Coanda has run both nodes' real work for two weeks with no fall back to hall9k, and
+the replacement set is complete. Then hall9k's daemons stop. The criterion excludes a project whose
+team stays on hall9k: that project stays on hall9k until its team moves to Coanda together, and there
+is no bridge between the two.
 
 ## 11. hall9k during the first version
 

@@ -68,8 +68,9 @@ the incident that created it; an unobserved fact is recorded as unknown.
 The decision ids cited in the previous design (eb2f7217, 36cb3ef9, d68e9eb8, fdf7a66f, 9ecfb6af,
 961e9c78, 0d8fcc8a, 69c20c43, 91805bf3, 2ab40608, 3fd0a6a3, 4d0ef231, 3a30c363, 1d50bf2d,
 beffe35f, f92f5a4a, 9293734f, 907b8a9a, e83d0a62, 3fc83b67, c98ba66d, 26ce8569, 2b82bcef, 139c0ddc,
-6a31ee1d, d43ecbd2, f109e6cd) are the seed of Coanda's own decision record and migrate with their
-original ids and dates.
+6a31ee1d, d43ecbd2, f109e6cd) are the seed of Coanda's own decision record; a person may import them,
+with their original ids and dates, with the script phase 5's record module ships, and the import is
+optional.
 
 ## 4. The parts
 
