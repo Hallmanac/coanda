@@ -61,7 +61,9 @@ public static class RecordHomes
     /// What the daemon's services read of <paramref name="daemon"/>'s home: its projects; each project's
     /// parcels, flow runs, and software module settings; and every definition each tenant holds, with its
     /// content, content hash, version number, and the definition its fork base resolves to. A definition's
-    /// own id and times are left out, since a start imports a module's new definitions afresh.
+    /// own id and times are left out, since a start imports a module's new definitions afresh. The courier's
+    /// window deliveries and flow runs are left out too: a home whose trigger position is behind a recorded
+    /// pause fires the courier trigger on every start, at a time the read does not control.
     /// </summary>
     public static async Task<IReadOnlyList<string>> ReadAsync(RunningDaemon daemon)
     {
@@ -74,10 +76,10 @@ public static class RecordHomes
         foreach (Project project in projects.OrderBy(p => p.Name, StringComparer.Ordinal))
         {
             read.Add($"project {Json(project)}");
-            IReadOnlyList<Parcel> parcels = await services.GetRequiredService<ParcelService>().ListAsync(owner, project.Name, None);
+            List<Parcel> parcels = CourierParcels.Without(await services.GetRequiredService<ParcelService>().ListAsync(owner, project.Name, None));
             read.AddRange(parcels.OrderBy(p => p.Id).Select(p => $"parcel {Json(p)}"));
             IReadOnlyList<FlowRun> flowRuns = await services.GetRequiredService<FlowRunService>().ListAsync(owner, project.Name, null, None);
-            read.AddRange(flowRuns.OrderBy(f => f.Id).Select(f => $"flow run {Json(f)}"));
+            read.AddRange(flowRuns.Where(f => f.FlowName != SoftwareFlows.Courier.Name).OrderBy(f => f.Id).Select(f => $"flow run {Json(f)}"));
             ModuleSettingsShown settings = await services.GetRequiredService<ModuleSettingsService>().ShowAsync(owner, project.Name, SoftwareSteps.Module, None);
             read.Add($"settings {Json(settings)}");
         }
