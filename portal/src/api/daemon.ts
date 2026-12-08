@@ -16,6 +16,20 @@ export type Answer<T> =
   | { readonly kind: 'refused'; readonly status: number; readonly message: string }
   | { readonly kind: 'unreachable' };
 
+/**
+ * The shape of a flow run id: hexadecimal digits in groups of 8, 4, 4, 4, and 12 separated by hyphens. An act's path
+ * carries the id as a path segment, and encodeURIComponent leaves '.' and '..' as they are, which a URL resolver reads
+ * as this folder and the one above it; an id of this shape can name no other route.
+ */
+const FlowRunId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+/** The answer to an act on an id that is not a flow run id, given without calling the daemon. */
+const NotAFlowRunId: Answer<null> = {
+  kind: 'refused',
+  status: 0,
+  message: 'This page acts only on a flow run id written as a GUID, so it did not send the act to the daemon.',
+};
+
 /** How the code exchange came out. */
 export type Opening = 'open' | 'refused' | 'unreachable';
 
@@ -58,6 +72,10 @@ export async function resumeFlowRun(
   given: { readonly note?: string; readonly answer?: string },
   signal?: AbortSignal,
 ): Promise<Answer<null>> {
+  if (!FlowRunId.test(flowRun.flowRunId)) {
+    return NotAFlowRunId;
+  }
+
   const body: Record<string, string> = { project: flowRun.project };
   if (given.note !== undefined) {
     body['note'] = given.note;
@@ -76,6 +94,10 @@ export async function stopFlowRun(
   reason: string,
   signal?: AbortSignal,
 ): Promise<Answer<null>> {
+  if (!FlowRunId.test(flowRun.flowRunId)) {
+    return NotAFlowRunId;
+  }
+
   return done(await call(
     'POST',
     `/flow-runs/${encodeURIComponent(flowRun.flowRunId)}/stop`,
