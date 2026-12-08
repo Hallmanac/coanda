@@ -1849,6 +1849,21 @@ node configuration key; each one whose method is not GET writes one node-local l
 and, where the route names one, the flow run, the only record of which acts came through a browser until
 the replicated mark of decision 0edae497 exists.
 
+The page itself, the `portal/` package, reads the code from the fragment and clears the fragment from the
+address before it makes any request, then trades the code and keeps the session in page memory only, never
+in a cookie or web storage. One module of the package calls `fetch`, with a function for each route the page
+reaches and none for any other. Every string from a daemon answer (project names, parcel titles, flow and step
+names, reasons, levers, failures, retry sentences, and the daemon's own error messages) is drawn as text inside
+a bounded region labelled as written by someone else, with the act buttons outside it, so a reason an agent
+wrote cannot pass for the portal's own wording; a bidirectional control in such a string is replaced by a
+visible mark naming it. The open screen reads its routes every five seconds while its tab is visible and not
+while it is hidden, and a 401 on any call stops it with one sentence telling the owner to run `coa portal open`
+again. The package's own lint refuses markup written from strings, code run from strings, an address attribute
+that is not a literal or a file of the package, and a network call outside that one module. Its runtime
+dependencies are `react` and `react-dom` alone, at exact versions from the public registry, and Node runs only
+in its own CI job. Install scripts are off, but the build, the lint, and the tests run dependency code, so the
+exact versions, the lockfile's integrity hashes, and the short list are what protect a machine that runs them.
+
 MCP: the registry over loopback streamable HTTP with a stdio shim, last.
 
 ## 12. Integrations

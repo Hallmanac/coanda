@@ -12,6 +12,23 @@ dotnet test
 
 CI builds and tests on ubuntu and windows for every push and pull request to main.
 
+The portal's page is the `portal/` package, built with Node apart from the dotnet build:
+
+```bash
+cd portal
+npm ci
+npm run typecheck && npm run lint && npm test
+npm run build
+```
+
+`npm run build` writes the bundle to `portal/dist/`. The next `dotnet build` copies it to `portal/` beside `coa`,
+where `coa daemon run` serves it, but only when `portal/dist/index.html` exists; without it the copy does nothing, and
+neither `dotnet build` nor `dotnet test` ever starts npm or node or reads `portal/dist`. A CI job on ubuntu alone runs
+the package's install, registry signature check, type check, lint, tests, and build; the dotnet jobs install no Node.
+The package's dependency list (its runtime dependencies are exactly `react` and `react-dom`, every version exact, every
+lockfile entry from the public registry) changes only by a decision recorded for that change, as its own task; a
+lockfile change in any other pull request is a review finding.
+
 ## Coding standards
 
 - Seal every class and record unless something inherits from it.
@@ -89,3 +106,10 @@ code, and `decisions.md` in its worktree carries the binding rules.
   modules a new project is switched on for.
   `tests/Coanda.Tests/ProjectReferenceTests.cs` holds every project to its allowed references.
 - `tests/Coanda.Tests`: unit tests. No test creates a branch or touches GitHub.
+- `portal/`: the portal's page, a React and TypeScript package with its own `package-lock.json` and an `.npmrc`
+  that keeps install scripts off, saves exact versions, and names the public registry. `src/api/daemon.ts` is the
+  only module that calls `fetch`, with one function per daemon route the page calls; `src/ui/` holds the needs-you
+  screen, which draws every string from a daemon answer as plain text inside a labelled region (`Authored.tsx`)
+  kept apart from the act buttons. `scripts/lint.mjs` is the package's own lint, read over the TypeScript compiler's
+  syntax tree, with the supply-chain checks beside it; `scripts/check-dist.mjs` checks the built bundle after
+  `vite build`. The three Red Hat font families and their licence are files under `public/fonts/`.
