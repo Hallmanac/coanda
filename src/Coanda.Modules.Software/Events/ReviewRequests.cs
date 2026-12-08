@@ -39,13 +39,19 @@ namespace Coanda.Modules.Software.Events;
 /// An event is recorded only when it matches at least one of the project's <see cref="Kind"/> watches, each
 /// filter's field holding exactly the filter's value, so a watch with no filters takes every request. One that
 /// matches none is not recorded at all, and so is not yet the core's: a request still standing when a later
-/// check finds it matching, as when its account is listed after it was made, is recorded then.
+/// check finds it matching, as when its account is listed after it was made, is recorded then. A request not
+/// recorded is logged at information the first time a check finds it and at debug while it stays standing, and a
+/// new request on the same pull request is logged at information again. A pull request whose head-in-repo fact,
+/// known from the listing, already rules out every held watch has none of its issue events read; it is logged at
+/// information the first time and at debug while it stays open and requesting the token's account.
 /// </para>
 /// <para>
 /// A project whose <see cref="SoftwareSettings.ReviewRequesters"/> lists no account, and each of whose
 /// <see cref="Kind"/> watches filters <see cref="RequesterListedField"/> on <c>true</c>, can have no request
 /// recorded, so its check reads neither its token nor GitHub once it has read the settings. A watch with no
 /// filter on that field still takes an unlisted requester, and a project holding one is checked as any other.
+/// The first check that skips the project logs it at information, and each later one at debug, until a check
+/// reads the settings and does not skip.
 /// </para>
 /// <para>
 /// A pull request requesting the token's account with no such issue event records nothing and is logged
@@ -54,7 +60,8 @@ namespace Coanda.Modules.Software.Events;
 /// waits for its next check. Each of those failures is logged at error, except that one whose message is
 /// the message of the last failure logged at error for the same project, repo, or pull request, with no
 /// successful check of it in between, is logged at debug, so a failure that persists across checks is
-/// reported once and not every interval. Disposing stops every project's checks.
+/// reported once and not every interval. When a project's checks stop, everything remembered about it is
+/// forgotten, so a restart reports afresh. Disposing stops every project's checks.
 /// </para>
 /// </remarks>
 public sealed partial class ReviewRequests(
@@ -100,14 +107,18 @@ public sealed partial class ReviewRequests(
     private readonly RepeatedFailures<string> projectFailures = new();
     private readonly RepeatedFailures<(string Project, string Repo)> repoFailures = new();
     private readonly RepeatedFailures<(string Project, string Repo, int Number)> pullRequestFailures = new();
+    private readonly RepeatedNotices<string> skipping = new();
+    private readonly RepeatedNotices<(string Project, string Repo, int Number)> unrecorded = new();
+    private readonly RepeatedNotices<(string Project, string Repo, int Number)> headRuledOut = new();
 
     /// <summary>
     /// Holds <paramref name="request"/>'s watches as the project's whole set, replacing the set an earlier
     /// request carried. A project whose set holds a <see cref="Kind"/> watch is checked every interval from
-    /// now; one whose set no longer holds one stops being checked, and once this returns no check of it runs.
+    /// now; one whose set no longer holds one stops being checked, and once this returns no check of it runs and
+    /// nothing the checks remembered about it is held.
     /// </summary>
     public Task WatchAsync(WatchRequest request, CancellationToken cancellationToken) =>
-        checks.WatchAsync(request, CheckAsync, cancellationToken);
+        checks.WatchAsync(request, CheckAsync, Forget, cancellationToken);
 
     /// <summary>
     /// Checks <paramref name="project"/> once and records an event for each pull request that qualifies. It
@@ -142,12 +153,16 @@ public sealed partial class ReviewRequests(
             listed = RequestersOf(settings);
             if (listed.Count == 0 && !checks.MayMatch(project, RequesterListedField, Fact(false)))
             {
-                logger.LogDebug(
+                logger.Log(
+                    skipping.LevelOf(project, string.Empty),
                     "Project {Project} lists no review requester and each of its {Kind} watches takes only a listed requester, so no request can be recorded and nothing is read from GitHub.",
-                    project, Kind);
+                    project,
+                    Kind);
                 projectFailures.Succeeded(project);
                 return;
             }
+
+            skipping.Forget(project);
 
             token = await tokens.ReadAsync(settings.CredentialProfile, cancellationToken);
             account = await client.AccountAsync(token, cancellationToken);
@@ -184,18 +199,39 @@ public sealed partial class ReviewRequests(
 
             GitHubOpenPullRequest[] requesting = [.. open.Where(p => Requests(p, repository, account))];
             // A pull request no longer open, or no longer requesting the account, is checked no more.
-            pullRequestFailures.Forget(key => key.Project == project && key.Repo == repo.Name && !requesting.Any(p => p.Number == key.Number));
+            bool Gone((string Project, string Repo, int Number) key) =>
+                key.Project == project && key.Repo == repo.Name && !requesting.Any(p => p.Number == key.Number);
+            pullRequestFailures.Forget(Gone);
+            unrecorded.Forget(Gone);
+            headRuledOut.Forget(Gone);
             foreach (GitHubOpenPullRequest pullRequest in requesting)
             {
+                (string Project, string Repo, int Number) key = (project, repo.Name, pullRequest.Number);
+                if (!HeadIn(pullRequest, repository) && !checks.MayMatch(project, HeadInRepoField, Fact(false)))
+                {
+                    // Its head not being in the repo rules out every held watch, so none of its issue events is read.
+                    logger.Log(
+                        headRuledOut.LevelOf(key, string.Empty),
+                        "Pull request {PullRequest} of repo {Repo} in project {Project} requests the review of the token's account, but its head is not in the repo and none of the project's {Kind} watches takes such a pull request; none of its issue events is read and nothing is recorded for it.",
+                        pullRequest.Number,
+                        repo.Name,
+                        project,
+                        Kind);
+                    unrecorded.Forget(key);
+                    pullRequestFailures.Succeeded(key);
+                    continue;
+                }
+
+                headRuledOut.Forget(key);
                 try
                 {
                     await CheckPullRequestAsync(api, client, project, repo, repository, pullRequest, account, listed, token, cancellationToken);
-                    pullRequestFailures.Succeeded((project, repo.Name, pullRequest.Number));
+                    pullRequestFailures.Succeeded(key);
                 }
                 catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
                 {
                     logger.Log(
-                        pullRequestFailures.LevelOf((project, repo.Name, pullRequest.Number), failure),
+                        pullRequestFailures.LevelOf(key, failure),
                         failure,
                         "Checking pull request {PullRequest} of repo {Repo} in project {Project} for a review request failed; the next check tries again.",
                         pullRequest.Number,
@@ -226,14 +262,25 @@ public sealed partial class ReviewRequests(
             return;
         }
 
+        (string Project, string Repo, int Number) key = (project, repo.Name, pullRequest.Number);
         if (!checks.Matches(project, requested.Fields))
         {
-            logger.LogDebug(
+            // Logged at information once for each request, so an owner sees the request the watches turned away.
+            logger.Log(
+                unrecorded.LevelOf(key, requested.ExternalId),
                 "Pull request {PullRequest} of repo {Repo} in project {Project} requests the review of the token's account, but the request matches none of the project's {Kind} watches ({RequesterListed} {Listed}, {HeadInRepo} {InRepo}); nothing is recorded for it.",
-                pullRequest.Number, repo.Name, project, Kind, RequesterListedField, requested.Fields[RequesterListedField], HeadInRepoField, requested.Fields[HeadInRepoField]);
+                pullRequest.Number,
+                repo.Name,
+                project,
+                Kind,
+                RequesterListedField,
+                requested.Fields[RequesterListedField],
+                HeadInRepoField,
+                requested.Fields[HeadInRepoField]);
             return;
         }
 
+        unrecorded.Forget(key);
         await api.RecordEventAsync(requested, cancellationToken);
         // Recording the same request again is a no-op the core answers alike, so this is noted only at debug.
         logger.LogDebug(
@@ -326,10 +373,31 @@ public sealed partial class ReviewRequests(
                 [RequesterIdField] = requester.Id.ToString(CultureInfo.InvariantCulture),
                 [ReferenceField] = ReferenceOf(repo.Name, number),
                 [RequesterListedField] = Fact(listed.Contains(requester.Id)),
-                [HeadInRepoField] = Fact(pullRequest.HeadRepository is { } head
-                    && string.Equals(head, repository.ToString(), StringComparison.OrdinalIgnoreCase)),
+                [HeadInRepoField] = Fact(HeadIn(pullRequest, repository)),
             },
             null);
+    }
+
+    /// <summary>
+    /// Whether GitHub reports <paramref name="pullRequest"/>'s head repository and it is <paramref name="repository"/>,
+    /// compared without regard to letter case: the <see cref="HeadInRepoField"/> fact, known from the listing alone.
+    /// </summary>
+    private static bool HeadIn(GitHubOpenPullRequest pullRequest, GitHubRepository repository) =>
+        pullRequest.HeadRepository is { } head
+        && string.Equals(head, repository.ToString(), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Forgets everything the checks remembered about <paramref name="project"/>, once its checks have stopped: its
+    /// failures, the requests and pull requests logged as not recorded, and whether it was being skipped.
+    /// </summary>
+    private void Forget(string project)
+    {
+        projectFailures.Forget(key => key == project);
+        repoFailures.Forget(key => key.Project == project);
+        pullRequestFailures.Forget(key => key.Project == project);
+        skipping.Forget(project);
+        unrecorded.Forget(key => key.Project == project);
+        headRuledOut.Forget(key => key.Project == project);
     }
 
     /// <summary>A fact as an event field holds it: <c>true</c> or <c>false</c>, as a trigger's filter writes it.</summary>

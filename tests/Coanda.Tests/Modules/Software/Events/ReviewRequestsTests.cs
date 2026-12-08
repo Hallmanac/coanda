@@ -512,6 +512,152 @@ public sealed class ReviewRequestsTests : IDisposable
         Assert.Equal("false", recorded.Fields["requester-listed"]);
     }
 
+    [Fact]
+    public async Task A_request_not_recorded_is_logged_at_information_once_and_again_when_requested_anew()
+    {
+        core.Project(Alpha, requesters: [601]);
+        Listing("example/repo", [PullRequest(37, "example/repo", reviewers: [Me])]);
+        Events(37, [ReviewRequested(77, requested: Me, requester: Account(602, "unlisted"))]);
+        await using ReviewRequests requests = await WatchingAsync(Alpha, Admitted);
+        const string Site = "Pull request 37 of repo repo in project alpha requests the review of the token's account, but the request matches none";
+
+        await requests.CheckAsync(Alpha, None);
+        (LogLevel Level, string Message) first = Assert.Single(log.Entries, e => e.Message.Contains(Site, StringComparison.Ordinal));
+        Assert.Equal(LogLevel.Information, first.Level);
+        Assert.Contains("requester-listed false, head-in-repo true", first.Message, StringComparison.Ordinal);
+
+        await requests.CheckAsync(Alpha, None);
+        Assert.Equal(2, Logged(Site));
+        Assert.Equal(1, Noticed(Site));
+
+        // A later review_requested issue event requesting the account is a new request.
+        Events(37, [ReviewRequested(77, requested: Me, requester: Account(602, "unlisted")), ReviewRequested(78, requested: Me, requester: Account(603, "another"))]);
+        await requests.CheckAsync(Alpha, None);
+
+        Assert.Equal(2, Noticed(Site));
+        Assert.Equal(LogLevel.Information, log.Entries.Last(e => e.Message.Contains(Site, StringComparison.Ordinal)).Level);
+        Assert.Empty(core.Sent);
+    }
+
+    [Fact]
+    public async Task A_project_skipped_for_listing_no_requester_is_logged_at_information_when_the_skip_starts()
+    {
+        core.Project(Alpha, requesters: []);
+        Listing("example/repo", []);
+        await using ReviewRequests requests = await WatchingAsync(Alpha, Admitted);
+        const string Site = "Project alpha lists no review requester";
+
+        await requests.CheckAsync(Alpha, None);
+        Assert.Equal(LogLevel.Information, Assert.Single(log.Entries, e => e.Message.Contains(Site, StringComparison.Ordinal)).Level);
+
+        await requests.CheckAsync(Alpha, None);
+        Assert.Equal(2, Logged(Site));
+        Assert.Equal(1, Noticed(Site));
+
+        // A check that reads the settings and does not skip ends the skip.
+        core.Project(Alpha, requesters: [601]);
+        await requests.CheckAsync(Alpha, None);
+        Assert.Contains(github.Requests, r => r.IsOpenListing);
+        core.Project(Alpha, requesters: []);
+        await requests.CheckAsync(Alpha, None);
+
+        Assert.Equal(3, Logged(Site));
+        Assert.Equal(2, Noticed(Site));
+    }
+
+    [Fact]
+    public async Task A_fork_pull_request_every_held_watch_rules_out_by_its_head_has_none_of_its_issue_events_read()
+    {
+        core.Project(Alpha, requesters: [601]);
+        Listing("example/repo", [PullRequest(38, "example/repo", reviewers: [Me], headRepository: "someone/fork")]);
+        Events(38, [ReviewRequested(79, requested: Me, requester: Account(601, "listed"))]);
+        await using ReviewRequests requests = await WatchingAsync(
+            Alpha, Admitted, new Watch(ReviewRequests.Kind, [new WatchFilter(ReviewRequests.HeadInRepoField, "true")]));
+        const string Site = "Pull request 38 of repo repo in project alpha";
+
+        await requests.CheckAsync(Alpha, None);
+        (LogLevel Level, string Message) first = Assert.Single(log.Entries, e => e.Message.Contains(Site, StringComparison.Ordinal));
+        Assert.Equal(LogLevel.Information, first.Level);
+        Assert.Contains("its head is not in the repo", first.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("someone", first.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("fork", first.Message, StringComparison.OrdinalIgnoreCase);
+
+        await requests.CheckAsync(Alpha, None);
+
+        Assert.Equal(2, Logged(Site));
+        Assert.Equal(1, Noticed(Site));
+        Assert.Contains(github.Requests, r => r.IsOpenListing);
+        Assert.DoesNotContain(github.Requests, r => r.IsIssueEvents);
+        Assert.Empty(core.Sent);
+        Assert.Empty(github.Unexpected);
+    }
+
+    [Fact]
+    public async Task A_fork_pull_request_is_still_read_and_recorded_when_a_held_watch_has_no_head_filter()
+    {
+        core.Project(Alpha, requesters: [601]);
+        Listing("example/repo", [PullRequest(38, "example/repo", reviewers: [Me], headRepository: "someone/fork")]);
+        Events(38, [ReviewRequested(79, requested: Me, requester: Account(601, "listed"))]);
+        await using ReviewRequests requests = await WatchingAsync(
+            Alpha, Admitted, new Watch(ReviewRequests.Kind, [new WatchFilter(ReviewRequests.RequesterListedField, "true")]));
+
+        await requests.CheckAsync(Alpha, None);
+
+        Assert.Contains(github.Requests, r => r.IsIssueEvents && r.Segments[4] == "38");
+        RecordedEvent recorded = Assert.Single(core.Sent);
+        Assert.Equal(("38", "true", "false"), (recorded.Fields["pull-request"], recorded.Fields["requester-listed"], recorded.Fields["head-in-repo"]));
+    }
+
+    [Fact]
+    public async Task Stopping_a_project_checks_forgets_what_they_remembered_so_a_restart_reports_afresh()
+    {
+        core.Project(Alpha, requesters: [601]);
+        Listing("example/repo", [
+            PullRequest(39, "example/repo", reviewers: [Me]),
+            PullRequest(40, "example/repo", reviewers: [Me]),
+        ]);
+        github.Refuse(r => r.IsIssueEvents && r.Segments[4] == "39", HttpStatusCode.InternalServerError, "Events are down");
+        Events(40, [ReviewRequested(80, requested: Me, requester: Account(602, "unlisted"))]);
+        await using ReviewRequests requests = await WatchingAsync(Alpha, Admitted);
+        const string Failure = "pull request 39 of repo repo in project alpha for a review request failed";
+        const string Unrecorded = "Pull request 40 of repo repo in project alpha requests the review of the token's account, but the request matches none";
+
+        await requests.CheckAsync(Alpha, None);
+        await requests.CheckAsync(Alpha, None);
+        Assert.Equal(LogLevel.Debug, log.Entries.Last(e => e.Message.Contains(Failure, StringComparison.Ordinal)).Level);
+        Assert.Equal(LogLevel.Debug, log.Entries.Last(e => e.Message.Contains(Unrecorded, StringComparison.Ordinal)).Level);
+
+        await requests.WatchAsync(new WatchRequest(Alpha, [new Watch(BaseMoves.Kind, [])]), None);
+        await requests.WatchAsync(new WatchRequest(Alpha, [Admitted]), None);
+        await requests.CheckAsync(Alpha, None);
+
+        Assert.Equal(3, Logged(Failure));
+        Assert.Equal(2, Reported(Failure));
+        Assert.Equal(LogLevel.Error, log.Entries.Last(e => e.Message.Contains(Failure, StringComparison.Ordinal)).Level);
+        Assert.Equal(3, Logged(Unrecorded));
+        Assert.Equal(2, Noticed(Unrecorded));
+        Assert.Equal(LogLevel.Information, log.Entries.Last(e => e.Message.Contains(Unrecorded, StringComparison.Ordinal)).Level);
+    }
+
+    [Fact]
+    public async Task A_pull_request_whose_head_is_in_the_repo_is_never_logged_as_having_its_head_elsewhere_even_with_no_watch_held()
+    {
+        core.Project(Alpha, requesters: [601]);
+        Listing("example/repo", [PullRequest(41, "example/repo", reviewers: [Me])]);
+        Events(41, [ReviewRequested(81, requested: Me, requester: Account(601, "listed"))]);
+        await using ReviewRequests requests = Requests();
+
+        await requests.CheckAsync(Alpha, None);
+
+        Assert.Contains(github.Requests, r => r.IsIssueEvents && r.Segments[4] == "41");
+        Assert.DoesNotContain(log.Entries, e => e.Message.Contains("its head is not in the repo", StringComparison.Ordinal));
+        Assert.Empty(core.Sent);
+    }
+
+    /// <summary>How many entries holding <paramref name="text"/> were logged above debug.</summary>
+    private int Noticed(string text) =>
+        log.Entries.Count(e => e.Level > LogLevel.Debug && e.Message.Contains(text, StringComparison.Ordinal));
+
     /// <summary>How many entries holding <paramref name="text"/> were logged at warning or above.</summary>
     private int Reported(string text) =>
         log.Entries.Count(e => e.Level >= LogLevel.Warning && e.Message.Contains(text, StringComparison.Ordinal));

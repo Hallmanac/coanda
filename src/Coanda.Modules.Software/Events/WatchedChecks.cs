@@ -22,10 +22,24 @@ internal sealed class WatchedChecks(string kind, TimeProvider clock, TimeSpan in
     /// Holds <paramref name="request"/>'s watches as the project's whole set, replacing the set an earlier
     /// request carried, and starts the project's checks of <paramref name="check"/> or stops them to match.
     /// </summary>
-    public async Task WatchAsync(WatchRequest request, Func<string, CancellationToken, Task> check, CancellationToken cancellationToken)
+    public Task WatchAsync(WatchRequest request, Func<string, CancellationToken, Task> check, CancellationToken cancellationToken) =>
+        WatchAsync(request, check, static _ => { }, cancellationToken);
+
+    /// <summary>
+    /// Holds <paramref name="request"/>'s watches as the project's whole set, replacing the set an earlier
+    /// request carried, and starts the project's checks of <paramref name="check"/> or stops them to match. When
+    /// it stops them, it calls <paramref name="stopped"/> with the project once no check of it is running and
+    /// before any later request can start them again.
+    /// </summary>
+    public async Task WatchAsync(
+        WatchRequest request,
+        Func<string, CancellationToken, Task> check,
+        Action<string> stopped,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(check);
+        ArgumentNullException.ThrowIfNull(stopped);
         await changing.WaitAsync(cancellationToken);
         try
         {
@@ -50,9 +64,17 @@ internal sealed class WatchedChecks(string kind, TimeProvider clock, TimeSpan in
                 case (true, null):
                     checking[request.Project] = Checking.Start(token => LoopAsync(request.Project, check, token));
                     break;
-                case (false, { } stopped):
+                case (false, { } ending):
                     checking.Remove(request.Project);
-                    await stopped.StopAsync();
+                    try
+                    {
+                        await ending.StopAsync();
+                    }
+                    finally
+                    {
+                        stopped(request.Project);
+                    }
+
                     break;
             }
         }
