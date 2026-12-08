@@ -25,12 +25,14 @@ internal static class TriggerCapCount
     {
         DateTimeOffset since = now - Window;
         await using IQuerySession session = store.QuerySession(project);
+        // The time a count takes for a creation is never later than its recorded one, so a parcel recorded as created
+        // before the window counts in no case, and the query leaves it in the store. The store compares a time member
+        // to the millisecond, so the query keeps a parcel created in the same millisecond as the window's start, and
+        // the exact comparison below drops it when it is not later.
         IReadOnlyList<Parcel> created = await session.Query<Parcel>()
-            .Where(p => p.Origin != null && p.Origin.StartsWith(TriggerKey.Prefix))
+            .Where(p => p.Origin != null && p.Origin.StartsWith(TriggerKey.Prefix) && p.CreatedAt >= since)
             .ToListAsync(cancellationToken);
 
-        // The time a count takes for a creation is never later than its recorded one, so a parcel recorded as created
-        // before the window counts in no case.
         Parcel[] named = [.. created.Where(p => p.CreatedAt > since
             && p.Origin is { } origin
             && TriggerKey.NameOf(origin, project) is { } name
