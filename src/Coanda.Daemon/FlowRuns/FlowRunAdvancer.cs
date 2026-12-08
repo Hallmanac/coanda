@@ -105,6 +105,8 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
     private readonly Func<Guid, CancellationToken, Task>? reading;
     private readonly Func<Guid, CancellationToken, Task>? pausing;
     private readonly Func<Guid, CancellationToken, Task>? preparingLaunches;
+    private readonly Func<Guid, CancellationToken, Task>? readingMembers;
+    private readonly Func<Guid, string, CancellationToken, Task>? recordingAnswer;
     private readonly ILogger<FlowRunAdvancer> logger;
     private readonly CancellationTokenSource stopping = new();
     private readonly Lock gate = new();
@@ -170,6 +172,8 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
         reading = options.Reading;
         pausing = options.Pausing;
         preparingLaunches = options.PreparingLaunches;
+        readingMembers = options.ReadingMembers;
+        recordingAnswer = options.RecordingAnswer;
         this.flowRunWorkers = flowRunWorkers;
         this.logger = logger;
     }
@@ -831,12 +835,13 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
     /// cent (<see cref="MemberCeiling"/>); a share that rounds down to nothing pauses the flow run on its budget. A
     /// member already answered is never run again, one a daemon stop left running is reattached, and one that ends without an answer is recorded as such while its siblings run on to their own
     /// ends, after which the group pauses naming each member with no answer. A member that pauses the flow run, a
-    /// person's pause or stop, and a member that fails each end every sibling still running, each recording what it
-    /// spent on its own visit; a pause or failure before any member runs ends the sessions of the members it would
-    /// have reattached the same way. Every recording the members make goes through the flow run's one worker, one at a time
-    /// (<see cref="RecordAsync"/>). A resume of a pause before every member answered runs only the members with no
-    /// answer on the same visit; a resume once every member answered (the join paused) enters the group again as a new
-    /// visit.
+    /// person's pause or stop, and a member whose recording is refused each end every sibling still running, each
+    /// recording what it spent on its own visit; a member that fails any other way, or a failed read of the flow run's
+    /// status between members, leaves its siblings to run to their own ends before the pass fails. A pause or failure
+    /// before any member runs ends the sessions of the members it would have reattached the same way. Every recording
+    /// the members make goes through the flow run's one worker, one at a time (<see cref="RecordAsync"/>). A resume of
+    /// a pause before every member answered runs only the members with no answer on the same visit; a resume once every
+    /// member answered (the join paused) enters the group again as a new visit.
     /// </summary>
     private async Task<bool> GroupAsync(
         Principal principal, string project, FlowRun flowRun, Flow flow, FlowStep group, FlowRunStepEntry visit, CancellationToken cancellationToken)
@@ -1087,10 +1092,13 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
     /// <summary>
     /// Runs <paramref name="running"/> at the same time, each launched or reattached, and waits for every one of them
     /// to end, whatever order they end in. Once one ends with the flow run no longer running (it paused the flow run, or
-    /// a person paused or stopped it), or fails, the rest are ended as a person's pause would end them, each recording
-    /// what it spent on its own visit, and none that has yet to start its agent step starts it. After all have ended, a
-    /// daemon stop is thrown as the cancellation it is, and a member's failure is thrown as the first one seen, so the
-    /// flow run is paused on its rule as a lone step's would be. True when every member ended without failing.
+    /// a person paused or stopped it), or with a refusal, the rest are ended as a person's pause would end them, each
+    /// recording what it spent on its own visit, and none that has yet to start its agent step starts it. A member that
+    /// fails any other way (a store failure recording its answer, say), or a failed read of the flow run's status after a
+    /// member ends, ends no sibling: each runs to its own end and records its own answer. After all have ended, a daemon
+    /// stop is thrown as the cancellation it is, and a member's failure is thrown as the first one seen, so the flow run
+    /// is paused on its rule as a lone step's would be, or advanced again by the check. True when every member ended
+    /// without failing.
     /// </summary>
     private async Task<bool> RunMembersAsync(
         Principal principal, string project, FlowRun flowRun, Flow flow, IReadOnlyList<MemberRun> running, CancellationToken cancellationToken)
@@ -1104,9 +1112,15 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
             {
                 Task ended = await Task.WhenAny(left);
                 left.Remove(ended);
+                bool refused = false;
                 try
                 {
                     await ended;
+                }
+                catch (DomainException refusal)
+                {
+                    failure ??= refusal;
+                    refused = true;
                 }
                 catch (Exception failed)
                 {
@@ -1119,17 +1133,24 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
                     continue;
                 }
 
-                bool end = failure is not null;
+                // A refusal pauses the flow run once the pass ends (PauseOnRefusalAsync), so its siblings are ended now.
+                // Any other failure, a failed status read among them, leaves them to run to their own ends and record
+                // their own answers: ending them would leave each with no answer and its spend repeated on the resume.
+                bool end = refused;
                 if (!end)
                 {
                     try
                     {
+                        if (readingMembers is { } read)
+                        {
+                            await read(flowRun.Id, cancellationToken);
+                        }
+
                         end = await flowRuns.ShowAsync(principal, project, flowRun.Id, cancellationToken) is not { Status: FlowRunStatus.Running };
                     }
                     catch (Exception unread)
                     {
-                        failure = unread;
-                        end = true;
+                        failure ??= unread;
                     }
                 }
 
@@ -1887,6 +1908,11 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
             {
                 case AgentStepOutcome.Answered answered:
                     JsonElement answer = Parse(answered.Answer);
+                    if (recordingAnswer is { } recording)
+                    {
+                        await recording(flowRunId, step.Name, cancellationToken);
+                    }
+
                     FlowRun recorded;
                     try
                     {
