@@ -110,7 +110,7 @@ public sealed class JudgeFlowTests
     }
 
     [Fact]
-    public async Task Judging_a_scored_evaluation_again_with_an_unscorable_answer_moves_it_back_to_open_with_the_new_rationale()
+    public async Task Judging_a_scored_evaluation_again_with_an_unscorable_answer_pauses_the_flow_run_and_keeps_the_score_with_its_rationale()
     {
         const string Scored = "The step wrote the note it was asked for and kept to the format its prompt set.";
         const string Unscorable = "The kept transcript did not match its recorded hash, so the step could not be judged.";
@@ -118,13 +118,14 @@ public sealed class JudgeFlowTests
             [Answer($$"""{"verdict":"scored","score":"4","rationale":"{{Scored}}"}""", 2), Answer($$"""{"verdict":"unscorable","rationale":"{{Unscorable}}"}""", 3)]);
         Assert.Equal(("ended", "scored"), ((await judged.JudgeAsync()).Status, (await judged.EvaluationAsync()).Stage));
 
-        FlowRunView again = await judged.JudgeAgainAsync();
+        FlowRunView again = await judged.JudgeAgainAsync("paused");
 
-        Assert.Equal(("ended", "not-scored"), (again.Status, again.Outcome));
+        Assert.Equal("paused", again.Status);
+        Assert.Contains("does not allow a move from 'scored' to 'open'", again.PauseReason, StringComparison.Ordinal);
+        Assert.DoesNotContain(again.Steps, s => s.Step == "keep-reason");
         ParcelView evaluation = await judged.EvaluationAsync();
-        Assert.Equal("open", evaluation.Stage);
-        Assert.Null(evaluation.Resolution);
-        Assert.Equal(Unscorable, TextOf(evaluation, "rationale"));
+        Assert.Equal(("scored", (string?)null, (Guid?)again.Id), (evaluation.Stage, evaluation.Resolution, evaluation.LiveFlowRunId));
+        Assert.Equal(("4", Scored), (TextOf(evaluation, "score"), TextOf(evaluation, "rationale")));
     }
 
     [Fact]
@@ -247,12 +248,13 @@ public sealed class JudgeFlowTests
 
         /// <summary>
         /// Starts the <c>judge</c> flow on the evaluation <see cref="JudgeAsync"/> added, through the call
-        /// <c>coa flow start</c> makes, and waits for the flow run to reach the state the test expects.
+        /// <c>coa flow start</c> makes, and waits for the flow run to reach <paramref name="state"/>, or the
+        /// state the test expects when it names none.
         /// </summary>
-        public async Task<FlowRunView> JudgeAgainAsync()
+        public async Task<FlowRunView> JudgeAgainAsync(string? state = null)
         {
             FlowRunView started = await Client.PostAsync<FlowRunView>("/flow-runs", new FlowRunStartRequest(On, EvaluationId, Judge), None);
-            return await FlowRunDriver.UntilAsync(Client, On, started.Id, until);
+            return await FlowRunDriver.UntilAsync(Client, On, started.Id, state ?? until);
         }
 
         /// <summary>The evaluation as <c>GET /parcels</c> lists it for the project.</summary>
