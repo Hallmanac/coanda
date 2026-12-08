@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Coanda.Core.Agents;
@@ -73,34 +72,8 @@ public sealed partial class DistillDefinitionsTests
         return Assert.Single(patterns, pattern => pattern != @"\S");
     }
 
-    /// <summary>
-    /// The code points <paramref name="pattern"/> refuses, each code point outside the surrogate range tried alone as
-    /// the answer validator applies the pattern: one answer, an array holding every such code point as a string of its
-    /// own, checked by AnswerValidator against a schema whose items carry the pattern, reports each item it refuses.
-    /// </summary>
-    private static List<int> Refused(string pattern)
-    {
-        int[] points = [.. PortalHiddenRanges.Scalars()];
-        string items = JsonSerializer.Serialize(points.Select(char.ConvertFromUtf32));
-        string schema = $$$"""{"type":"array","items":{"type":"string","pattern":{{{JsonSerializer.Serialize(pattern)}}}}}""";
-
-        AnswerValidation validation = AnswerValidator.Validate(new AnswerSchema("probe", [], schema), items);
-
-        return
-        [
-            .. validation.Failures
-                .Select(failure => ItemPattern().Match(failure))
-                .Where(match => match.Success && match.Groups["kind"].Value == "PatternMismatch")
-                .Select(match => points[int.Parse(match.Groups["index"].Value, CultureInfo.InvariantCulture)])
-                .Order(),
-        ];
-    }
-
     [GeneratedRegex(@"\s+")]
     private static partial Regex Whitespace();
-
-    [GeneratedRegex(@"^(?<kind>\w+) at #/\[(?<index>\d+)\]$")]
-    private static partial Regex ItemPattern();
 
     private static string Propose(int count) =>
         $$"""{"verdict":"propose","parcels":[{{string.Join(",", Enumerable.Range(1, count).Select(i => Entry($"Lesson {i}")))}}]}""";
@@ -200,7 +173,7 @@ public sealed partial class DistillDefinitionsTests
         Dictionary<string, List<int>> refused = fields
             .Select(field => field.Pattern)
             .Distinct(StringComparer.Ordinal)
-            .ToDictionary(pattern => pattern, Refused, StringComparer.Ordinal);
+            .ToDictionary(pattern => pattern, PatternRefusals.Of, StringComparer.Ordinal);
         Assert.All(fields, field => Assert.True(hidden.SequenceEqual(refused[field.Pattern]), $"The {field.Name} pattern refuses another set of code points than HiddenRanges names."));
 
         // A carriage return is refused, as it was; a tab and a line feed are not.
