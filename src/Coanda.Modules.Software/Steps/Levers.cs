@@ -91,7 +91,7 @@ public static class Levers
 
     /// <summary>
     /// Names the recovery from a rebase onto the primary branch that stopped on a conflict. Resolving
-    /// a conflict is a code change, so it goes through build, whose gates and both reviews run on it:
+    /// a conflict is a code change, so it goes through build, whose gates and three reviews run on it:
     /// the person rebases the branch in a worktree of their own cut from the node's clone, which is
     /// bare, fetching the primary branch first because the clone's copy of it is only as fresh as its
     /// last fetch, and removes that worktree before moving the task back, because a worktree left
