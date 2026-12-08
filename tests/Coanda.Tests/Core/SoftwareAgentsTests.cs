@@ -11,7 +11,7 @@ namespace Coanda.Tests.Core;
 public sealed class SoftwareAgentsTests
 {
     [Fact]
-    public void The_nine_shipped_agents_exist_and_pass_validation()
+    public void The_ten_shipped_agents_exist_and_pass_validation()
     {
         Assert.Equal(["build", "reviewer-adversarial", "reviewer-conformance", "reviewer-security", "fix", "discovery", "refine", "reviewer-assigned", "challenger", "window"], SoftwareAgents.All.Select(a => a.Name));
         foreach (AgentDefinition agent in SoftwareAgents.All)
