@@ -266,6 +266,60 @@ public sealed class SoftwareAgentsTests
     }
 
     [Fact]
+    public void The_refine_agents_answer_is_bounded_as_the_challengers_is_and_its_output_says_so()
+    {
+        AnswerSchema schema = SoftwareAgents.Refine.ResolveAnswerSchema();
+        bool Accepts(string summary, string extra = "") =>
+            AnswerValidator.Validate(schema, $$"""{"verdict":"ready","summary":{{JsonSerializer.Serialize(summary)}}{{extra}}}""").IsValid;
+
+        // a summary of exactly 8000 characters holding a tab and a line feed is accepted
+        string at = $"one\ttwo\n{new string('x', 8000 - 8)}";
+        Assert.Equal(8000, at.Length);
+        Assert.True(Accepts(at));
+
+        // a summary of 8001 characters, an undeclared member, a carriage return, and a blank summary are each refused
+        Assert.False(Accepts(at + "x"));
+        Assert.False(Accepts("Every cited file exists.", ",\"note\":\"x\""));
+        Assert.False(Accepts("before\rafter"));
+        Assert.False(Accepts(" \t\n "));
+        foreach (char control in new[] { '\0', '\a', '\b', '\v', '\f', '\r', '\u001b', '\u001f', '\u007f', '\u0080', '\u0085', '\u009f' })
+        {
+            // each check names the character, (int)control, as its reason
+            Assert.False(Accepts($"before{control}after"), $"U+{(int)control:X4}");
+        }
+
+        // the not-blank pattern and the challenger's control-character pattern stay two patterns, not one merged expression
+        using JsonDocument document = JsonDocument.Parse(schema.Document);
+        Assert.Equal(JsonValueKind.False, document.RootElement.GetProperty("additionalProperties").ValueKind);
+        JsonElement summary = document.RootElement.GetProperty("properties").GetProperty("summary");
+        Assert.Equal(8000, summary.GetProperty("maxLength").GetInt32());
+        Assert.False(summary.TryGetProperty("pattern", out _));
+        Assert.Equal(
+            ["\\S", ChallengerSummaryPattern],
+            summary.GetProperty("allOf").EnumerateArray().Select(p => p.GetProperty("pattern").GetString()));
+
+        // and the output tells the agent each bound
+        string output = SoftwareAgents.Refine.Persona.Output;
+        Assert.Contains("a \"summary\" field that is not blank, and no other field", output, StringComparison.Ordinal);
+        Assert.Contains("at most 8000 characters", output, StringComparison.Ordinal);
+        Assert.Contains("no control character in it other than a tab or a line feed", output, StringComparison.Ordinal);
+
+        // as main first shipped it, unbounded and with the output it had then
+        Assert.Equal("6d6d2cefd88acea0", PreviousAgents.RefineBeforeBounds.Hash);
+        Assert.True(AnswerValidator.Validate(PreviousAgents.RefineBeforeBounds.ResolveAnswerSchema(), $$"""{"verdict":"ready","summary":{{JsonSerializer.Serialize(at + "x")}},"note":"x"}""").IsValid);
+    }
+
+    /// <summary>The control-character pattern the challenger's summary carries, read from its schema.</summary>
+    private static string? ChallengerSummaryPattern
+    {
+        get
+        {
+            using JsonDocument document = JsonDocument.Parse(SoftwareAgents.Challenger.ResolveAnswerSchema().Document);
+            return document.RootElement.GetProperty("properties").GetProperty("summary").GetProperty("pattern").GetString();
+        }
+    }
+
+    [Fact]
     public void The_refine_persona_checks_the_cited_code_and_each_criterion_answers_not_ready_for_an_empty_task_and_forbids_edits_fields_and_moves()
     {
         AgentPersona persona = SoftwareAgents.Refine.Persona;

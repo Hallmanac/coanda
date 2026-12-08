@@ -212,4 +212,46 @@ public static class PreviousAgents
             };
         }
     }
+
+    /// <summary>The refine agent's schema content before its answer was bounded: a verdict and a summary that is not blank, unbounded.</summary>
+    public const string RefineSchemaBeforeBounds = """
+        {
+          "$schema": "http://json-schema.org/draft-07/schema#",
+          "title": "The answer of a refine step",
+          "type": "object",
+          "required": ["verdict", "summary"],
+          "properties": {
+            "verdict": { "type": "string", "enum": ["ready", "not-ready"] },
+            "summary": { "type": "string", "pattern": "\\S" }
+          }
+        }
+        """;
+
+    /// <summary>The refine agent's output before its answer was bounded, and the output that replaced it.</summary>
+    private static readonly (string Before, string Now) RefineOutputWording = (
+        "The document is an object with a \"verdict\" field and a \"summary\" field that is not blank. Use the verdict \"ready\" when the task can be built as written, and say in the summary what you checked. Use the verdict \"not-ready\" when it cannot, and say in the summary what is missing or wrong, criterion by criterion where that helps, so the person who wrote it knows what to change.",
+        "The document is an object with a \"verdict\" field and a \"summary\" field that is not blank, and no other field. Use the verdict \"ready\" when the task can be built as written, and say in the summary what you checked. Use the verdict \"not-ready\" when it cannot, and say in the summary what is missing or wrong, criterion by criterion where that helps, so the person who wrote it knows what to change. Keep the summary to at most 8000 characters, and use no control character in it other than a tab or a line feed.");
+
+    /// <summary>
+    /// The refine agent as main first shipped it, before its answer refused an undeclared member and bounded its
+    /// summary's length and characters: its output and schema content as they were then.
+    /// </summary>
+    public static AgentDefinition RefineBeforeBounds
+    {
+        get
+        {
+            AgentDefinition shipped = SoftwareAgents.Refine;
+            if (!shipped.Persona.Output.EndsWith(RefineOutputWording.Now, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("The refine agent's output does not state its bounds.");
+            }
+
+            using JsonDocument schema = JsonDocument.Parse(RefineSchemaBeforeBounds);
+            return shipped with
+            {
+                Persona = shipped.Persona with { Output = shipped.Persona.Output.Replace(RefineOutputWording.Now, RefineOutputWording.Before, StringComparison.Ordinal) },
+                AnswerSchemaContent = schema.RootElement.Clone(),
+            };
+        }
+    }
 }

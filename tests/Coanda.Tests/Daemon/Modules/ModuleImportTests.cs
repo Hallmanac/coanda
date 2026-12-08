@@ -28,6 +28,12 @@ public sealed class ModuleImportTests
 {
     private static readonly CancellationToken None = CancellationToken.None;
 
+    /// <summary>
+    /// The refine agent's hash since its answer was bounded as the challenger's is (the hash it first shipped
+    /// with is pinned in <see cref="Coanda.Tests.Core.SoftwareAgentsTests"/>).
+    /// </summary>
+    public const string RefineHash = "19cd15945ec16dfe";
+
     /// <summary>The challenger's hash as it first shipped.</summary>
     public const string ChallengerHash = "d17159abe907f76d";
 
@@ -48,12 +54,13 @@ public sealed class ModuleImportTests
     /// <see cref="Coanda.Tests.Core.ParcelTypeFieldTests"/>, <see cref="Coanda.Tests.Core.SoftwareFlowsTests"/>,
     /// and <see cref="Coanda.Tests.Core.SoftwareAgentsTests"/>). The rebase flow, which main did not
     /// have, carries the hash it first shipped with, and so do the trigger on a moved base that starts it, the
-    /// refine agent, the challenger, the window, the recipe a project's window is launched from, and the
+    /// window, the recipe a project's window is launched from, and the
     /// courier: the window delivery type, the courier flow, and the trigger on attention that starts it. So do
     /// the review type and the confined reviewer-assigned agent, and the review-on-assignment flow carries the hash it
     /// has had since it came to run the pull request diff step before that agent on a review parcel, and the refine
     /// flow the hash it has had since it came to challenge a ready task and pause for a person (the hashes they had
-    /// before are pinned in <see cref="Coanda.Tests.Core.SoftwareFlowsTests"/>).
+    /// before are pinned in <see cref="Coanda.Tests.Core.SoftwareFlowsTests"/>). The refine agent and the challenger
+    /// carry <see cref="RefineHash"/> and <see cref="ChallengerHash"/>.
     /// </summary>
     public static TheoryData<DefinitionKind, string, string> HashesOnMain() => new()
     {
@@ -73,7 +80,7 @@ public sealed class ModuleImportTests
         { DefinitionKind.Agent, "reviewer-conformance", "71a385135f95cdac" },
         { DefinitionKind.Agent, "fix", "0baad9fa364f3d0a" },
         { DefinitionKind.Agent, "discovery", "7d2843d73732d3b8" },
-        { DefinitionKind.Agent, "refine", "6d6d2cefd88acea0" },
+        { DefinitionKind.Agent, "refine", RefineHash },
         { DefinitionKind.Agent, "reviewer-assigned", "fd3f81be2003cf3e" },
         { DefinitionKind.Agent, "challenger", ChallengerHash },
         { DefinitionKind.Agent, "window", "c72aa8e2c6021fb7" },
