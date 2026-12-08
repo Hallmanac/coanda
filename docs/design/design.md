@@ -1969,6 +1969,16 @@ a copy only when it matches the hash. Once the conversations build of the phase 
 section 3 lands (designed and not built; section 8, conversations), `coa flow-run transcript` prints a kept
 file for a person on the same condition, and `coa parcel show` lists the sessions this node kept for a
 parcel; the files still stay on the node that ran the step, and no ledger line or carrier holds them.
+What a step writes after reading one is another matter. The evals module's judge step is the one shipped
+step that reads a session source and whose answer is recorded: its rationale is written into an
+evaluation's field and kept on the ledger for good. The only things between a kept transcript and the
+ledger are the bounds of the judge's answer schema (a rationale of at most 2,000 characters that holds no
+character the portal marks as hidden and no unbroken run of 32 or more letters, digits, `+`, `=`, and `-`,
+the shape of a key, a token, a hash, or an id) and the judge's persona, and the persona is intent, not a
+control. A score is a model's opinion formed from text other authors wrote, so no trigger,
+follow, or gate reads a score as a pass, and no project's cutover counts one as evidence of readiness. No
+shipped step that is not confined, or that holds a tool other than read and search, reads an evaluation's
+rationale or the judge's answer through a source.
 
 Spawn takes a credential profile. A node holds named profiles per vendor; a project carries a
 node-local, never-replicated setting naming its profile; a binding may override per agent. For
@@ -2832,6 +2842,17 @@ type's bindings are checked again whenever a parcel is created, so a parcel cann
 stored type whose binding is not plain. Each module
 has its own settings, workspace, token, and profiles. Several versions of a module may be installed
 on one node, so two projects may run different versions.
+
+**What a module's agent carries onto the ledger.** A shipped definition is trusted as the module is, but
+the text its agents read is not. The evals module's judge step is the one shipped step that reads a
+session source (a kept prompt and transcript, section 10) and whose answer is recorded, in an
+evaluation's rationale and score. The only things between that transcript and the ledger are the judge's
+answer schema bounds, which cap the rationale's length and refuse a hidden character and a
+credential-shaped run of characters in it, and its persona; the persona is intent, not a control. A score
+is a model's opinion formed from text other authors wrote, so no trigger, follow, or gate reads a score as
+a pass, and no project's cutover counts one as evidence of readiness. No shipped step that is not
+confined, or that holds a tool other than read and search, reads an evaluation's rationale or the judge's
+answer through a source.
 
 ### 14.9 Repos and replication
 
