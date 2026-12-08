@@ -70,20 +70,17 @@ public static class RemoteCredentials
     /// Where the user information ends when <paramref name="authority"/> holds no <c>@</c> but is the front of a
     /// password holding an unescaped <c>/</c>, <c>?</c>, or <c>#</c>, or -1 when it is not. It never is in a
     /// <c>file</c> URL, whose authority may be a drive letter, or when the authority is a bracketed IPv6 host. It
-    /// is when the authority is a user name and a <c>:</c>, an <c>@</c> follows, and either what follows the
-    /// <c>:</c> is no port (as in <c>https://user:ab/cd@host/x</c>) or it is all digits, only the one
-    /// <c>/</c>, <c>?</c>, or <c>#</c> that ended the authority stands between it and the <c>@</c>, and the
-    /// <c>@</c> is followed by a host holding a <c>.</c> and then a <c>/</c> or <c>:</c> (as in
-    /// <c>https://user:12/cd@example.com/x</c>), which a path such as <c>/team/site@v2.git</c> after a real port
-    /// is not. A password that starts with digits and holds two or more of those characters still gets past; that
-    /// is the cost of never reading an <c>@</c> in a real port's path or query as the end of a password. The user
-    /// information ends at the last <c>@</c> before the first <c>/</c>, <c>?</c>, or <c>#</c> after the first
-    /// <c>@</c>, so a password holding an <c>@</c> is read whole.
+    /// is when the authority holds a <c>:</c> (after a user name, or after none), an <c>@</c> follows, and what
+    /// follows the <c>:</c> is no port (as in <c>https://user:ab/cd@host/x</c>). Digits after the <c>:</c> are
+    /// always read as a port, so an <c>@</c> in a real port's path or query is never read as the end of a password;
+    /// a password that starts with digits and then holds a <c>/</c>, <c>?</c>, or <c>#</c> gets past, which is the
+    /// cost of that. The user information ends at the last <c>@</c> before the first <c>/</c>, <c>?</c>, or
+    /// <c>#</c> after the first <c>@</c>, so a password holding an <c>@</c> is read whole.
     /// </summary>
     private static int PasswordEnd(string scheme, string authority, string afterScheme)
     {
         int colon = authority.IndexOf(':');
-        if (scheme.Equals("file", StringComparison.OrdinalIgnoreCase) || authority.StartsWith('[') || colon <= 0)
+        if (scheme.Equals("file", StringComparison.OrdinalIgnoreCase) || authority.StartsWith('[') || colon < 0)
         {
             return -1;
         }
@@ -94,13 +91,8 @@ public static class RemoteCredentials
             return -1;
         }
 
-        int hostEnd = afterScheme.IndexOfAny(['/', '?', '#', ':'], firstAt + 1) is var next and >= 0 ? next : afterScheme.Length;
         string port = authority[(colon + 1)..];
-        bool passwordLike = port.Length == 0 || !port.All(char.IsAsciiDigit)
-            || (afterScheme[(authority.Length + 1)..firstAt].IndexOfAny(['/', '?', '#']) < 0
-                && afterScheme[(firstAt + 1)..hostEnd].Contains('.', StringComparison.Ordinal)
-                && hostEnd < afterScheme.Length
-                && afterScheme[hostEnd] is '/' or ':');
+        bool passwordLike = port.Length == 0 || !port.All(char.IsAsciiDigit);
         int userInformationEnd = afterScheme.IndexOfAny(['/', '?', '#'], firstAt + 1) is var after and >= 0 ? after : afterScheme.Length;
         return passwordLike
             ? afterScheme.LastIndexOf('@', userInformationEnd - 1)

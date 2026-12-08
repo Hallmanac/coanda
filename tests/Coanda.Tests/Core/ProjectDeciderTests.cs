@@ -104,8 +104,7 @@ public sealed class ProjectDeciderTests
     [InlineData("ssh://deploy:ab/cd@example.invalid/team/site.git", "ssh://example.invalid/team/site.git", "ab/cd")]
     [InlineData("https://someone:ab#cd@example.invalid/team/site.git", "https://example.invalid/team/site.git", "ab#cd")]
     [InlineData("https://someone:ab?cd@example.invalid/team/site.git", "https://example.invalid/team/site.git", "ab?cd")]
-    [InlineData("https://someone:12/cd@example.invalid/team/site.git", "https://example.invalid/team/site.git", "12/cd")]
-    [InlineData("https://someone:12/cd@example.invalid:8443/team/site.git", "https://example.invalid:8443/team/site.git", "12/cd")]
+    [InlineData("https://:ab/cd@example.invalid/team/site.git", "https://example.invalid/team/site.git", "ab/cd")]
     [InlineData("https://someone:ab/c@d@example.invalid/team/site@v2.git", "https://example.invalid/team/site@v2.git", "ab/c@d")]
     public void A_remote_carrying_credentials_is_refused_alone_or_among_several_without_repeating_them(string remote, string shown, string secret)
     {
@@ -147,6 +146,11 @@ public sealed class ProjectDeciderTests
     [InlineData("ssh://[2001:db8::1]/team/site@v2.git")]
     [InlineData("https://example.invalid:8443/team@x/site.git")]
     [InlineData("https://example.invalid:8443/team/site.git?ref=a@b.c/d")]
+    [InlineData("http://localhost:3000/jane@example.com/site.git")]
+    [InlineData("ssh://example.invalid:2222/jane@example.com/site.git")]
+    [InlineData("https://example.invalid:8443/@acme.dev/site.git")]
+    [InlineData("https://someone:12/cd@example.invalid/team/site.git")]
+    [InlineData("https://someone:12/cd@example.invalid:8443/team/site.git")]
     [InlineData("/srv/git/site.git")]
     public void A_remote_carrying_no_credentials_is_registered_exactly_as_given(string remote)
     {
