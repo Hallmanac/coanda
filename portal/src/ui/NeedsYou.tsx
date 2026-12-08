@@ -1,14 +1,10 @@
 import { useCallback, useMemo, useState } from 'react';
 import { listHeld, listPaused, resumeFlowRun, stopFlowRun, type Answer } from '../api/daemon';
 import type { HeldEntry as Held, PausedFlowRun } from '../api/views';
-import { AuthoredMessage } from './Authored';
 import { HeldEntry } from './HeldEntry';
 import { PausedEntry, type PausedActs } from './PausedEntry';
+import { ProblemNotice, firstProblem, type Problem } from './Problem';
 import { usePolling, type PollNext } from './usePolling';
-
-type Problem =
-  | { readonly kind: 'refused'; readonly message: string }
-  | { readonly kind: 'unreachable' };
 
 /**
  * The needs-you screen: every paused flow run across every project, each with its resume and stop, and apart from
@@ -39,7 +35,7 @@ export function NeedsYou({ onEnded }: { readonly onEnded: () => void }) {
       setHeld(heldAnswer.value);
     }
 
-    setProblem(problemOf(pausedAnswer) ?? problemOf(heldAnswer));
+    setProblem(firstProblem([pausedAnswer, heldAnswer]));
     return 'again';
   }, [onEnded]);
 
@@ -107,26 +103,4 @@ export function NeedsYou({ onEnded }: { readonly onEnded: () => void }) {
       </section>
     </main>
   );
-}
-
-function problemOf<T>(answer: Answer<T>): Problem | null {
-  switch (answer.kind) {
-    case 'refused':
-      return { kind: 'refused', message: answer.message };
-    case 'unreachable':
-      return { kind: 'unreachable' };
-    default:
-      return null;
-  }
-}
-
-function ProblemNotice({ problem }: { readonly problem: Problem }) {
-  return problem.kind === 'unreachable'
-    ? <p className="notice notice-problem" role="alert">The daemon did not answer the last refresh. The page tries again in five seconds.</p>
-    : (
-      <div className="notice notice-problem" role="alert">
-        <p>The daemon refused the last refresh. Its message follows.</p>
-        <AuthoredMessage message={problem.message} />
-      </div>
-    );
 }
