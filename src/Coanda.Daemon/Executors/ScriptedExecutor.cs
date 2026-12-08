@@ -90,6 +90,7 @@ public sealed class ScriptedExecutor(IReadOnlyDictionary<string, IReadOnlyList<S
                 // Left as the shared empty list when none was given, so a spawn of no skill equals one built without them.
                 Skills = skills.Count == 0 ? [] : [.. skills.Select(s => s.Name)],
                 Folder = folder,
+                Model = agent.Model,
             });
         }
 

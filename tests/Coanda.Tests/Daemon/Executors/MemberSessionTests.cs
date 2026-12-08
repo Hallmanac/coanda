@@ -117,6 +117,31 @@ public sealed class MemberSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task A_members_session_spawned_on_an_overlays_model_resumes_on_it_after_a_restart_though_the_agent_handed_back_names_the_published_one()
+    {
+        using var fake = new FakeClaude(
+            FakeClaude.Answering("I could not decide.", cost: 0.5m, totalCost: 0.5m, waitFor: "release"),
+            FakeClaude.Answering(ValidReview, cost: 0.25m, totalCost: 0.75m));
+        var overlaid = new ModelSpec(Reviewer.Model.Vendor, "claude-opus-5-5", "low");
+        Assert.NotEqual(Reviewer.Model, overlaid);
+        SessionHandle handle = await fake.Executor(temp.Home).SpawnAsync(
+            Reviewer with { Model = overlaid }, "context", WorkDirectory, Caps, Reviews, null, null, skills, First, None);
+        await Until(() => fake.Starts.Count == 1);
+
+        // The advancer hands a reattach the agent rebuilt from the hash its launch recorded, which names the published model.
+        ClaudeCodeExecutor restarted = fake.Executor(temp.Home);
+        ReattachedSession reattached = Assert.IsType<ReattachedSession>(await restarted.ReattachAsync(handle, access: null, None));
+        fake.Release();
+        AgentStepOutcome outcome = await AgentStep.ReattachAsync(restarted, reattached, Reviewer, launchedSkills: null, spend: null, CancellationToken.None, None, None);
+
+        Assert.IsType<AgentStepOutcome.Answered>(outcome);
+        Assert.Equal(2, fake.Starts.Count);
+        Assert.Equal(handle.Id.ToString(), fake.Starts[1].After("--resume"));
+        Assert.All(fake.Starts, start => Assert.Equal((overlaid.Model, overlaid.Effort), (start.After("--model"), start.After("--effort"))));
+        Assert.Equal(First.PersonaFile, fake.Starts[1].After("--append-system-prompt-file"));
+    }
+
+    [Fact]
     public async Task A_members_resume_replacing_its_skills_and_persona_leaves_a_siblings_files_in_the_same_work_path_as_they_were()
     {
         using var fake = new FakeClaude(FakeClaude.Answering("I could not decide.", 0.1m, 0.1m), FakeClaude.Answering(ValidReview, 0.1m, 0.1m), FakeClaude.Answering(ValidReview, 0.1m, 0.2m));

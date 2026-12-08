@@ -35,7 +35,12 @@ public sealed class ScriptedExecutorTests
 
         Assert.Equal(new CollectedAnswer(First.Answer, First.TranscriptPath, First.Usage), firstAnswer);
         Assert.Equal(new CollectedAnswer(Second.Answer, Second.TranscriptPath, Second.Usage), secondAnswer);
-        Assert.Equal([new ScriptedSpawn(one, "build", "first context", "/work/tree", Caps, "build", Work), new ScriptedSpawn(two, "build", "second context", "/work/tree", Caps, "build", null)], executor.Spawns);
+        Assert.Equal(
+            [
+                new ScriptedSpawn(one, "build", "first context", "/work/tree", Caps, "build", Work) { Model = SoftwareAgents.Build.Model },
+                new ScriptedSpawn(two, "build", "second context", "/work/tree", Caps, "build", null) { Model = SoftwareAgents.Build.Model },
+            ],
+            executor.Spawns);
     }
 
     [Fact]

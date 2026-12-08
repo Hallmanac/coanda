@@ -92,6 +92,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
     private readonly ProjectService projects;
     private readonly ParcelService parcels;
     private readonly DefinitionService definitions;
+    private readonly AgentOverlayService overlays;
     private readonly FlowSystemSteps systemSteps;
     private readonly IAgentExecutor executor;
     private readonly CredentialProfiles profiles;
@@ -140,6 +141,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
         ProjectService projects,
         ParcelService parcels,
         DefinitionService definitions,
+        AgentOverlayService overlays,
         FlowSystemSteps systemSteps,
         IAgentExecutor executor,
         CredentialProfiles profiles,
@@ -160,6 +162,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
         this.projects = projects;
         this.parcels = parcels;
         this.definitions = definitions;
+        this.overlays = overlays;
         this.systemSteps = systemSteps;
         this.executor = executor;
         this.profiles = profiles;
@@ -1489,6 +1492,23 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
         string agentName = step.Agent ?? string.Empty;
         AgentDefinition agent = AgentDefinition.FromJson(published.Content);
         SessionFolder folder = member?.Folder ?? SessionFolder.Root;
+
+        // The node-local overlay changes the model and effort this launch runs with, and the launch records that model
+        // spec beside the published agent's unchanged hash. One set against another vendor is never dropped silently.
+        if (await overlays.OverlayOfAsync(principal, project, agentName, cancellationToken) is { } overlay)
+        {
+            if (!string.Equals(overlay.Vendor, agent.Model.Vendor, StringComparison.Ordinal))
+            {
+                await PauseAsync(
+                    principal, project, flowRun.Id,
+                    $"Step '{step.Name}' was not launched: this node's overlay of agent '{agentName}' was set against the vendor '{overlay.Vendor}', and the published agent it launches now (version {published.ContentHash}) names the vendor '{agent.Model.Vendor}'.",
+                    FlowRunLevers.OverlayVendorChanged(step.Name, AgentOverlayService.Commands(project, agentName)),
+                    cancellationToken);
+                return null;
+            }
+
+            agent = agent with { Model = overlay.Spec };
+        }
 
         string? named = await projects.ProfileOfAsync(principal, project, cancellationToken);
         CredentialProfile? profile = named is null
