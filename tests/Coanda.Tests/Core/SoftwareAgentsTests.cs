@@ -452,7 +452,7 @@ public sealed class SoftwareAgentsTests
     private const string NonGoals = """{"items":["Not this."]}""";
 
     [Fact]
-    public void The_discovery_agents_answer_lists_the_parcels_it_derives_each_an_object_with_a_type_and_a_title()
+    public void The_discovery_agents_answer_lists_the_parcels_it_derives_each_with_a_type_a_title_and_the_fields_its_task_needs()
     {
         AnswerSchema schema = SoftwareAgents.Discovery.ResolveAnswerSchema();
 
