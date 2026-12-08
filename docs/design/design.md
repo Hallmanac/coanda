@@ -1127,6 +1127,9 @@ gave the same value and `mixed` otherwise; the join field carries the shared val
 joined result like any other, so a flow sends a clean, alike review on and a mixed one to a fix. A step source
 naming a member carries that member's latest answer, and one naming the group carries its latest joined
 result. A resume at a group takes no answer, since its members are agent steps that answer for themselves. A
+person's or a teammate's review joins a group's result as flow content and not as a member: a wait-for-human step
+after the group, whose answer a later step's sources read beside each member's, or review parcels derived before the
+group and waited on after it, whose resolutions a later step's sources read beside the group's joined result. A
 member's session acts only on its own visit: its token resolves only while that visit expects its launch, and it
 records an answer, usage, spawn, respawn, or session only for its own step. No agent step's session, a member's
 or a lone step's, moves, routes, or ends its flow run: entering a step or a group, entering a group's members,
