@@ -264,7 +264,8 @@ public sealed class StoreRebuiltTests
         using var temp = new TemporaryHome();
         await using RunningDaemon daemon = await StartAsync(temp);
 
-        Parcel parcel = Assert.Single(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Alpha, None));
+        // The fixture's paused build flow run gets a window delivery from the courier once the daemon starts, which this test leaves out.
+        Parcel parcel = Assert.Single(CourierParcels.Without(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Alpha, None)));
         ParcelType? createdUnder = await new DefinitionResolver(daemon.Services.GetRequiredService<IDocumentStore>()).ResolveParcelTypeByHashAsync(Alpha, parcel.TypeHash, None);
 
         // Created under the task type main had, before the repos field and the releasing list, which it still reads.
@@ -315,7 +316,8 @@ public sealed class StoreRebuiltTests
         using var temp = new TemporaryHome();
         await using RunningDaemon daemon = await StartAsync(temp);
         FlowRunService flowRuns = daemon.Services.GetRequiredService<FlowRunService>();
-        IReadOnlyList<FlowRun> listed = await flowRuns.ListAsync(Principal.LocalOwner, Alpha, null, None);
+        // The fixture's paused build flow run starts the courier once the daemon starts, whenever its trigger gets to it, so the list leaves that out.
+        List<FlowRun> listed = [.. (await flowRuns.ListAsync(Principal.LocalOwner, Alpha, null, None)).Where(f => f.FlowName != SoftwareFlows.Courier.Name)];
         Assert.Equal([BuildFlowRun, GatedFlowRun], listed.Select(f => f.Id).Order());
 
         FlowRun build = Assert.Single(listed, f => f.Id == BuildFlowRun);
