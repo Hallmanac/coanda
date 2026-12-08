@@ -96,6 +96,8 @@ public sealed class DomainNounMatcherTests
     [Theory]
     [InlineData("open-pr", "pr")]
     [InlineData("OpenPrs", "pr")]
+    [InlineData("open PRs", "pr")]
+    [InlineData("OpenPRsView", "pr")]
     [InlineData("a comment", "comment")]
     [InlineData("threadAttributes", "thread")]
     [InlineData("mentions", "mention")]
@@ -105,6 +107,15 @@ public sealed class DomainNounMatcherTests
     [InlineData("scores", "score")]
     public void It_reports_each_phase_five_noun_in_a_literal(string literal, string noun) =>
         Assert.Equal([(noun, literal)], Hits($"static class C {{ const string S = \"{literal}\"; }}").Select(hit => (hit.Noun, hit.Text)));
+
+    [Theory]
+    [InlineData("PRs", new[] { "PRs" })]
+    [InlineData("OpenPRsView", new[] { "Open", "PRs", "View" })]
+    [InlineData("URLsList", new[] { "URLs", "List" })]
+    [InlineData("HTTPServer", new[] { "HTTP", "Server" })]
+    [InlineData("ABsolute", new[] { "A", "Bsolute" })]
+    public void It_keeps_a_written_plural_of_capitals_as_one_word(string text, string[] words) =>
+        Assert.Equal(words, DomainNounMatcher.Words(text));
 
     [Fact]
     public void It_reports_nothing_for_the_singular_check()
