@@ -27,4 +27,27 @@
     <InternalsVisibleTo Include="Coanda.Tests" />
   </ItemGroup>
 
+  <!--
+    The portal's built bundle, which the daemon serves from portal/ beside coa (DaemonCommands.PortalPath). The copy
+    runs only when portal/dist/index.html exists, so a checkout where the package was never built builds and tests as
+    before, and it never starts npm or node: npm run build in portal/ makes the bundle. A file a newer bundle no longer
+    has is removed from portal/ beside coa, since a bundle's file names carry a hash of their content.
+  -->
+  <PropertyGroup>
+    <PortalBundle>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', 'portal', 'dist'))</PortalBundle>
+  </PropertyGroup>
+
+  <Target Name="CopyPortalBundle" AfterTargets="CopyFilesToOutputDirectory" Condition="Exists('$(PortalBundle)index.html')">
+    <PropertyGroup>
+      <_PortalOutput>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(OutDir)', 'portal'))</_PortalOutput>
+    </PropertyGroup>
+    <ItemGroup>
+      <_PortalFile Include="$(PortalBundle)**/*" />
+      <_PortalExpected Include="@(_PortalFile->'$(_PortalOutput)%(RecursiveDir)%(Filename)%(Extension)')" />
+      <_PortalStale Include="$(_PortalOutput)**/*" Exclude="@(_PortalExpected)" />
+    </ItemGroup>
+    <Delete Files="@(_PortalStale)" Condition="'@(_PortalStale)' != ''" />
+    <Copy SourceFiles="@(_PortalFile)" DestinationFiles="@(_PortalExpected)" SkipUnchangedFiles="true" />
+  </Target>
+
 </Project>
