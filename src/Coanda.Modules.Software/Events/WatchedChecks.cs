@@ -104,9 +104,23 @@ internal sealed class WatchedChecks(string kind, TimeProvider clock, TimeSpan in
             changing.Release();
         }
 
+        // Every project's checks stop even when one project's loop had already failed before it was stopped.
+        List<Exception> failures = [];
         foreach (Checking stopped in stopping)
         {
-            await stopped.StopAsync();
+            try
+            {
+                await stopped.StopAsync();
+            }
+            catch (Exception failure)
+            {
+                failures.Add(failure);
+            }
+        }
+
+        if (failures.Count > 0)
+        {
+            throw new AggregateException(failures);
         }
     }
 
@@ -114,8 +128,18 @@ internal sealed class WatchedChecks(string kind, TimeProvider clock, TimeSpan in
     {
         while (!cancellationToken.IsCancellationRequested)
         {
-            await Task.Delay(interval, clock, cancellationToken);
-            await check(project, cancellationToken);
+            try
+            {
+                await Task.Delay(interval, clock, cancellationToken);
+                await check(project, cancellationToken);
+            }
+            catch (Exception) when (cancellationToken.IsCancellationRequested)
+            {
+                // Once stopping has begun, whatever the check in flight throws is the stop's doing: a read
+                // cut short may surface as a refused connection rather than a cancellation, and stopping
+                // must not hand that failure to whoever stopped the checks.
+                return;
+            }
         }
     }
 
