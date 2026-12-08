@@ -5,6 +5,7 @@ using Coanda.Core.Definitions;
 using Coanda.Core.FlowRuns;
 using Coanda.Core.Flows;
 using Coanda.Core.Parcels;
+using Coanda.Core.Triggers;
 using Coanda.Core.Types;
 using Coanda.Daemon.Modules;
 using Coanda.Sdk.Contract;
@@ -17,10 +18,12 @@ namespace Coanda.Tests.Modules.EvalsModule;
 
 /// <summary>
 /// The evals module is a <c>module.json</c> the contract's manifest schema accepts and a definitions folder
-/// holding the <c>evaluation</c> type, the <c>judge</c> agent, and the <c>judge</c> flow and nothing else, with
-/// no code of its own. The judge's answer schema keeps the score to five strings, refuses a scored verdict
-/// with no score, and refuses a rationale holding a hidden character or a run of characters shaped like a key,
-/// a token, a hash, or an id, and its flow writes what the judge answered into the parcel's fields.
+/// holding the <c>evaluation</c> type, the <c>judge</c> agent, the <c>judge</c> flow, and the <c>judge-on-end</c>
+/// trigger and nothing else, with no code of its own. The judge's answer schema keeps the score to five strings,
+/// refuses a scored verdict with no score, and refuses a rationale holding a hidden character or a run of
+/// characters shaped like a key, a token, a hash, or an id, and its flow writes what the judge answered into the
+/// parcel's fields. The trigger creates an evaluation of a build flow run's build step when it ends, under an
+/// hourly cap of 1, and starts the judge flow on it.
 /// </summary>
 public sealed class EvalsModuleDefinitionsTests
 {
@@ -62,19 +65,22 @@ public sealed class EvalsModuleDefinitionsTests
     }
 
     [Fact]
-    public async Task The_definitions_folder_holds_the_evaluation_type_the_judge_flow_and_the_judge_agent_and_no_trigger_or_skill()
+    public async Task The_definitions_folder_holds_the_evaluation_type_the_judge_flow_the_judge_agent_and_the_judge_on_end_trigger_and_no_skill()
     {
         ModuleArtifact artifact = await ModuleArtifact.ReadAsync(EvalsDefinitions.ProjectPath, CancellationToken.None);
 
         Assert.Equal((EvalsDefinitions.Manifest.Name, EvalsDefinitions.Manifest.Version), (artifact.Module, artifact.Version));
         Assert.Equal(
-            [(DefinitionKind.ParcelType, "evaluation"), (DefinitionKind.Flow, "judge"), (DefinitionKind.Agent, "judge")],
+            [
+                (DefinitionKind.ParcelType, "evaluation"), (DefinitionKind.Flow, "judge"), (DefinitionKind.Agent, "judge"),
+                (DefinitionKind.Trigger, "judge-on-end"),
+            ],
             artifact.Definitions.Select(d => (d.Definition.Kind, d.Definition.Name)));
         Assert.Equal(EvalsDefinitions.All, artifact.Definitions.Select(d => d.Definition));
         Assert.All(artifact.Definitions, d => Assert.Equal($"{d.Definition.Name}.json", Path.GetFileName(d.File)));
         Assert.Empty(artifact.Skills);
         Assert.Equal(
-            ["agents", "flows", "types"],
+            ["agents", "flows", "triggers", "types"],
             Directory.EnumerateDirectories(Path.Combine(EvalsDefinitions.ProjectPath, ModuleArtifact.DefinitionsFolder)).Select(Path.GetFileName).Order(StringComparer.Ordinal));
     }
 
@@ -343,5 +349,58 @@ public sealed class EvalsModuleDefinitionsTests
         // No set-field step routes on failed, so a write no answer could fix pauses the flow run.
         Assert.All(flow.Steps.Where(s => s.SystemStep is not null), s => Assert.All(s.Transitions, t => Assert.Equal("done", t.Value.GetString())));
         Assert.Equal(2, flow.Steps[0].Transitions.Count);
+    }
+
+    [Fact]
+    public void The_trigger_creates_an_evaluation_of_the_ended_flow_runs_build_step_and_starts_the_judge_flow_under_an_hourly_cap_of_one()
+    {
+        TriggerDefinition trigger = EvalsDefinitions.JudgeOnEnd;
+
+        trigger.Validate();
+        Assert.Equal(("judge-on-end", TriggerEvent.FlowRunEndedKind, 1), (trigger.Name, trigger.EventKind, trigger.HourlyCap));
+        Assert.Equal([new KeyValuePair<string, string>("flow", "build")], trigger.Filters);
+        CreateParcelTarget create = trigger.Target.CreateParcel ?? throw new InvalidOperationException("The trigger creates no parcel.");
+        Assert.Equal(("evaluation", TriggerEvent.TitleField, "judge"), (create.ParcelType, create.TitleField, create.Flow));
+        Assert.Equal([new KeyValuePair<string, string>("flow-run", TriggerEvent.FlowRunField)], create.Fields);
+        Assert.Equal([new KeyValuePair<string, string>("step", "build")], create.FixedValues);
+        Assert.Null(trigger.Target.EventParcel);
+
+        // The fields it fills are the evaluation's own and are owned by no module, so a trigger may write them.
+        Assert.All(
+            new[] { "flow-run", "step" },
+            name => Assert.Null(Assert.Single(EvalsDefinitions.Evaluation.Fields, f => f.Name == name).Owner));
+
+        // It names no step of the judge flow: the only text naming a step is the step it judges.
+        Assert.DoesNotContain(EvalsDefinitions.JudgeFlow.Steps, s => s.Name == "build");
+    }
+
+    [Fact]
+    public void The_trigger_matches_the_end_of_a_build_flow_run_of_any_type_and_no_other_end()
+    {
+        Trigger matcher = Trigger.ForDefinition(EvalsDefinitions.JudgeOnEnd);
+        Guid flowRun = Guid.CreateVersion7();
+
+        Assert.True(matcher.Matches(TriggerEvent.FlowRunEnded(flowRun, "build", "pr-opened", "task", "Write the parser")));
+        // the flow's name compares without regard to case, and neither the type nor the outcome is filtered on
+        Assert.True(matcher.Matches(TriggerEvent.FlowRunEnded(flowRun, "Build", "pr-opened", "task", "Write the parser")));
+        Assert.True(matcher.Matches(TriggerEvent.FlowRunEnded(flowRun, "build", "built", "idea", "Build an idea")));
+        Assert.False(matcher.Matches(TriggerEvent.FlowRunEnded(flowRun, "merge", "merged", "task", "Write the parser")));
+        Assert.False(matcher.Matches(TriggerEvent.FlowRunEnded(flowRun, "judge", "scored", "evaluation", "Write the parser")));
+        Assert.False(matcher.Matches(TriggerEvent.Attention("build", "review", "task", "Write the parser")));
+    }
+
+    [Fact]
+    public void The_readme_gives_the_triggers_hourly_cap_and_the_ceiling_the_judge_flows_budget_and_spawn_cap_set_as_they_are_shipped()
+    {
+        string readme = File.ReadAllText(Path.Combine(EvalsDefinitions.ProjectPath, "README.md"));
+        TriggerDefinition trigger = EvalsDefinitions.JudgeOnEnd;
+        Flow judge = EvalsDefinitions.JudgeFlow;
+        int perDay = 24 * (trigger.HourlyCap ?? 0);
+
+        Assert.Contains($"hourly cap of {trigger.HourlyCap}", readme, StringComparison.Ordinal);
+        Assert.Contains($"about {perDay} judged build ends a day in a project", readme, StringComparison.Ordinal);
+        Assert.Contains($"{judge.Budget:0.##} US dollars and {judge.SpawnCap} spawns", readme, StringComparison.Ordinal);
+        Assert.Contains($"about {perDay * judge.Budget:0.##} dollars a day", readme, StringComparison.Ordinal);
+        Assert.Contains("phase 6", readme, StringComparison.Ordinal);
     }
 }

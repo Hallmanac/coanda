@@ -170,9 +170,10 @@ public sealed class StoreRebuiltTests
         // - the trigger that starts review-on-assignment on an admitted review request, which main never shipped, as its first version;
         // - the record module's decision, lesson, and distillation types, its distill flow and agent, and its trigger,
         //   which main never shipped, as their first versions;
-        // - and the evals module's evaluation type, judge flow, and judge agent, which main never shipped, as their first versions.
+        // - and the evals module's evaluation type, judge flow, judge agent, and judge-on-end trigger, which main never shipped,
+        //   as their first versions.
         List<Definition> held = await HeldAsync(store);
-        Assert.Equal(48, held.Count);
+        Assert.Equal(49, held.Count);
         Definition task = held.Where(d => d.Kind == DefinitionKind.ParcelType && d.Name == "task").MaxBy(d => d.VersionNumber)
             ?? throw new InvalidOperationException("No task type.");
         Assert.Equal((DefinitionScope.Module, SoftwareTypes.Task.Hash, DefinitionStatus.Published), (task.Scope, task.ContentHash, task.Status));

@@ -1,0 +1,21 @@
+{
+  "Name": "judge-on-end",
+  "EventKind": "flow-run-ended",
+  "Filters": {
+    "flow": "build"
+  },
+  "Target": {
+    "CreateParcel": {
+      "ParcelType": "evaluation",
+      "TitleField": "title",
+      "Flow": "judge",
+      "Fields": {
+        "flow-run": "flow-run"
+      },
+      "FixedValues": {
+        "step": "build"
+      }
+    }
+  },
+  "HourlyCap": 1
+}
