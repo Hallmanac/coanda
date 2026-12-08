@@ -808,13 +808,15 @@ public sealed class SoftwareAgentsTests
     }
 
     [Fact]
-    public void Every_agent_but_the_assigned_reviewer_is_sent_to_the_project_guidance_by_its_rules()
+    public void Every_step_agent_but_the_assigned_reviewer_is_sent_to_the_project_guidance_by_its_rules()
     {
         Assert.Contains("AGENTS.md", SoftwareAgents.ProjectGuidance, StringComparison.Ordinal);
         Assert.Contains("CLAUDE.md", SoftwareAgents.ProjectGuidance, StringComparison.Ordinal);
-        // the assigned reviewer reads a pull request's own files, which it must never take as instructions
+        // the assigned reviewer reads a pull request's own files, which it must never take as instructions,
+        // and the window reads the instruction files only from the primary branch, in a sentence of its own
         Assert.DoesNotContain(SoftwareAgents.ProjectGuidance, SoftwareAgents.ReviewerAssigned.Persona.Rules, StringComparison.Ordinal);
-        foreach (AgentDefinition agent in SoftwareAgents.All.Where(a => a != SoftwareAgents.ReviewerAssigned))
+        Assert.DoesNotContain(SoftwareAgents.ProjectGuidance, SoftwareAgents.Window.Persona.Rules, StringComparison.Ordinal);
+        foreach (AgentDefinition agent in SoftwareAgents.Steps.Where(a => a != SoftwareAgents.ReviewerAssigned))
         {
             // the check names the agent, agent.Name, as its reason
             Assert.Contains(SoftwareAgents.ProjectGuidance, agent.Persona.Rules, StringComparison.Ordinal);
