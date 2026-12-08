@@ -144,13 +144,16 @@ public sealed class SessionProjectScopeTests
             () => parcels.SetFieldAsync(Session, Bound, ownParcelId, "objective", FieldValue.OfText("Not mine."), None));
         Assert.Equal(noFlowRun, unboundSet.Message);
 
+        // Its own flow run stands at a system step, which expects no agent launch, so even on its own parcel the
+        // session records nothing: a session writes only while its flow run expects its launch.
         int ownEvents = (await EventsAsync(store, Bound, ownParcelId)).Count;
-        Assert.Equal(FieldValue.OfText("Mine."), (await parcels.SetFieldAsync(running, Bound, ownParcelId, "objective", FieldValue.OfText("Mine."), None)).Fields["objective"]);
-        // A move that names no flow run is still refused on a parcel a live flow run holds; one made for its own flow run moves it.
-        DomainException held = await Assert.ThrowsAsync<DomainException>(() => parcels.MoveAsync(running, Bound, ownParcelId, "paused", None));
-        Assert.StartsWith($"Parcel {Ids.Short(ownParcelId)} is held by flow run {Ids.Short(ownFlowRunId)}", held.Message, StringComparison.Ordinal);
-        Assert.Equal("paused", (await parcels.MoveAsync(running, Bound, ownParcelId, "paused", ownFlowRunId, None)).Stage);
-        Assert.Equal(ownEvents + 2, (await EventsAsync(store, Bound, ownParcelId)).Count);
+        string ended = $"{SessionScope.BoundRule(binding)}; that launch has ended, so it records nothing more.";
+        DomainException setOwn = await Assert.ThrowsAsync<DomainException>(
+            () => parcels.SetFieldAsync(running, Bound, ownParcelId, "objective", FieldValue.OfText("Mine."), None));
+        DomainException moveOwn = await Assert.ThrowsAsync<DomainException>(() => parcels.MoveAsync(running, Bound, ownParcelId, "paused", ownFlowRunId, None));
+        Assert.Equal(ended, setOwn.Message);
+        Assert.Equal(ended, moveOwn.Message);
+        Assert.Equal(ownEvents, (await EventsAsync(store, Bound, ownParcelId)).Count);
 
         Assert.Equal(Session.Id, (await definitions.DraftParcelTypeAsync(Session, DefinitionScope.Project, Bound, drafted, null, None)).DraftedBy);
 

@@ -494,7 +494,7 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
                 await using IDocumentSession session = store.LightweightSession(tenant);
                 var flowRunStream = await session.Events.FetchForWriting<FlowRun>(flowRunId, token);
                 FlowRun flowRun = flowRunStream.Aggregate ?? throw FlowRunNotFound(flowRunId, tenant);
-                RequireBoundLaunch(principal, flowRun);
+                SessionScope.RequireBoundLaunch(principal, flowRun);
                 await RequireStartedHereAsync(session, flowRun, token);
                 Flow flow = await RequireStartedUnderFlowAsync(tenant, flowRun, token);
 
@@ -584,7 +584,7 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
                 await using IDocumentSession session = store.LightweightSession(tenant);
                 var flowRunStream = await session.Events.FetchForWriting<FlowRun>(flowRunId, token);
                 FlowRun flowRun = flowRunStream.Aggregate ?? throw FlowRunNotFound(flowRunId, tenant);
-                RequireBoundLaunch(principal, flowRun);
+                SessionScope.RequireBoundLaunch(principal, flowRun);
                 await RequireStartedHereAsync(session, flowRun, token);
                 Flow flow = await RequireStartedUnderFlowAsync(tenant, flowRun, token);
 
@@ -648,7 +648,7 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
                 await using IDocumentSession session = store.LightweightSession(tenant);
                 var flowRunStream = await session.Events.FetchForWriting<FlowRun>(flowRunId, token);
                 FlowRun flowRun = flowRunStream.Aggregate ?? throw FlowRunNotFound(flowRunId, tenant);
-                RequireBoundLaunch(principal, flowRun);
+                SessionScope.RequireBoundLaunch(principal, flowRun);
                 await RequireStartedHereAsync(session, flowRun, token);
                 Flow flow = await RequireStartedUnderFlowAsync(tenant, flowRun, token);
                 DateTimeOffset now = clock.GetUtcNow();
@@ -730,7 +730,7 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
                 await using IDocumentSession session = store.LightweightSession(tenant);
                 var flowRunStream = await session.Events.FetchForWriting<FlowRun>(flowRunId, token);
                 FlowRun flowRun = flowRunStream.Aggregate ?? throw FlowRunNotFound(flowRunId, tenant);
-                RequireBoundLaunch(principal, flowRun);
+                SessionScope.RequireBoundLaunch(principal, flowRun);
                 await RequireStartedHereAsync(session, flowRun, token);
                 string reason = await reasonFor(session, flowRun, token);
                 (FlowRunStopped recorded, ParcelFlowRunReleased released) = FlowRunDecider.Stop(flowRun, reason, principal.Id, clock.GetUtcNow());
@@ -886,7 +886,7 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
                 await using IDocumentSession session = store.LightweightSession(tenant);
                 var stream = await session.Events.FetchForWriting<FlowRun>(flowRunId, token);
                 FlowRun flowRun = stream.Aggregate ?? throw FlowRunNotFound(flowRunId, tenant);
-                RequireBoundLaunch(principal, flowRun);
+                SessionScope.RequireBoundLaunch(principal, flowRun);
                 RequireBoundStep(principal, flowRun, step);
                 await RequireStartedHereAsync(session, flowRun, token);
                 Flow flow = await RequireStartedUnderFlowAsync(tenant, flowRun, token);
@@ -923,19 +923,6 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
             && (!string.Equals(bound.Project, tenant, StringComparison.Ordinal) || bound.FlowRunId != flowRunId))
         {
             throw new DomainException($"{SessionScope.BoundRule(bound)}; flow run {Ids.Short(flowRunId)} in project '{tenant}' is not that flow run.");
-        }
-    }
-
-    /// <summary>
-    /// A session principal writes only while the flow run, as this write fetched it, still expects the
-    /// launch it is bound to; so a call whose token resolved before its launch ended records nothing
-    /// once it has. Every other principal passes.
-    /// </summary>
-    private static void RequireBoundLaunch(Principal principal, FlowRun flowRun)
-    {
-        if (principal.Session is { } bound && !flowRun.ExpectsLaunch(bound.LaunchId))
-        {
-            throw new DomainException($"{SessionScope.BoundRule(bound)}; that launch has ended, so it records nothing more.");
         }
     }
 

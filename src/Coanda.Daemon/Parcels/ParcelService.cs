@@ -386,8 +386,11 @@ public sealed class ParcelService(IDocumentStore store, TimeProvider clock, Gate
     }
 
     /// <summary>
-    /// Holds a session principal to the parcel its bound flow run runs on, read in the project's tenant
-    /// (<see cref="SessionScope.RequireOwnParcel"/>). A principal with no session reads nothing and passes.
+    /// Holds a session principal to the parcel its bound flow run runs on, read in the project's tenant, and,
+    /// as a flow-run write is held, to that flow run as read here still expecting its launch
+    /// (<see cref="SessionScope.RequireOwnParcel"/>). The flow run is read before the parcel's write and
+    /// outside its optimistic save, so a launch that ends between this read and that save is not caught.
+    /// A principal with no session reads nothing and passes.
     /// </summary>
     private static async Task RequireOwnParcelAsync(
         IQuerySession session, Principal principal, Guid parcelId, CancellationToken cancellationToken)

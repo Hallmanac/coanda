@@ -9,8 +9,8 @@ namespace Coanda.Daemon.FlowRuns;
 /// What narrows a session principal, one resolved from an agent step's session token, beyond the
 /// registry's role check: it reads, moves parcels, sets fields, and drafts project definitions only in
 /// the project its session is bound to, it moves and sets fields only on the parcel its own flow run runs
-/// on, and it records on its own flow run alone
-/// (<see cref="FlowRunService"/> holds it to that). The test is the principal's session binding, never
+/// on, and it records on its own flow run alone (<see cref="FlowRunService"/> holds it to that); it moves,
+/// sets fields, and records only while its launch runs. The test is the principal's session binding, never
 /// its role: the daemon's own loop principals are Agent-role principals with no session, and act in
 /// every project. Every principal without a session passes each check untouched.
 /// </summary>
@@ -48,8 +48,9 @@ public static class SessionScope
     /// <summary>
     /// Refuses a session principal a move or a field set on the parcel <paramref name="parcelId"/> unless
     /// <paramref name="boundFlowRun"/>, the flow run its session is bound to as read from the parcel's project
-    /// (null when the project holds none with that id), runs on that parcel. A chain runs on one parcel, so a
-    /// later flow run of the chain is bound to the same parcel.
+    /// (null when the project holds none with that id), runs on that parcel and still expects the session's
+    /// launch (<see cref="RequireBoundLaunch"/>). A chain runs on one parcel, so a later flow run of the chain
+    /// is bound to the same parcel.
     /// </summary>
     public static void RequireOwnParcel(Principal principal, Guid parcelId, FlowRun? boundFlowRun)
     {
@@ -68,6 +69,21 @@ public static class SessionScope
         {
             throw new DomainException(
                 $"{BoundRule(bound)}; parcel {Ids.Short(parcelId)} is not parcel {Ids.Short(boundFlowRun.ParcelId)}, and a session moves and sets fields only on the parcel its flow run runs on.");
+        }
+
+        RequireBoundLaunch(principal, boundFlowRun);
+    }
+
+    /// <summary>
+    /// A session principal writes only while <paramref name="flowRun"/>, the flow run its session is bound to
+    /// as the write read it, still expects the launch it is bound to; so a call whose token resolved before its
+    /// launch ended records nothing once it has. Every other principal passes.
+    /// </summary>
+    public static void RequireBoundLaunch(Principal principal, FlowRun flowRun)
+    {
+        if (principal.Session is { } bound && !flowRun.ExpectsLaunch(bound.LaunchId))
+        {
+            throw new DomainException($"{BoundRule(bound)}; that launch has ended, so it records nothing more.");
         }
     }
 
