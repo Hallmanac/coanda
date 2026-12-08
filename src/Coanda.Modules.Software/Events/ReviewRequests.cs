@@ -51,7 +51,10 @@ namespace Coanda.Modules.Software.Events;
 /// A pull request requesting the token's account with no such issue event records nothing and is logged
 /// as a warning. A failure reading one repo or one pull request is logged and the check goes on to the
 /// next; a failure reading the project, the settings, the token, or its account is logged and the project
-/// waits for its next check. Disposing stops every project's checks.
+/// waits for its next check. Each of those failures is logged at error, except that one whose message is
+/// the message of the last failure logged at error for the same project, repo, or pull request, with no
+/// successful check of it in between, is logged at debug, so a failure that persists across checks is
+/// reported once and not every interval. Disposing stops every project's checks.
 /// </para>
 /// </remarks>
 public sealed partial class ReviewRequests(
@@ -94,6 +97,9 @@ public sealed partial class ReviewRequests(
     public const string HeadInRepoField = "head-in-repo";
 
     private readonly WatchedChecks checks = new(Kind, clock, interval);
+    private readonly RepeatedFailures<string> projectFailures = new();
+    private readonly RepeatedFailures<(string Project, string Repo)> repoFailures = new();
+    private readonly RepeatedFailures<(string Project, string Repo, int Number)> pullRequestFailures = new();
 
     /// <summary>
     /// Holds <paramref name="request"/>'s watches as the project's whole set, replacing the set an earlier
@@ -128,6 +134,7 @@ public sealed partial class ReviewRequests(
 
             if (repos.Count == 0)
             {
+                projectFailures.Succeeded(project);
                 return;
             }
 
@@ -138,15 +145,21 @@ public sealed partial class ReviewRequests(
                 logger.LogDebug(
                     "Project {Project} lists no review requester and each of its {Kind} watches takes only a listed requester, so no request can be recorded and nothing is read from GitHub.",
                     project, Kind);
+                projectFailures.Succeeded(project);
                 return;
             }
 
             token = await tokens.ReadAsync(settings.CredentialProfile, cancellationToken);
             account = await client.AccountAsync(token, cancellationToken);
+            projectFailures.Succeeded(project);
         }
         catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogError(failure, "Checking project {Project} for review requests failed reading the project, the module's settings, the GitHub token, or the account it acts as; the next check tries again.", project);
+            logger.Log(
+                projectFailures.LevelOf(project, failure),
+                failure,
+                "Checking project {Project} for review requests failed reading the project, the module's settings, the GitHub token, or the account it acts as; the next check tries again.",
+                project);
             return;
         }
 
@@ -156,46 +169,77 @@ public sealed partial class ReviewRequests(
             try
             {
                 open = await client.OpenPullRequestsAsync(repository, token, cancellationToken);
+                repoFailures.Succeeded((project, repo.Name));
             }
             catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
             {
-                logger.LogError(failure, "Checking repo {Repo} of project {Project} for review requests failed listing its open pull requests; the next check tries again.", repo.Name, project);
+                logger.Log(
+                    repoFailures.LevelOf((project, repo.Name), failure),
+                    failure,
+                    "Checking repo {Repo} of project {Project} for review requests failed listing its open pull requests; the next check tries again.",
+                    repo.Name,
+                    project);
                 continue;
             }
 
-            foreach (GitHubOpenPullRequest pullRequest in open.Where(p => Requests(p, repository, account)))
+            GitHubOpenPullRequest[] requesting = [.. open.Where(p => Requests(p, repository, account))];
+            // A pull request no longer open, or no longer requesting the account, is checked no more.
+            pullRequestFailures.Forget(key => key.Project == project && key.Repo == repo.Name && !requesting.Any(p => p.Number == key.Number));
+            foreach (GitHubOpenPullRequest pullRequest in requesting)
             {
                 try
                 {
-                    if (await RequestedAsync(client, project, repo, repository, pullRequest, account, listed, token, cancellationToken) is not { } requested)
-                    {
-                        continue;
-                    }
-
-                    if (!checks.Matches(project, requested.Fields))
-                    {
-                        logger.LogDebug(
-                            "Pull request {PullRequest} of repo {Repo} in project {Project} requests the review of the token's account, but the request matches none of the project's {Kind} watches ({RequesterListed} {Listed}, {HeadInRepo} {InRepo}); nothing is recorded for it.",
-                            pullRequest.Number, repo.Name, project, Kind, RequesterListedField, requested.Fields[RequesterListedField], HeadInRepoField, requested.Fields[HeadInRepoField]);
-                    }
-                    else
-                    {
-                        await api.RecordEventAsync(requested, cancellationToken);
-                        // Recording the same request again is a no-op the core answers alike, so this is noted only at debug.
-                        logger.LogDebug(
-                            "Recorded {Kind} in project {Project}: pull request {PullRequest} of repo {Repo} requests the review of the token's account.",
-                            Kind, project, pullRequest.Number, repo.Name);
-                    }
+                    await CheckPullRequestAsync(api, client, project, repo, repository, pullRequest, account, listed, token, cancellationToken);
+                    pullRequestFailures.Succeeded((project, repo.Name, pullRequest.Number));
                 }
                 catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
                 {
-                    logger.LogError(failure, "Checking pull request {PullRequest} of repo {Repo} in project {Project} for a review request failed; the next check tries again.", pullRequest.Number, repo.Name, project);
+                    logger.Log(
+                        pullRequestFailures.LevelOf((project, repo.Name, pullRequest.Number), failure),
+                        failure,
+                        "Checking pull request {PullRequest} of repo {Repo} in project {Project} for a review request failed; the next check tries again.",
+                        pullRequest.Number,
+                        repo.Name,
+                        project);
                 }
             }
         }
     }
 
     public ValueTask DisposeAsync() => checks.DisposeAsync();
+
+    /// <summary>Records the event for <paramref name="pullRequest"/>'s review request when it has one that matches a held watch.</summary>
+    private async Task CheckPullRequestAsync(
+        CoreApiClient api,
+        GitHubClient client,
+        string project,
+        CoreRepo repo,
+        GitHubRepository repository,
+        GitHubOpenPullRequest pullRequest,
+        GitHubAccount account,
+        IReadOnlySet<long> listed,
+        string token,
+        CancellationToken cancellationToken)
+    {
+        if (await RequestedAsync(client, project, repo, repository, pullRequest, account, listed, token, cancellationToken) is not { } requested)
+        {
+            return;
+        }
+
+        if (!checks.Matches(project, requested.Fields))
+        {
+            logger.LogDebug(
+                "Pull request {PullRequest} of repo {Repo} in project {Project} requests the review of the token's account, but the request matches none of the project's {Kind} watches ({RequesterListed} {Listed}, {HeadInRepo} {InRepo}); nothing is recorded for it.",
+                pullRequest.Number, repo.Name, project, Kind, RequesterListedField, requested.Fields[RequesterListedField], HeadInRepoField, requested.Fields[HeadInRepoField]);
+            return;
+        }
+
+        await api.RecordEventAsync(requested, cancellationToken);
+        // Recording the same request again is a no-op the core answers alike, so this is noted only at debug.
+        logger.LogDebug(
+            "Recorded {Kind} in project {Project}: pull request {PullRequest} of repo {Repo} requests the review of the token's account.",
+            Kind, project, pullRequest.Number, repo.Name);
+    }
 
     /// <summary>The external id of the event for the review request GitHub recorded as issue event <paramref name="issueEvent"/> on pull request <paramref name="number"/> of <paramref name="repo"/>.</summary>
     public static string ExternalIdOf(string repo, int number, long issueEvent) =>
