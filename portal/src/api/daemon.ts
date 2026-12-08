@@ -1,10 +1,26 @@
 // The one module of the package that calls fetch; the lint script fails if any other module does. It exports one
 // function for each daemon route the page calls and no general request function, so the routes the page reaches are
-// exactly the ones named here: the code exchange, GET /attention, GET /attention/held, and a flow run's resume and
-// stop. The portal session is held in this module's memory only, never in a cookie or in web storage, and travels in
-// the header the daemon reads it from.
+// exactly the ones named here: the code exchange, GET /attention, GET /attention/held, GET /status, GET /node,
+// GET /projects, GET /projects/{name}, GET /flow-runs, and a flow run's pause, resume, and stop. The portal session is
+// held in this module's memory only, never in a cookie or in web storage, and travels in the header the daemon reads
+// it from.
 
-import { readError, readHeld, readPaused, type HeldEntry, type PausedFlowRun } from './views';
+import {
+  readError,
+  readFlowRuns,
+  readHeld,
+  readNode,
+  readPaused,
+  readProject,
+  readProjects,
+  readStatus,
+  type DaemonStatus,
+  type FlowRun,
+  type HeldEntry,
+  type NodeIdentity,
+  type PausedFlowRun,
+  type Project,
+} from './views';
 
 /** The header the daemon reads a token or a portal session from (DaemonHost.TokenHeader). */
 const TokenHeader = 'X-Coanda-Token';
@@ -28,6 +44,13 @@ const NotAFlowRunId: Answer<null> = {
   kind: 'refused',
   status: 0,
   message: 'This page acts only on a flow run id written as a GUID, so it did not send the act to the daemon.',
+};
+
+/** The answer to a read of a project whose name could not be written as a path under /projects/, given without calling the daemon. */
+const NotAProjectPath: Answer<never> = {
+  kind: 'refused',
+  status: 0,
+  message: 'This page reads a project only when no part of its name between slashes is empty, a dot, or two dots, so it did not send the read to the daemon.',
 };
 
 /** How the code exchange came out. */
@@ -66,6 +89,69 @@ export async function listHeld(signal: AbortSignal): Promise<Answer<HeldEntry[]>
   return read(await call('GET', '/attention/held', undefined, signal), readHeld);
 }
 
+/** The daemon's version and start time. */
+export async function showStatus(signal: AbortSignal): Promise<Answer<DaemonStatus>> {
+  return read(await call('GET', '/status', undefined, signal), readStatus);
+}
+
+/** The node's id and key fingerprint. */
+export async function showNode(signal: AbortSignal): Promise<Answer<NodeIdentity>> {
+  return read(await call('GET', '/node', undefined, signal), readNode);
+}
+
+/** Every project registered on the node. */
+export async function listProjects(signal: AbortSignal): Promise<Answer<Project[]>> {
+  return read(await call('GET', '/projects', undefined, signal), readProjects);
+}
+
+/** One project, by its name. */
+export async function showProject(name: string, signal: AbortSignal): Promise<Answer<Project>> {
+  const path = projectPath(name);
+  return path === null
+    ? NotAProjectPath
+    : read(await call('GET', path, undefined, signal), readProject);
+}
+
+/** Every flow run of a project, in the order the daemon answers them. */
+export async function listFlowRuns(project: string, signal: AbortSignal): Promise<Answer<FlowRun[]>> {
+  return read(await call('GET', `/flow-runs?project=${escapeData(project)}`, undefined, signal), readFlowRuns);
+}
+
+/**
+ * The path GET /projects/{name} is read at, written as the daemon's ProjectEndpoints.PathOf writes it: each part of the
+ * name between slashes percent-encoded and the slashes kept, because the daemon's routing never decodes an escaped
+ * slash. A URL resolver reads an empty, '.', or '..' part as a step to another folder, which could name another route,
+ * so a name with one is given no path.
+ */
+export function projectPath(name: string): string | null {
+  const segments = name.split('/');
+  return segments.some((segment) => segment === '' || segment === '.' || segment === '..')
+    ? null
+    : `/projects/${segments.map(escapeData).join('/')}`;
+}
+
+/** A value percent-encoded as .NET's Uri.EscapeDataString writes it, which leaves only letters, digits, and '-._~' as they are. */
+function escapeData(value: string): string {
+  return encodeURIComponent(value).replace(/[!'()*]/gu, (mark) => `%${mark.charCodeAt(0).toString(16).toUpperCase()}`);
+}
+
+/** Pauses a running flow run with the reason given. */
+export async function pauseFlowRun(
+  flowRun: { readonly project: string; readonly flowRunId: string },
+  reason: string,
+  signal?: AbortSignal,
+): Promise<Answer<null>> {
+  if (!FlowRunId.test(flowRun.flowRunId)) {
+    return NotAFlowRunId;
+  }
+
+  return done(await call(
+    'POST',
+    `/flow-runs/${encodeURIComponent(flowRun.flowRunId)}/pause`,
+    { project: flowRun.project, reason },
+    signal));
+}
+
 /** Resumes a paused flow run, sending the note and the answer only when each is given. */
 export async function resumeFlowRun(
   flowRun: { readonly project: string; readonly flowRunId: string },
@@ -88,7 +174,7 @@ export async function resumeFlowRun(
   return done(await call('POST', `/flow-runs/${encodeURIComponent(flowRun.flowRunId)}/resume`, body, signal));
 }
 
-/** Stops a paused flow run with the reason given. */
+/** Stops a running or paused flow run with the reason given. */
 export async function stopFlowRun(
   flowRun: { readonly project: string; readonly flowRunId: string },
   reason: string,

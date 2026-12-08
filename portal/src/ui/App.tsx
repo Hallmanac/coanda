@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Opening } from '../api/daemon';
+import { FleetHome } from './FleetHome';
 import { MarkIcon } from './icons';
 import { NeedsYou } from './NeedsYou';
+import { ProjectScreen } from './ProjectScreen';
 
 /** The sentence shown when the page holds no live session: no code in its address, or a session the daemon ended. */
 export const NoSession = 'This page holds no live portal session, so run coa portal open again.';
@@ -14,9 +16,16 @@ export const ExchangeUnanswered = 'The daemon did not answer, so check that it i
 
 type Phase = 'opening' | 'open' | 'refused' | 'unanswered' | 'ended';
 
+/** The screen an open page shows: the fleet home it lands on, one project's screen, or the needs-you screen. */
+type Place =
+  | { readonly kind: 'fleet' }
+  | { readonly kind: 'project'; readonly name: string }
+  | { readonly kind: 'needs-you' };
+
 /**
- * The page: the needs-you screen once the code has been traded for a session, or one sentence saying what the owner
- * runs next. The exchange is started before the page is drawn (see boot.tsx), so drawing the page never starts one.
+ * The page: once the code has been traded for a session, the fleet home and the screens reached from it, or one
+ * sentence saying what the owner runs next. The exchange is started before the page is drawn (see boot.tsx), so
+ * drawing the page never starts one.
  */
 export function App({ opening }: { readonly opening: Promise<Opening> | null }) {
   const [phase, setPhase] = useState<Phase>(opening === null ? 'ended' : 'opening');
@@ -37,7 +46,10 @@ export function App({ opening }: { readonly opening: Promise<Opening> | null }) 
     };
   }, [opening]);
 
+  const [place, setPlace] = useState<Place>({ kind: 'fleet' });
   const end = useCallback(() => setPhase('ended'), []);
+  const openProject = useCallback((name: string) => setPlace({ kind: 'project', name }), []);
+  const toFleet = useCallback(() => setPlace({ kind: 'fleet' }), []);
 
   return (
     <div className="page">
@@ -45,12 +57,34 @@ export function App({ opening }: { readonly opening: Promise<Opening> | null }) 
         <MarkIcon className="bar-mark" />
         <span className="bar-name">Coanda</span>
         <span className="bar-place">Portal</span>
+        {phase === 'open' && (
+          <nav className="bar-nav" aria-label="Screens">
+            <button type="button" className="tab" aria-current={place.kind === 'needs-you' ? undefined : 'page'} onClick={toFleet}>Fleet</button>
+            <button type="button" className="tab" aria-current={place.kind === 'needs-you' ? 'page' : undefined} onClick={() => setPlace({ kind: 'needs-you' })}>Needs you</button>
+          </nav>
+        )}
       </header>
       {phase === 'open'
-        ? <NeedsYou onEnded={end} />
+        ? <Screen place={place} onEnded={end} onOpen={openProject} onBack={toFleet} />
         : <Sentence phase={phase} />}
     </div>
   );
+}
+
+function Screen({ place, onEnded, onOpen, onBack }: {
+  readonly place: Place;
+  readonly onEnded: () => void;
+  readonly onOpen: (name: string) => void;
+  readonly onBack: () => void;
+}) {
+  switch (place.kind) {
+    case 'fleet':
+      return <FleetHome onEnded={onEnded} onOpen={onOpen} />;
+    case 'project':
+      return <ProjectScreen key={place.name} name={place.name} onEnded={onEnded} onBack={onBack} />;
+    case 'needs-you':
+      return <NeedsYou onEnded={onEnded} />;
+  }
 }
 
 const PhaseOf: Readonly<Record<Opening, Phase>> = {

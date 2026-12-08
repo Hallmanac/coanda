@@ -26,6 +26,23 @@ export async function openPage(address: string): Promise<OpenedPage> {
   return { root, container };
 }
 
+/** Opens the page at an address under /portal/, then moves from the fleet home it lands on to the screen named. */
+export async function openScreen(address: string, screen: 'Needs you'): Promise<OpenedPage> {
+  const opened = await openPage(address);
+  await click(tab(opened.container, screen));
+  return opened;
+}
+
+/** The tab in the page's bar that opens the screen named. */
+export function tab(within: Element, screen: 'Fleet' | 'Needs you'): HTMLButtonElement {
+  const found = [...within.querySelectorAll('nav[aria-label="Screens"] button')].find((candidate) => candidate.textContent?.trim() === screen);
+  if (!(found instanceof HTMLButtonElement)) {
+    throw new Error(`No tab reads '${screen}'.`);
+  }
+
+  return found;
+}
+
 /** Lets every pending answer and render finish without moving the clock. */
 export async function settle(): Promise<void> {
   await act(async () => {

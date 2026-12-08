@@ -102,3 +102,90 @@ export function heldFollowView(overrides: Record<string, unknown> = {}): Record<
     ...overrides,
   };
 }
+
+/** The daemon as GET /status carries it. */
+export function statusView(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    pid: 4242,
+    port: 7310,
+    startedAt: '2026-12-08T06:15:00+00:00',
+    version: '0.7.3',
+    home: '/Users/owner/.coanda',
+    database: '/Users/owner/.coanda/coanda.db',
+    ...overrides,
+  };
+}
+
+/** The node as GET /node carries it. */
+export function nodeView(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    nodeId: '0193a5b2-0000-7000-8000-00000000a0de',
+    publicKey: 'MCowBQYDK2VwAyEAkey',
+    fingerprint: 'SHA256:5f3a9c0e7b21',
+    ...overrides,
+  };
+}
+
+/** A project as GET /projects and GET /projects/{name} carry it. */
+export function projectView(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    name: 'coanda',
+    repos: [{ name: 'coanda', remote: 'git@github.com:example/coanda.git' }],
+    registeredBy: 'owner',
+    registeredAt: '2026-11-01T10:00:00+00:00',
+    profile: 'work',
+    modules: ['software', 'record'],
+    ...overrides,
+  };
+}
+
+/** One step visit as a flow run in GET /flow-runs carries it. */
+export function stepView(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    step: 'build',
+    kind: 'agent-step',
+    performer: 'build-agent',
+    startedAt: '2026-12-08T09:00:00+00:00',
+    agentHash: 'abc123',
+    model: null,
+    answer: null,
+    measurement: null,
+    result: null,
+    recordedAt: null,
+    resumeAnswer: null,
+    promptHash: null,
+    transcriptHash: null,
+    ...overrides,
+  };
+}
+
+/** A flow run as GET /flow-runs carries it. */
+export function flowRunView(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: '0193a5b2-0000-7000-8000-000000000001',
+    project: 'coanda',
+    parcelId: '0193a5b2-0000-7000-8000-0000deadbeef',
+    flowName: 'build',
+    flowVersion: 3,
+    flowHash: '982097cda73c4652',
+    status: 'running',
+    currentStep: 'build',
+    spawns: 1,
+    startedBy: 'owner',
+    startedAt: '2026-12-08T09:00:00+00:00',
+    updatedAt: '2026-12-08T09:05:00+00:00',
+    steps: [stepView()],
+    pauseReason: null,
+    lever: null,
+    outcome: null,
+    stopReason: null,
+    parentFlowRunId: null,
+    rootFlowRunId: '0193a5b2-0000-7000-8000-000000000001',
+    depth: 0,
+    cost: 0.42,
+    pauseUsage: null,
+    working: true,
+    workPath: '/Users/owner/.coanda/work/coanda/0193a5b2',
+    ...overrides,
+  };
+}
