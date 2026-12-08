@@ -109,7 +109,7 @@ public sealed class ModuleImportTests
     {
         { DefinitionKind.ParcelType, "evaluation", "6c135858807159b8" },
         { DefinitionKind.Flow, "judge", "c10bad5b8ed7ff96" },
-        { DefinitionKind.Agent, "judge", "6bc1f11d2cfe2914" },
+        { DefinitionKind.Agent, "judge", "79ea31495e252f86" },
     };
 
     private static async Task StartAndStopAsync(NodeHome home, DaemonOptions? options = null) =>
