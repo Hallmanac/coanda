@@ -72,6 +72,67 @@ public sealed class BlockedEntryTests
     }
 
     [Fact]
+    public async Task A_move_recorded_while_the_loop_weighs_a_released_entry_keeps_that_entry_from_starting_its_flow()
+    {
+        using var temp = new TemporaryHome();
+        Guid racing = Guid.Empty;
+        ParcelService? moving = null;
+        int moves = 0;
+        async Task MoveFirst(WaitedEntryStart start, CancellationToken token)
+        {
+            if (start.ParcelId == racing && moving is { } service)
+            {
+                Interlocked.Increment(ref moves);
+                await service.MoveAsync(Owner, Project, racing, "review", token);
+            }
+        }
+
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { WaitedEntryStarting = MoveFirst }, None);
+        await RegisteredProjects.AddAsync(daemon, Project, None);
+        using var client = new DaemonClient(temp.Home);
+        IDocumentStore store = daemon.Services.GetRequiredService<IDocumentStore>();
+        ParcelService parcels = daemon.Services.GetRequiredService<ParcelService>();
+        moving = parcels;
+
+        Guid blocker = await TaskAsync(parcels, "Releases the racing entry");
+        racing = await TaskAsync(parcels, "Moves while its start is weighed");
+        await BlockAsync(parcels, racing, blocker);
+        await MoveAsync(parcels, store, racing, "build");
+        await UntilWaitingAsync(store, racing);
+
+        await parcels.CloseAsync(Owner, Project, blocker, "completed", "Done", None);
+        await UntilNotWaitingAsync(store, racing);
+        await HandledAsync(client);
+
+        Assert.Equal(1, moves);
+        Assert.Empty(await FlowRunDriver.OfParcelAsync(client, Project, racing));
+        Assert.Equal("review", (await parcels.ShowAsync(Owner, Project, racing, None))?.Stage);
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_start_for_an_entry_the_parcel_has_moved_since_starts_nothing_and_one_for_its_latest_entry_starts()
+    {
+        using var temp = new TemporaryHome();
+        await SeedAsync(temp, async (store, parcels, flowRuns) =>
+        {
+            Guid moved = await TaskAsync(parcels, "Moved on from build");
+            await parcels.MoveAsync(Owner, Project, moved, "build", None);
+            long toBuild = (await EventsOfAsync(store, moved))[^1].Version;
+            await parcels.MoveAsync(Owner, Project, moved, "review", None);
+            int length = (await EventsOfAsync(store, moved)).Count;
+
+            Assert.Null(await flowRuns.StartForEntryAsync(Owner, Project, moved, "build", toBuild, None));
+            Assert.Equal(length, (await EventsOfAsync(store, moved)).Count);
+
+            await parcels.MoveAsync(Owner, Project, moved, "build", None);
+            long back = (await EventsOfAsync(store, moved))[^1].Version;
+            FlowRun? started = await flowRuns.StartForEntryAsync(Owner, Project, moved, "build", back, None);
+            Assert.Equal(started?.Id, (await parcels.ShowAsync(Owner, Project, moved, None))?.LiveFlowRunId);
+        });
+    }
+
+    [Fact]
     public async Task An_entry_whose_blockers_are_closed_and_one_blocked_only_after_it_start_the_flow_at_the_entry()
     {
         using var temp = new TemporaryHome();

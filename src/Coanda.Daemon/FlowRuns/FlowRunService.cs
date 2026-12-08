@@ -68,7 +68,22 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
     /// <summary>The gates a close at a flow run's end runs, the shipped set when the service is given none.</summary>
     private readonly GateSet gates = gates ?? GateSet.Shipped;
 
-    public async Task<FlowRun> StartAsync(Principal principal, string project, Guid parcelId, string flowName, CancellationToken cancellationToken)
+    public async Task<FlowRun> StartAsync(Principal principal, string project, Guid parcelId, string flowName, CancellationToken cancellationToken) =>
+        await StartAsync(principal, project, parcelId, flowName, entryVersion: null, cancellationToken)
+            ?? throw new InvalidOperationException("A start for no stage entry always starts a flow run or throws.");
+
+    /// <summary>
+    /// Starts the flow on the parcel for its entry into a stage at <paramref name="entryVersion"/> of its stream, or starts
+    /// nothing and returns null when the parcel has moved or migrated since that entry, as the same write that would start the
+    /// flow run reads it. The parcel stream's expected version guards the save, so a move recorded after that read refuses the
+    /// start rather than letting it land on a parcel that has left the stage, and the move is an entry of its own.
+    /// </summary>
+    public Task<FlowRun?> StartForEntryAsync(
+        Principal principal, string project, Guid parcelId, string flowName, long entryVersion, CancellationToken cancellationToken) =>
+        StartAsync(principal, project, parcelId, flowName, entryVersion, cancellationToken);
+
+    private async Task<FlowRun?> StartAsync(
+        Principal principal, string project, Guid parcelId, string flowName, long? entryVersion, CancellationToken cancellationToken)
     {
         CommandRegistry.Require("flow-run.start", principal);
         RefuseSessionStart(principal);
@@ -80,6 +95,15 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
         await using IDocumentSession session = store.LightweightSession(tenant);
         var parcelStream = await session.Events.FetchForWriting<Parcel>(parcelId, cancellationToken);
         Parcel parcel = parcelStream.Aggregate ?? throw ParcelNotFound(parcelId, tenant);
+        if (entryVersion is long entered)
+        {
+            IReadOnlyList<IEvent> events = await session.Events.FetchStreamAsync(parcelId, token: cancellationToken);
+            if (events.Any(e => e.Version > entered && e.Data is ParcelMoved or ParcelMigrated))
+            {
+                return null;
+            }
+        }
+
         ClaimDecider.RequireMayStart(parcel.Id, await ParcelClaims.StandingAsync(store, session, parcel, cancellationToken));
         (FlowRunStarted decided, ParcelFlowRunAttached attached) =
             FlowRunDecider.Start(flow, published.VersionNumber, parcel, principal.Id, clock.GetUtcNow());
