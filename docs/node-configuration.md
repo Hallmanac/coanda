@@ -571,6 +571,35 @@ that vendor (because the file changed between starts), nothing is spawned and th
 reason naming the profile and the vendor; name a held profile with `coa project set-profile` and
 `coa flow-run resume` performs the step again.
 
+## Running an agent on another model on this node
+
+```
+coa agent overlay set build --model claude-opus-5-5 --effort low --project try-coanda
+coa agent list --project try-coanda
+coa agent overlay clear build --project try-coanda
+```
+
+`coa agent overlay set <agent> --model <model> --effort <effort>` runs one published agent of a project on
+another model and effort of the same vendor, on this node alone; only the node's owner may run it. It prints
+the agent, its published model spec, the overlay's, and that the overlay applies to this node only. The agent's
+definition and its content hash stay as published, and other nodes launch it with its published model spec.
+The next launch of the agent in a flow run of the project on this node runs with the overlay, and `coa flow-run
+show` prints that launch's model spec, marked where it differs from the published one. A later set replaces
+the model and effort. The set is refused for a model or an effort that is empty, holds white space, begins
+with a hyphen, or is otherwise not a plain token the Claude Code adapter passes, whatever the agent's vendor,
+for the agent named `window`, and for an agent the project does not resolve. The agent's name matches in any
+case, as it does wherever the project resolves an agent, and the overlay records the agent's own name.
+
+`coa agent list` shows each overlay beside the agent's published model spec, and lists after the agents any
+overlay whose agent the project no longer resolves, as not applied. `coa agent overlay clear <agent>` clears
+an overlay, whether or not the agent still resolves, and the agent's next launch here runs with its
+published model spec. A session already running keeps the model and effort it was launched with, across a
+daemon restart too.
+
+The overlay records the vendor of the agent it was set against. If a later version of the agent names
+another vendor, its step pauses before it launches anything, with a reason naming both vendors; set the
+overlay again or clear it, and `coa flow-run resume` performs the step again.
+
 ## A module's settings in a project
 
 ```
