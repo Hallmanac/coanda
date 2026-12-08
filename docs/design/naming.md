@@ -114,6 +114,14 @@ built, its entry says so.
   sealed boxes between the nodes it admits and holds what it has not yet delivered; it runs no project,
   flow, agent, or module and can read nothing it carries. It stands beside git and never replaces it as the
   ledger's durable home. "The relay" in the design means a relay node. Settled as a word and not built.
+- brief: A parcel's brief is the short text, written by a confined summarizer and set into a text field its
+  type marks as the brief, that says what the parcel is, why it exists, and what was done, and never where
+  it stands. Settled as a word and not built (design.md section 8, parcel content).
+- journal: A parcel's journal is the entries people append to it, each its own replicated parcel event,
+  never edited or removed. Settled as a word and not built (design.md section 8, the journal).
+- conversation: A conversation is an agent step's kept transcript, read back on the parcel from the node
+  that ran the step; it is a kept file and never a stored shape. Settled as a word and not built (design.md
+  section 8, conversations).
 
 The line's `scope` member is not a definition scope. It says which of an origin's two chains a line is
 on, and takes the one value `fleet`, since a line without it, format 1, is on the team chain. The project,
@@ -249,6 +257,15 @@ Settled at the gate of the message lane's discovery, before anything is built.
 - agreement key names a node's sealing key, apart from its identity key.
 - sealed box names the relay's carrier framing.
 - relay node names the role; "message lane" names the design as a whole, as "the private scope" does.
+
+### 2026-12-08: parcel content
+
+Settled with the design of parcel content, before anything is built.
+
+- brief names the generated text a parcel shows first, held in the field its type marks.
+- journal names a parcel's appended entries; notes as an area of their own are parked, so the word note
+  stays unused.
+- conversation names a kept transcript read back on the parcel, apart from a session, which is what runs.
 
 ### Commands and the API
 
