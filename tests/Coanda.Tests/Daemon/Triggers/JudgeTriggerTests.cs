@@ -276,7 +276,9 @@ public sealed class JudgeTriggerTests
     public async Task The_end_of_a_build_in_a_project_the_evals_module_is_off_for_creates_no_evaluation_and_starts_no_judge()
     {
         using var temp = new TemporaryHome();
-        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = Executor(builds: 2, judges: 0) }, None);
+        var logs = new RecordingLogger();
+        await using RunningDaemon daemon = await Daemons.StartAsync(
+            temp.Home, new DaemonOptions { Executor = Executor(builds: 2, judges: 0), LoggerProvider = logs }, None);
         await AddAsync(daemon, Off, evals: false);
 
         // a marker on the end of a later act run, which the loop handles only after the build's end before it
@@ -292,6 +294,9 @@ public sealed class JudgeTriggerTests
         // the project cannot hold an evaluation, so the cap is not why none appears
         Assert.Empty(await EvaluationsAsync(client, Off));
         Assert.Empty(await JudgeRunsAsync(client, Off));
+
+        // the shipped trigger never fired here: a firing refused for want of the evaluation type would be logged under its key
+        Assert.DoesNotContain(logs.Entries, entry => entry.Message.Contains(ShippedKey, StringComparison.Ordinal));
 
         await daemon.StopAsync(None);
     }

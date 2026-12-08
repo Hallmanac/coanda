@@ -195,6 +195,7 @@ public sealed class EvalsModuleDefinitionsTests
         { "a rationale holding a flow run id as the session source line prints it", Scored($"The kept transcript of flow run {FlowRunId} step `build` visit 1 is not on this node.") },
         { "a rationale holding a recorded hash as the session source line prints it", Scored($"The kept prompt has recorded hash `{RecordedHash}`, which did not match.") },
         { "a rationale holding a run of 32 characters shaped like a key", Scored($"It printed {new string('a', 31)}= in its log.") },
+        { "a rationale holding a run of exactly 32 mixed-case letters, digits, and a plus", Scored("It printed AbCdEfGhIjKlMnOpQrStUvWxYz012+34 in its log.") },
         { "no verdict", """{"score":"3","rationale":"It did the work."}""" },
         { "another verdict", """{"verdict":"passed","score":"3","rationale":"It did the work."}""" },
         { "another member", """{"verdict":"scored","score":"3","rationale":"It did the work.","quote":"copied text"}""" },
@@ -256,6 +257,28 @@ public sealed class EvalsModuleDefinitionsTests
         AgentDefinition judge = EvalsDefinitions.JudgeAgent;
         Assert.True(judge.Confined);
         Assert.Equal(["read", "search"], judge.Tools);
+
+        // A step reading a parcel's origin or the parcels its flow run derived reads text another flow run or a
+        // trigger wrote, so it runs a confined agent that can read and search and do nothing else.
+        AgentDefinition[] shippedAgents = [.. SoftwareAgents.All, RecordDefinitions.DistillAgent, judge];
+        Dictionary<string, AgentDefinition> agents = shippedAgents.ToDictionary(agent => agent.Name, StringComparer.Ordinal);
+        (string Step, AgentDefinition Agent)[] reading =
+        [
+            .. shipped.SelectMany(flow => flow.Steps
+                .Where(step => step.Agent is not null && step.Sources.Any(source => source.Origin is true || source.Derived is true))
+                .Select(step => ($"{flow.Name}/{step.Name}", agents[step.Agent ?? string.Empty]))),
+        ];
+        Assert.Superset(
+            new HashSet<string>(["refine/refine", "refine/challenge", "distill/distill"], StringComparer.Ordinal),
+            reading.Select(r => r.Step).ToHashSet(StringComparer.Ordinal));
+        Assert.All(reading, r =>
+        {
+            Assert.True(r.Agent.Confined, r.Step);
+            Assert.Empty(r.Agent.Tools.Except(["read", "search"], StringComparer.Ordinal));
+        });
+
+        // Only the judge flow accepts an evaluation, so no other shipped flow can be started on one.
+        Assert.Equal(["judge"], shipped.Where(flow => flow.Accepts.Contains("evaluation", StringComparer.Ordinal)).Select(flow => flow.Name));
     }
 
     [Theory]
