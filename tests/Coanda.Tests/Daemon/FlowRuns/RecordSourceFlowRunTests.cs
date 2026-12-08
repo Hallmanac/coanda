@@ -31,14 +31,15 @@ public sealed class RecordSourceFlowRunTests
         ["discovery"] = ["Source `derive-parcels`:", "Source flow `discovery` step `discover`:"],
         ["build"] = [],
         ["reviewer-conformance"] = [],
-        ["fix"] = ["Source `gates`:", "Source `adversarial-review`:", "Source `conformance-review`:"],
+        ["reviewer-security"] = [],
+        ["fix"] = ["Source `gates`:", "Source `adversarial-review`:", "Source `conformance-review`:", "Source `security-review`:"],
     };
 
-    /// <summary>The steps the build flow run visits on <see cref="Executor"/>'s answers, which pass through build, conformance-review, and fix.</summary>
+    /// <summary>The steps the build flow run visits on <see cref="Executor"/>'s answers, which pass through build, conformance-review, security-review, and fix.</summary>
     private static readonly string[] BuildPath =
     [
-        "worktree", "build", "gates", "review-diff", "reviews", "adversarial-review", "conformance-review", "fix",
-        "gates", "review-diff", "reviews", "adversarial-review", "conformance-review", "open-pr", "move-to-review",
+        "worktree", "build", "gates", "review-diff", "reviews", "adversarial-review", "conformance-review", "security-review", "fix",
+        "gates", "review-diff", "reviews", "adversarial-review", "conformance-review", "security-review", "open-pr", "move-to-review",
     ];
 
     /// <summary>
@@ -55,6 +56,7 @@ public sealed class RecordSourceFlowRunTests
             new ScriptEntry("""{"verdict":"not-clean","findings":[{"title":"A criterion is unmet."}]}""", "/transcripts/conformance.jsonl", Scripts.Usage(3)),
             Scripts.Answer("clean", 6),
         ],
+        ["reviewer-security"] = [Scripts.Answer("clean", 7), Scripts.Answer("clean", 8)],
         ["fix"] = [Scripts.Answer("done", 4)],
     });
 
@@ -138,22 +140,26 @@ public sealed class RecordSourceFlowRunTests
         Assert.Equal(BuildPath, build.Steps.Select(s => s.Step));
         Assert.Equal("pr-opened", build.Outcome);
 
-        // the reviews group's members spawn at the same time, so each pass's two may spawn in either order
+        // the reviews group's members spawn at the same time, so each pass's three may spawn in any order
         string[] agents = [.. executor.Spawns.Select(s => s.Agent)];
-        Assert.Equal(7, agents.Length);
+        Assert.Equal(9, agents.Length);
         Assert.Equal(
-            ["discovery", "build", "reviewer-adversarial", "reviewer-conformance", "fix", "reviewer-adversarial", "reviewer-conformance"],
-            [.. agents[..2], .. agents[2..4].Order(StringComparer.Ordinal), agents[4], .. agents[5..].Order(StringComparer.Ordinal)]);
+            ["discovery", "build", "reviewer-adversarial", "reviewer-conformance", "reviewer-security", "fix", "reviewer-adversarial", "reviewer-conformance", "reviewer-security"],
+            [.. agents[..2], .. agents[2..5].Order(StringComparer.Ordinal), agents[5], .. agents[6..].Order(StringComparer.Ordinal)]);
     }
 
     /// <summary>
-    /// Holds the context of every spawn of the discovery, build, conformance reviewer, and fix agents to closing with
+    /// Holds the context of every spawn of the discovery, build, conformance reviewer, security reviewer, and fix agents to closing with
     /// <paramref name="record"/>, right after the lines of the sources its step read before it read the record.
     /// </summary>
     private static void AssertEachStepClosesWith(ScriptedExecutor executor, string[] record)
     {
         ScriptedSpawn[] spawns = [.. executor.Spawns.Where(s => EarlierSources.ContainsKey(s.Agent))];
-        Assert.Equal(["discovery", "build", "reviewer-conformance", "fix", "reviewer-conformance"], spawns.Select(s => s.Agent));
+        // the conformance and security reviewers spawn at the same time on each pass, so each pass's two may spawn in either order
+        string[] agents = [.. spawns.Select(s => s.Agent)];
+        Assert.Equal(
+            ["discovery", "build", "reviewer-conformance", "reviewer-security", "fix", "reviewer-conformance", "reviewer-security"],
+            [.. agents[..2], .. agents[2..4].Order(StringComparer.Ordinal), agents[4], .. agents[5..].Order(StringComparer.Ordinal)]);
         foreach (ScriptedSpawn spawn in spawns)
         {
             string[] lines = spawn.Context.Split('\n');

@@ -108,7 +108,7 @@ public sealed class SoftwareFlowsTests
                 ? string.Join(" then ", members.Select(member => build.Step(member)!.Agent))
                 : build.Step(name)!.SystemStep ?? build.Step(name)!.Agent!),
         ];
-        Assert.Equal(["software/worktree", "build", "software/gates", "software/review-diff", "reviewer-adversarial then reviewer-conformance", "software/open-pr", "move-parcel"], systemSteps);
+        Assert.Equal(["software/worktree", "build", "software/gates", "software/review-diff", "reviewer-adversarial then reviewer-conformance then reviewer-security", "software/open-pr", "move-parcel"], systemSteps);
         // the merge is a flow of its own that follows pr-opened
         Assert.DoesNotContain(build.Steps, s => s.SystemStep == SoftwareSteps.GatedMerge);
         Assert.Equal("worktree", build.First!.Name);
@@ -132,29 +132,51 @@ public sealed class SoftwareFlowsTests
     }
 
     [Fact]
-    public void The_build_flows_reviews_step_is_a_group_of_both_reviewers_joined_on_verdict_and_its_members_route_nowhere()
+    public void The_build_flows_reviews_step_is_a_group_of_the_three_reviewers_joined_on_verdict_and_its_members_route_nowhere()
     {
         Flow build = SoftwareFlows.Build;
         FlowStep reviews = build.Step("reviews")!;
 
         Assert.True(reviews.IsGroup);
-        Assert.Equal(["adversarial-review", "conformance-review"], reviews.Members);
+        Assert.Equal(["adversarial-review", "conformance-review", "security-review"], reviews.Members);
         Assert.Equal("verdict", reviews.Join);
         Assert.Equal(
             [("verdict", "clean", 5, "open-pr"), ("verdict", "not-clean", 3, "fix"), (Flow.Settled, Flow.Mixed, 3, "fix")],
             reviews.Transitions.Select(t => (t.Field, t.Value.GetString(), t.VisitCap, t.Target)));
         Assert.All(reviews.Members!, member => Assert.Empty(build.Step(member)!.Transitions));
         Assert.DoesNotContain(build.Steps.SelectMany(s => s.Transitions), t => reviews.Members!.Contains(t.Target));
-        Assert.Equal(16, build.SpawnCap);
-        Assert.Equal(25m, build.Budget);
+        Assert.Equal(20, build.SpawnCap);
+        Assert.Equal(34m, build.Budget);
+    }
+
+    [Fact]
+    public void The_build_flows_security_review_runs_the_security_reviewer_with_the_conformance_reviews_fields_and_the_project_record_and_only_fix_reads_it()
+    {
+        Flow build = SoftwareFlows.Build;
+        FlowStep security = build.Step("security-review")!;
+
+        Assert.Equal(("reviewer-security", "review"), (security.Agent, security.AnswerSchema));
+        Assert.Equal(["objective", "criteria", "non-goals"], security.Fields);
+        Assert.Equal([("decision", (int?)100), ("lesson", null)], security.Sources.Select(s => (s.Type, s.Limit)));
+        Assert.Empty(security.Transitions);
+
+        // fix reads it after the conformance review and before the project record, and no other step, in this flow or another, names it
+        Assert.Equal(
+            ["gates", "adversarial-review", "conformance-review", "security-review", "decision", "lesson"],
+            build.Step("fix")!.Sources.Select(s => s.Step ?? s.Type));
+        Assert.Equal(
+            [("build", "fix")],
+            SoftwareFlows.All.SelectMany(f => f.Steps.Where(s => s.Sources.Any(source => source.Step == security.Name)).Select(s => (f.Name, s.Name))));
     }
 
     [Theory]
-    [InlineData("clean", "clean", "open-pr")]
-    [InlineData("not-clean", "not-clean", "fix")]
-    [InlineData("not-clean", "clean", "fix")]
-    [InlineData("clean", "not-clean", "fix")]
-    public void The_build_flows_reviews_step_routes_on_the_result_its_join_computes(string adversarial, string conformance, string target)
+    [InlineData("clean", "clean", "clean", "open-pr")]
+    [InlineData("not-clean", "not-clean", "not-clean", "fix")]
+    [InlineData("not-clean", "clean", "clean", "fix")]
+    [InlineData("clean", "not-clean", "clean", "fix")]
+    [InlineData("clean", "clean", "not-clean", "fix")]
+    [InlineData("not-clean", "not-clean", "clean", "fix")]
+    public void The_build_flows_reviews_step_routes_on_the_result_its_join_computes(string adversarial, string conformance, string security, string target)
     {
         Flow build = SoftwareFlows.Build;
         FlowStep reviews = build.Step("reviews")!;
@@ -171,15 +193,17 @@ public sealed class SoftwareFlowsTests
         position = Interpreter.EnterMembers(build, position);
         using JsonDocument adversarialAnswer = JsonDocument.Parse($$"""{"verdict":"{{adversarial}}","findings":[]}""");
         using JsonDocument conformanceAnswer = JsonDocument.Parse($$"""{"verdict":"{{conformance}}","findings":[]}""");
+        using JsonDocument securityAnswer = JsonDocument.Parse($$"""{"verdict":"{{security}}","findings":[]}""");
         GroupJoin joined = Interpreter.Join(build, reviews, new Dictionary<string, JsonElement>
         {
             ["adversarial-review"] = adversarialAnswer.RootElement,
             ["conformance-review"] = conformanceAnswer.RootElement,
+            ["security-review"] = securityAnswer.RootElement,
         });
 
         Assert.Null(joined.Refusal);
         using JsonDocument result = JsonSerializer.SerializeToDocument(joined.Result);
-        Assert.Equal(adversarial == conformance ? Flow.Alike : Flow.Mixed, result.RootElement.GetProperty(Flow.Settled).GetString());
+        Assert.Equal(adversarial == conformance && conformance == security ? Flow.Alike : Flow.Mixed, result.RootElement.GetProperty(Flow.Settled).GetString());
         Assert.Equal(new FlowRunMove.GoTo(target), Interpreter.Decide(build, position, result));
     }
 
@@ -223,7 +247,7 @@ public sealed class SoftwareFlowsTests
     [Fact]
     public void The_build_flow_names_the_agents_and_schemas_the_agent_definitions_seed()
     {
-        Assert.Equal([("build", "build", "build"), ("adversarial-review", "reviewer-adversarial", "review"), ("conformance-review", "reviewer-conformance", "review"), ("fix", "fix", "fix")], SoftwareFlows.Build.Steps.Where(s => s.IsAgentStep).Select(s => (s.Name, s.Agent, s.AnswerSchema)));
+        Assert.Equal([("build", "build", "build"), ("adversarial-review", "reviewer-adversarial", "review"), ("conformance-review", "reviewer-conformance", "review"), ("security-review", "reviewer-security", "review"), ("fix", "fix", "fix")], SoftwareFlows.Build.Steps.Where(s => s.IsAgentStep).Select(s => (s.Name, s.Agent, s.AnswerSchema)));
     }
 
     [Fact]
@@ -432,7 +456,9 @@ public sealed class SoftwareFlowsTests
     [Fact]
     public void The_build_discovery_merge_review_on_assignment_and_refine_flows_hash_to_literals()
     {
-        Assert.Equal("982097cda73c4652", SoftwareFlows.Build.Hash);
+        Assert.Equal("c6dd9bb5e57de3cd", SoftwareFlows.Build.Hash);
+        // the build flow as main shipped it before its review group ran a security reviewer
+        Assert.Equal("982097cda73c4652", PreviousFlows.BuildBeforeSecurity.Hash);
         // the build flow as main shipped it before its two reviews ran as one group step
         Assert.Equal("470c2ca9c1c0fe52", PreviousFlows.BuildBeforeGroup.Hash);
         // the build flow as main shipped it before its steps read the project's decisions and lessons

@@ -332,6 +332,7 @@ public sealed class MergeFlowRunTests
             ["build"] = [Scripts.Answer("done", 1), Scripts.Answer("done", 4)],
             ["reviewer-adversarial"] = [Scripts.Answer("clean", 2), Scripts.Answer("clean", 5)],
             ["reviewer-conformance"] = [Scripts.Answer("clean", 3), Scripts.Answer("clean", 6)],
+            ["reviewer-security"] = [Scripts.Answer("clean", 7), Scripts.Answer("clean", 8)],
         });
         await using Harness harness = await Harness.StartAsync(github, project: null, executor: executor, runner: runner);
 
@@ -412,7 +413,7 @@ public sealed class MergeFlowRunTests
             return FakeGitHub.Json(HttpStatusCode.OK, new JsonObject { ["sha"] = FakeGitHub.MergeCommit, ["merged"] = true });
         });
         github.On(r => r.IsPullRequestRead, r => FakeGitHub.Json(HttpStatusCode.OK, FakeGitHub.PullRequestState(17, merged: mergedAt is not null)));
-        var executor = new GatedExecutor(QaScript("clean")) { FreeCollects = 3 };
+        var executor = new GatedExecutor(QaScript("clean")) { FreeCollects = 4 };
         await using Harness harness = await Harness.StartAsync(github, project: null, executor: executor);
         await Publishing.FlowAsync(harness.Daemon, Project, Qa);
         await Publishing.FlowAsync(harness.Daemon, Project, MergeAfterQa);
@@ -465,7 +466,7 @@ public sealed class MergeFlowRunTests
     public async Task A_qa_flow_run_a_person_stops_starts_no_merge_and_leaves_the_task_open_in_review()
     {
         var github = new FakeGitHub();
-        var executor = new GatedExecutor(QaScript("clean")) { FreeCollects = 3 };
+        var executor = new GatedExecutor(QaScript("clean")) { FreeCollects = 4 };
         await using Harness harness = await Harness.StartAsync(github, project: null, executor: executor);
         await Publishing.FlowAsync(harness.Daemon, Project, Qa);
         await Publishing.FlowAsync(harness.Daemon, Project, MergeAfterQa);
@@ -575,6 +576,7 @@ public sealed class MergeFlowRunTests
         ["build"] = [Scripts.Answer("done", 1)],
         ["reviewer-adversarial"] = [Scripts.Answer("clean", 2), Scripts.Answer(qaVerdict, 4)],
         ["reviewer-conformance"] = [Scripts.Answer("clean", 3)],
+        ["reviewer-security"] = [Scripts.Answer("clean", 5)],
     });
 
     /// <summary>A gate on the close that refuses while <see cref="Holding"/>, so a test can release it.</summary>

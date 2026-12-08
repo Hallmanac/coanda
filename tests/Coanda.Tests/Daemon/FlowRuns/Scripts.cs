@@ -14,12 +14,13 @@ public static class Scripts
     public static Measurement Usage(int ordinal) =>
         new(1000L * ordinal, 0.25m * ordinal, ordinal, TimeSpan.FromSeconds(30 * ordinal));
 
-    /// <summary>build answers done and both reviewers answer clean: the build flow's clean path.</summary>
+    /// <summary>build answers done and all three reviewers answer clean: the build flow's clean path.</summary>
     public static Dictionary<string, IReadOnlyList<ScriptEntry>> CleanBuild() => new()
     {
         ["build"] = [Answer("done", 1)],
         ["reviewer-adversarial"] = [Answer("clean", 2)],
         ["reviewer-conformance"] = [Answer("clean", 3)],
+        ["reviewer-security"] = [Answer("clean", 4)],
     };
 
     public static ScriptedExecutor CleanBuildExecutor() => new(CleanBuild());

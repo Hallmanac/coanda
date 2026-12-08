@@ -30,7 +30,7 @@ public sealed class FlowRunRestartTests
 
     private static readonly string[] CleanPath =
     [
-        "worktree", "build", "gates", "review-diff", "reviews", "adversarial-review", "conformance-review", "open-pr", "move-to-review",
+        "worktree", "build", "gates", "review-diff", "reviews", "adversarial-review", "conformance-review", "security-review", "open-pr", "move-to-review",
     ];
 
     [Fact]
@@ -73,8 +73,8 @@ public sealed class FlowRunRestartTests
         Assert.Equal(SoftwareAgents.Build.Model, build.Model);
         // both turns of the reattached session are its usage
         Assert.Equal(AgentStep.Sum(Scripts.Usage(4), Scripts.Usage(1)), build.Measurement);
-        // the reattach counts no spawn: build and the two reviews
-        Assert.Equal(3, ended.Spawns);
+        // the reattach counts no spawn: build and the three reviews
+        Assert.Equal(4, ended.Spawns);
         // the executor records no second spawn
         Assert.Single(held.Inner.Spawns, s => s.Agent == "build");
         // an invalid answer is retried once on the same session
@@ -367,8 +367,8 @@ public sealed class FlowRunRestartTests
         Assert.Equal(CleanPath, ended.Steps.Select(s => s.Step));
         // the answer the session left is recorded
         Assert.NotNull(ended.Steps.Single(s => s.Step == "build").RecordedAt);
-        // the reattach counts no spawn: build and the two reviews
-        Assert.Equal(3, ended.Spawns);
+        // the reattach counts no spawn: build and the three reviews
+        Assert.Equal(4, ended.Spawns);
         Assert.Single(stalled.Inner.Spawns, s => s.Agent == "build");
         // the session is stopped once its answer is recorded
         Assert.Contains(issued, stalled.Inner.Stops);
@@ -399,8 +399,8 @@ public sealed class FlowRunRestartTests
         FlowRunView ended = await FlowRunDriver.UntilAsync(again, Project, flowRunId, "ended");
         Assert.Equal(CleanPath, ended.Steps.Select(s => s.Step));
         // the resume counts one more spawn for build
-        Assert.Equal(4, ended.Spawns);
-        Assert.Equal(["build", "reviewer-adversarial", "reviewer-conformance"], fresh.Spawns.Select(s => s.Agent).Order(StringComparer.Ordinal));
+        Assert.Equal(5, ended.Spawns);
+        Assert.Equal(["build", "reviewer-adversarial", "reviewer-conformance", "reviewer-security"], fresh.Spawns.Select(s => s.Agent).Order(StringComparer.Ordinal));
 
         await second.StopAsync(None);
     }
@@ -436,7 +436,7 @@ public sealed class FlowRunRestartTests
         FlowRunView ended = await FlowRunDriver.UntilAsync(again, Project, flowRunId, "ended");
         Assert.Equal(CleanPath, ended.Steps.Select(s => s.Step));
         // the resume counts one more spawn for build
-        Assert.Equal(4, ended.Spawns);
+        Assert.Equal(5, ended.Spawns);
 
         await second.StopAsync(None);
     }
@@ -474,7 +474,7 @@ public sealed class FlowRunRestartTests
         // The resume counts its spawn like any other resume, so the cap is reached by the same count.
         await FlowRunDriver.ResumeAsync(client, Project, flowRunId, null);
         FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
-        Assert.Equal(4, ended.Spawns);
+        Assert.Equal(5, ended.Spawns);
 
         await daemon.StopAsync(None);
     }
@@ -557,7 +557,7 @@ public sealed class FlowRunRestartTests
         FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
 
         Assert.Equal(CleanPath, ended.Steps.Select(s => s.Step));
-        Assert.Equal(3, ended.Spawns);
+        Assert.Equal(4, ended.Spawns);
         Assert.Single(answering.Inner.Spawns, s => s.Agent == "build");
         Assert.Single(answering.Inner.Stops, handle => handle == issued);
 

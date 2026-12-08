@@ -77,7 +77,7 @@ public sealed class PhaseOneGateTests
         Assert.Equal(1, github.Requests.Count(r => r.IsOpen));
         Assert.Empty(github.Unexpected);
         FlowRunStepView[] agentSteps = [.. flowRun.Steps.Where(s => s.Kind == "agent-step")];
-        Assert.Equal(["build", "reviewer-adversarial", "reviewer-conformance"], agentSteps.Select(s => s.Performer));
+        Assert.Equal(["build", "reviewer-adversarial", "reviewer-conformance", "reviewer-security"], agentSteps.Select(s => s.Performer));
         foreach ((FlowRunStepView agentStep, int ordinal) in agentSteps.Select((j, i) => (j, i + 1)))
         {
             AgentDefinition agent = SoftwareAgents.All.Single(a => a.Name == agentStep.Performer);
@@ -143,13 +143,14 @@ public sealed class PhaseOneGateTests
     // 2 and 3. The visit cap and the spawn cap.
 
     /// <summary>
-    /// The adversarial reviewer never answers clean and the conformance reviewer always does, so every pass of the
+    /// The adversarial reviewer never answers clean and the conformance and security reviewers always do, so every pass of the
     /// reviews group is mixed; every cost is small, so no budget binds.
     /// </summary>
     private static ScriptedExecutor NeverClean() => Executor(
         ("build", [Costing("done", 0.5m, 1)]),
         ("reviewer-adversarial", [.. Enumerable.Range(1, 6).Select(n => Costing("not-clean", 0.5m, n))]),
         ("reviewer-conformance", [.. Enumerable.Range(1, 6).Select(n => Costing("clean", 0.5m, n))]),
+        ("reviewer-security", [.. Enumerable.Range(1, 6).Select(n => Costing("clean", 0.5m, n))]),
         ("fix", [.. Enumerable.Range(1, 6).Select(n => Costing("done", 0.5m, n))]));
 
     [Fact]
@@ -169,12 +170,13 @@ public sealed class PhaseOneGateTests
         Assert.True(paused.Spawns < SoftwareFlows.Build.SpawnCap, $"Expected fewer than {SoftwareFlows.Build.SpawnCap} spawns, but found {paused.Spawns}: the visit cap binds before the spawn cap.");
         Assert.True(paused.Cost < SoftwareFlows.Build.Budget, $"Expected less than {SoftwareFlows.Build.Budget}, but found {paused.Cost}.");
         Assert.Equal(paused.Spawns, executor.Spawns.Count);
-        // one build, three fixes, and both reviewers on each of the group's four visits
-        Assert.Equal(12, paused.Spawns);
+        // one build, three fixes, and all three reviewers on each of the group's four visits
+        Assert.Equal(16, paused.Spawns);
         Assert.Equal(3, paused.Steps.Count(s => s.Step == "fix"));
         Assert.Equal(4, paused.Steps.Count(s => s.Step == "reviews"));
         Assert.Equal(4, paused.Steps.Count(s => s.Step == "adversarial-review"));
         Assert.Equal(4, paused.Steps.Count(s => s.Step == "conformance-review"));
+        Assert.Equal(4, paused.Steps.Count(s => s.Step == "security-review"));
 
         await daemon.StopAsync(None);
     }
@@ -187,18 +189,18 @@ public sealed class PhaseOneGateTests
         await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
         await RegisteredProjects.AddAsync(daemon, Project, None);
         using var client = new DaemonClient(temp.Home);
-        Flow copy = await Publishing.FlowAsync(daemon, Project, SoftwareFlows.Build with { SpawnCap = 4 });
+        Flow copy = await Publishing.FlowAsync(daemon, Project, SoftwareFlows.Build with { SpawnCap = 5 });
         ParcelView parcel = await FlowRunDriver.TaskAtBuildAsync(client, Project, "Never clean, fewer spawns");
 
         FlowRunView paused = await FlowRunDriver.UntilAsync(client, Project, (await FlowRunDriver.BoundAsync(client, Project, parcel.Id)).Id, "paused");
 
         // the project's copy is what resolution returns for the binding
         Assert.Equal(copy.Hash, paused.FlowHash);
-        Assert.Equal("Flow 'build' has spawned 4 of its spawn cap of 4 agents; group step 'reviews' would spawn 2 more, so it launches none of them.", paused.PauseReason);
+        Assert.Equal("Flow 'build' has spawned 5 of its spawn cap of 5 agents; group step 'reviews' would spawn 3 more, so it launches none of them.", paused.PauseReason);
         Assert.False(string.IsNullOrWhiteSpace(paused.Lever), $"Expected a lever, but found '{paused.Lever}'.");
         int reviews = paused.Steps.Count(s => s.Step == "reviews");
         Assert.True(reviews < 4, $"Expected fewer than 4 visits of the reviews group, but found {reviews}: the visit cap of 3 was never reached.");
-        Assert.Equal(4, executor.Spawns.Count);
+        Assert.Equal(5, executor.Spawns.Count);
 
         await daemon.StopAsync(None);
     }
@@ -256,7 +258,8 @@ public sealed class PhaseOneGateTests
         ScriptedExecutor executor = Executor(
             ("build", [Costing("done", SoftwareFlows.Build.Budget, 1)]),
             ("reviewer-adversarial", [Costing("clean", 0.1m, 2)]),
-            ("reviewer-conformance", [Costing("clean", 0.1m, 3)]));
+            ("reviewer-conformance", [Costing("clean", 0.1m, 3)]),
+            ("reviewer-security", [Costing("clean", 0.1m, 4)]));
         await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
         await RegisteredProjects.AddAsync(daemon, Project, None);
         using var client = new DaemonClient(temp.Home);
@@ -265,7 +268,7 @@ public sealed class PhaseOneGateTests
         FlowRunView paused = await FlowRunDriver.UntilAsync(client, Project, (await FlowRunDriver.BoundAsync(client, Project, parcel.Id)).Id, "paused");
 
         Assert.Equal("reviews", paused.CurrentStep);
-        Assert.Equal($"Flow run {Ids.Short(paused.Id)} has recorded a cost of $25.00, which reaches the budget of $25.00 of flow 'build'; a flow run performs no agent step once its recorded cost reaches its flow's budget.", paused.PauseReason);
+        Assert.Equal($"Flow run {Ids.Short(paused.Id)} has recorded a cost of $34.00, which reaches the budget of $34.00 of flow 'build'; a flow run performs no agent step once its recorded cost reaches its flow's budget.", paused.PauseReason);
         Assert.Equal(FlowRunLevers.BudgetReached(), paused.Lever);
         Assert.Null(paused.Steps[^1].Answer);
         Assert.Equal(["build"], executor.Spawns.Select(s => s.Agent));
@@ -304,8 +307,8 @@ public sealed class PhaseOneGateTests
         using var temp = new TemporaryHome();
         ScriptedExecutor executor = Executor(("build",
         [
-            new ScriptEntry(null, "/transcripts/1.jsonl", new Measurement(400, 10m, 2, TimeSpan.FromSeconds(20))),
-            new ScriptEntry("not json", "/transcripts/2.jsonl", new Measurement(600, 15m, 3, TimeSpan.FromSeconds(40))),
+            new ScriptEntry(null, "/transcripts/1.jsonl", new Measurement(400, 14m, 2, TimeSpan.FromSeconds(20))),
+            new ScriptEntry("not json", "/transcripts/2.jsonl", new Measurement(600, 20m, 3, TimeSpan.FromSeconds(40))),
             Costing("done", 0.1m, 3),
         ]));
         await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
@@ -318,13 +321,13 @@ public sealed class PhaseOneGateTests
         Assert.Equal("build", paused.CurrentStep);
         Assert.StartsWith("Agent 'build' gave no valid 'build' answer after one retry", paused.PauseReason, StringComparison.Ordinal);
         // the pause records both attempts' usage
-        Assert.Equal(new Measurement(1000, 25m, 5, TimeSpan.FromSeconds(60)), paused.PauseUsage);
-        Assert.Equal(25m, paused.Cost);
+        Assert.Equal(new Measurement(1000, 34m, 5, TimeSpan.FromSeconds(60)), paused.PauseUsage);
+        Assert.Equal(34m, paused.Cost);
 
         FlowRunView resumed = await FlowRunDriver.ResumeAsync(client, Project, paused.Id, "Try once more.");
         FlowRunView again = await PausedAfterAsync(client, paused.Id, resumed.UpdatedAt);
 
-        Assert.Equal($"Flow run {Ids.Short(paused.Id)} has recorded a cost of $25.00, which reaches the budget of $25.00 of flow 'build'; a flow run performs no agent step once its recorded cost reaches its flow's budget.", again.PauseReason);
+        Assert.Equal($"Flow run {Ids.Short(paused.Id)} has recorded a cost of $34.00, which reaches the budget of $34.00 of flow 'build'; a flow run performs no agent step once its recorded cost reaches its flow's budget.", again.PauseReason);
         Assert.Equal(1, again.Steps.Count(s => s.Step == "build"));
         // a resume of a spent flow run spawns nothing
         Assert.Single(executor.Spawns);

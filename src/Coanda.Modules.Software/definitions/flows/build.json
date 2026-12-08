@@ -4,8 +4,8 @@
     "task"
   ],
   "Outcome": "pr-opened",
-  "Budget": 25,
-  "SpawnCap": 16,
+  "Budget": 34,
+  "SpawnCap": 20,
   "Steps": [
     {
       "Name": "worktree",
@@ -129,7 +129,8 @@
       "Sources": [],
       "Members": [
         "adversarial-review",
-        "conformance-review"
+        "conformance-review",
+        "security-review"
       ],
       "Join": "verdict"
     },
@@ -150,6 +151,28 @@
     {
       "Name": "conformance-review",
       "Agent": "reviewer-conformance",
+      "AnswerSchema": "review",
+      "SystemStep": null,
+      "Arguments": {},
+      "Transitions": [],
+      "Fields": [
+        "objective",
+        "criteria",
+        "non-goals"
+      ],
+      "Sources": [
+        {
+          "Type": "decision",
+          "Limit": 100
+        },
+        {
+          "Type": "lesson"
+        }
+      ]
+    },
+    {
+      "Name": "security-review",
+      "Agent": "reviewer-security",
       "AnswerSchema": "review",
       "SystemStep": null,
       "Arguments": {},
@@ -239,6 +262,9 @@
         },
         {
           "Step": "conformance-review"
+        },
+        {
+          "Step": "security-review"
         },
         {
           "Type": "decision",

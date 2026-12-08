@@ -83,14 +83,14 @@ public sealed class FlowStepFieldTests
     {
         Flow build = SoftwareFlows.Build;
 
-        foreach (string step in new[] { "build", "fix", "adversarial-review", "conformance-review" })
+        foreach (string step in new[] { "build", "fix", "adversarial-review", "conformance-review", "security-review" })
         {
             // step '{step}' is an agent step the task's brief informs
             Assert.Equal(["objective", "criteria", "non-goals"], build.Step(step)?.Fields);
         }
 
         Assert.All(build.Steps.Where(s => s.IsSystemStep), s => Assert.True(s.Fields.Count == 0));
-        // the group that runs both reviewers declares no fields of its own; each member carries its own
+        // the group that runs the three reviewers declares no fields of its own; each member carries its own
         Assert.Empty(build.Step("reviews")?.Fields ?? ["no reviews step"]);
         build.Validate(ShippedSystemSteps.Names);
     }
