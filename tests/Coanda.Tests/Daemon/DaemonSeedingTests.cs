@@ -19,6 +19,9 @@ namespace Coanda.Tests.Daemon;
 
 public sealed class DaemonSeedingTests
 {
+    /// <summary>The shipped build flow's hash, its security reviewer included.</summary>
+    private const string BuildHash = "c6dd9bb5e57de3cd";
+
     /// <summary>The shipped merge flow's hash, its hold included.</summary>
     private const string MergeHash = "daf95e36659622d6";
 
@@ -308,7 +311,7 @@ public sealed class DaemonSeedingTests
         Assert.Equivalent(
             new[]
             {
-                ("build", 1, "982097cda73c4652"),
+                ("build", 1, BuildHash),
                 ("rebase", 1, "fcea4a4c035a0144"),
                 ("discovery", 1, DiscoveryHash),
                 ("review-on-assignment", 1, ReviewOnAssignmentHash),
@@ -347,7 +350,7 @@ public sealed class DaemonSeedingTests
         Assert.Equivalent(
             new[]
             {
-                ("build", 1, "982097cda73c4652"),
+                ("build", 1, BuildHash),
                 ("merge", 1, MergeHash),
                 ("rebase", 1, "fcea4a4c035a0144"),
                 ("discovery", 1, DiscoveryHash),
@@ -386,7 +389,7 @@ public sealed class DaemonSeedingTests
         Assert.Equivalent(
             new[]
             {
-                ("build", 1, "982097cda73c4652"),
+                ("build", 1, BuildHash),
                 ("merge", 1, MergeHash),
                 ("rebase", 1, "fcea4a4c035a0144"),
                 ("discovery", 1, DiscoveryHash),
@@ -429,7 +432,7 @@ public sealed class DaemonSeedingTests
         Assert.Equivalent(
             new[]
             {
-                ("build", 1, "982097cda73c4652"),
+                ("build", 1, BuildHash),
                 ("merge", 1, MergeHash),
                 ("rebase", 1, "fcea4a4c035a0144"),
                 ("review-on-assignment", 1, ReviewOnAssignmentHash),
@@ -590,10 +593,11 @@ public sealed class DaemonSeedingTests
                 ("reviewer-adversarial", 1, "282d8d44b1c51255"),
                 ("reviewer-conformance", 1, "71a385135f95cdac"),
                 ("fix", 1, "0baad9fa364f3d0a"),
-                // the refine agent, the window, the confined reviewer, and the challenger, which the store did not hold, as their first versions
+                // the refine agent, the window, the two confined reviewers, and the challenger, which the store did not hold, as their first versions
                 ("refine", 1, Coanda.Tests.Daemon.Modules.ModuleImportTests.RefineHash),
                 ("window", 1, "c72aa8e2c6021fb7"),
                 ("reviewer-assigned", 1, "fd3f81be2003cf3e"),
+                ("reviewer-security", 1, SoftwareAgents.ReviewerSecurity.Hash),
                 ("challenger", 1, Coanda.Tests.Daemon.Modules.ModuleImportTests.ChallengerHash),
             },
             agents.Where(d => d.Name != "discovery").Select(d => (d.Name, d.VersionNumber, d.ContentHash)),

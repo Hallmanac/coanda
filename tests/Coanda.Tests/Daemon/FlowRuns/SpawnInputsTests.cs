@@ -26,10 +26,10 @@ public sealed class SpawnInputsTests
 
         await FlowRunDriver.UntilAsync(client, Project, (await FlowRunDriver.BoundAsync(client, Project, parcel.Id)).Id, "ended");
 
-        // the two reviews run at the same time as one group step, so they share what the build step left, each rounded down to the cent
+        // the three reviews run at the same time as one group step, so they share what the build step left, each rounded down to the cent
         decimal budget = SoftwareFlows.Build.Budget;
-        decimal share = Math.Floor((budget - Scripts.Usage(1).CostUsd) / 2 * 100m) / 100m;
-        Assert.Equal([budget, share, share], executor.Spawns.Select(s => s.Caps.CostCeilingUsd));
+        decimal share = Math.Floor((budget - Scripts.Usage(1).CostUsd) / 3 * 100m) / 100m;
+        Assert.Equal([budget, share, share, share], executor.Spawns.Select(s => s.Caps.CostCeilingUsd));
 
         await daemon.StopAsync(None);
     }
@@ -73,11 +73,11 @@ public sealed class SpawnInputsTests
         FlowRunView flowRun = await FlowRunDriver.UntilAsync(client, Project, (await FlowRunDriver.BoundAsync(client, Project, parcel.Id)).Id, "ended");
 
         string work = temp.Home.FlowRunWorkPath(Project, flowRun.Id);
-        Assert.Equal(3, executor.Seen.Count);
-        // the two reviews run at the same time, so each spawn is paired with what it found by its folder rather than by order;
+        Assert.Equal(4, executor.Seen.Count);
+        // the three reviews run at the same time, so each spawn is paired with what it found by its folder rather than by order;
         // the reviews group is the flow run's fifth visit, after worktree, build, gates, and review-diff
         Assert.Equivalent(
-            new[] { SessionFolder.Root, SessionFolder.OfMember(5, 1, "adversarial-review"), SessionFolder.OfMember(5, 2, "conformance-review") },
+            new[] { SessionFolder.Root, SessionFolder.OfMember(5, 1, "adversarial-review"), SessionFolder.OfMember(5, 2, "conformance-review"), SessionFolder.OfMember(5, 3, "security-review") },
             executor.Seen.Select(seen => seen.Folder),
             strict: true);
         foreach ((string record, string prompt, ScriptedSpawn spawn) in executor.Seen.Join(executor.Inner.Spawns, seen => seen.Folder, spawn => spawn.Folder, (seen, spawn) => (seen.Record, seen.Prompt, spawn)))
@@ -144,13 +144,14 @@ public sealed class SpawnInputsTests
                 ".coanda", ".coanda/parcel.md", ".coanda/prompt.md", ".coanda/members", ".coanda/members/5",
                 ".coanda/members/5/1-adversarial-review", ".coanda/members/5/1-adversarial-review/parcel.md", ".coanda/members/5/1-adversarial-review/prompt.md",
                 ".coanda/members/5/2-conformance-review", ".coanda/members/5/2-conformance-review/parcel.md", ".coanda/members/5/2-conformance-review/prompt.md",
+                ".coanda/members/5/3-security-review", ".coanda/members/5/3-security-review/parcel.md", ".coanda/members/5/3-security-review/prompt.md",
             },
             Directory.EnumerateFileSystemEntries(work, "*", SearchOption.AllDirectories).Select(p => Path.GetRelativePath(work, p).Replace('\\', '/')),
             strict: true);
 
         if (!OperatingSystem.IsWindows())
         {
-            Assert.Equal(3, executor.Modes.Count);
+            Assert.Equal(4, executor.Modes.Count);
             Assert.All(executor.Modes, modes => Assert.True(modes.Record == OwnerOnly && modes.Prompt == OwnerOnly, "each spawn finds both written owner-only, the record again after the session left it wider"));
         }
 

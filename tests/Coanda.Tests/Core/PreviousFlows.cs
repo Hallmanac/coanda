@@ -41,7 +41,40 @@ public static class PreviousFlows
     };
 
     /// <summary>
-    /// The build flow as main shipped it before its two reviews ran as one group step: today's, with the
+    /// The build flow as main shipped it before its review group ran a security reviewer: today's, with
+    /// <c>security-review</c> taken out of the <c>reviews</c> group's members and out of the steps, the fix step's
+    /// source naming it taken out, and the spawn cap of 16 and the budget of 25.
+    /// </summary>
+    public static Flow BuildBeforeSecurity
+    {
+        get
+        {
+            const string security = "security-review";
+            Flow build = SoftwareFlows.Build;
+            FlowStep reviews = build.Step("reviews") ?? throw new InvalidOperationException("The build flow has no reviews group.");
+            if (reviews.Members is not ["adversarial-review", "conformance-review", security])
+            {
+                throw new InvalidOperationException("The reviews group no longer names adversarial-review, conformance-review, and then security-review.");
+            }
+
+            return build with
+            {
+                SpawnCap = 16,
+                Budget = 25m,
+                Steps =
+                [
+                    .. build.Steps.Where(s => s.Name != security).Select(s => s with
+                    {
+                        Members = s.Members is { } members ? [.. members.Where(m => m != security)] : null,
+                        Sources = [.. s.Sources.Where(source => source.Step != security)],
+                    }),
+                ],
+            };
+        }
+    }
+
+    /// <summary>
+    /// The build flow as main shipped it before its two reviews ran as one group step: <see cref="BuildBeforeSecurity"/>, with the
     /// <c>reviews</c> group taken out, review-diff's done transition going straight on to adversarial-review again,
     /// adversarial-review sending clean on to conformance-review (cap 5) and not-clean to fix (cap 3),
     /// conformance-review sending clean to open-pr (cap 5) and not-clean to fix (cap 3), and the spawn cap of 12.
@@ -50,7 +83,7 @@ public static class PreviousFlows
     {
         get
         {
-            Flow build = SoftwareFlows.Build;
+            Flow build = BuildBeforeSecurity;
             FlowStep reviews = build.Step("reviews") ?? throw new InvalidOperationException("The build flow has no reviews group.");
             IReadOnlyList<string> members = reviews.Members ?? throw new InvalidOperationException("The reviews group names no member.");
             if (members is not ["adversarial-review", "conformance-review"])

@@ -59,7 +59,7 @@ public sealed class SoftwareModuleDefinitionsTests
                 (DefinitionKind.ParcelType, "idea"), (DefinitionKind.ParcelType, "review"), (DefinitionKind.ParcelType, "task"), (DefinitionKind.ParcelType, "window-delivery"),
                 (DefinitionKind.Flow, "build"), (DefinitionKind.Flow, "courier"), (DefinitionKind.Flow, "discovery"), (DefinitionKind.Flow, "merge"), (DefinitionKind.Flow, "rebase"), (DefinitionKind.Flow, "refine"), (DefinitionKind.Flow, "review-on-assignment"),
                 (DefinitionKind.Agent, "build"), (DefinitionKind.Agent, "challenger"), (DefinitionKind.Agent, "discovery"), (DefinitionKind.Agent, "fix"), (DefinitionKind.Agent, "refine"),
-                (DefinitionKind.Agent, "reviewer-adversarial"), (DefinitionKind.Agent, "reviewer-assigned"), (DefinitionKind.Agent, "reviewer-conformance"), (DefinitionKind.Agent, "window"),
+                (DefinitionKind.Agent, "reviewer-adversarial"), (DefinitionKind.Agent, "reviewer-assigned"), (DefinitionKind.Agent, "reviewer-conformance"), (DefinitionKind.Agent, "reviewer-security"), (DefinitionKind.Agent, "window"),
                 (DefinitionKind.Trigger, "courier-on-attention"), (DefinitionKind.Trigger, "rebase-on-base-moved"),
             ],
             artifact.Definitions.Select(d => (d.Definition.Kind, d.Definition.Name)));

@@ -26,7 +26,7 @@ public sealed class FlowRunAdvancerTests
 
     private static readonly string[] CleanPath =
     [
-        "worktree", "build", "gates", "review-diff", "reviews", "adversarial-review", "conformance-review", "open-pr", "move-to-review",
+        "worktree", "build", "gates", "review-diff", "reviews", "adversarial-review", "conformance-review", "security-review", "open-pr", "move-to-review",
     ];
 
     [Fact]
@@ -57,7 +57,8 @@ public sealed class FlowRunAdvancerTests
         Assert.Equal("clean", flowRun.Steps[4].Result.GetValueOrDefault().GetProperty("verdict").GetString());
         ExpectAgentStep(flowRun.Steps[5], SoftwareAgents.ReviewerAdversarial, 2);
         ExpectAgentStep(flowRun.Steps[6], SoftwareAgents.ReviewerConformance, 3);
-        Assert.Equal(["reviews", "reviews"], flowRun.Steps.Skip(5).Take(2).Select(s => s.Group));
+        ExpectAgentStep(flowRun.Steps[7], SoftwareAgents.ReviewerSecurity, 4);
+        Assert.Equal(["reviews", "reviews", "reviews"], flowRun.Steps.Skip(5).Take(3).Select(s => s.Group));
         Assert.Equal($"coanda/{Ids.Short(parcel.Id)}", flowRun.Steps[0].Result.GetValueOrDefault().GetProperty("branch").GetString());
         JsonElement gates = flowRun.Steps[2].Result.GetValueOrDefault();
         Assert.Equal("done", gates.GetProperty("verdict").GetString());
@@ -77,7 +78,7 @@ public sealed class FlowRunAdvancerTests
         Assert.Contains("Title: `Run the clean path`", build.Context, StringComparison.Ordinal);
         Assert.Contains("Step: `build`", build.Context, StringComparison.Ordinal);
         // the runner ends each agent step's session once its answer is in hand
-        Assert.Equal(3, executor.Stops.Count);
+        Assert.Equal(4, executor.Stops.Count);
 
         await daemon.StopAsync(None);
     }
@@ -112,6 +113,7 @@ public sealed class FlowRunAdvancerTests
             ["build"] = [Scripts.Answer("done", 1)],
             ["reviewer-adversarial"] = [.. Enumerable.Range(1, 4).Select(n => Scripts.Answer("not-clean", n))],
             ["reviewer-conformance"] = [.. Enumerable.Range(1, 4).Select(n => Scripts.Answer("not-clean", n))],
+            ["reviewer-security"] = [.. Enumerable.Range(1, 4).Select(n => Scripts.Answer("not-clean", n))],
             ["fix"] = [.. Enumerable.Range(1, 3).Select(n => Scripts.Answer("done", n))],
         });
         await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
@@ -128,6 +130,7 @@ public sealed class FlowRunAdvancerTests
         Assert.Equal(4, flowRun.Steps.Count(s => s.Step == "reviews"));
         Assert.Equal(4, flowRun.Steps.Count(s => s.Step == "adversarial-review"));
         Assert.Equal(4, flowRun.Steps.Count(s => s.Step == "conformance-review"));
+        Assert.Equal(4, flowRun.Steps.Count(s => s.Step == "security-review"));
         Assert.Equal("not-clean", flowRun.Steps.Last(s => s.Step == "reviews").Result.GetValueOrDefault().GetProperty("verdict").GetString());
 
         ParcelView after = await client.GetAsync<ParcelView>($"/parcels/{parcel.Id}?project={Project}", None);
@@ -147,6 +150,7 @@ public sealed class FlowRunAdvancerTests
             ["build"] = [Scripts.Answer("done", 1)],
             ["reviewer-adversarial"] = [.. Enumerable.Range(1, 6).Select(n => Scripts.Answer("not-clean", n))],
             ["reviewer-conformance"] = [.. Enumerable.Range(1, 6).Select(n => Scripts.Answer("clean", n))],
+            ["reviewer-security"] = [.. Enumerable.Range(1, 6).Select(n => Scripts.Answer("clean", n))],
             ["fix"] = [.. Enumerable.Range(1, 3).Select(n => Scripts.Answer("done", n))],
         });
         await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
@@ -160,14 +164,15 @@ public sealed class FlowRunAdvancerTests
         Assert.Equal(Flow.Mixed, first.Steps.Last(s => s.Step == "reviews").Result.GetValueOrDefault().GetProperty(Flow.Settled).GetString());
         int spawnsAtFirst = executor.Spawns.Count;
 
-        // The clean transition is capped at 5, so a fifth visit could still route, and the resume performs it, running both reviewers again.
+        // The clean transition is capped at 5, so a fifth visit could still route, and the resume performs it, running the three reviewers again.
         await FlowRunDriver.ResumeAsync(client, Project, started.Id, "One more look.");
         FlowRunView second = await FlowRunDriver.UntilAsync(client, Project, started.Id, "paused");
 
-        Assert.Equal(spawnsAtFirst + 2, executor.Spawns.Count);
+        Assert.Equal(spawnsAtFirst + 3, executor.Spawns.Count);
         Assert.Equal(5, second.Steps.Count(s => s.Step == "reviews"));
         Assert.Equal(5, second.Steps.Count(s => s.Step == "adversarial-review"));
         Assert.Equal(5, second.Steps.Count(s => s.Step == "conformance-review"));
+        Assert.Equal(5, second.Steps.Count(s => s.Step == "security-review"));
         Assert.Equal("Step 'reviews' reached the visit cap of 3 on its transition to 'fix'.", second.PauseReason);
         Assert.Equal(FlowRunLevers.PerformAgain("reviews"), second.Lever);
         List<ScriptedSpawn> spawnsAtSecond = [.. executor.Spawns];
@@ -728,7 +733,7 @@ public sealed class FlowRunAdvancerTests
         FlowRunView ended = await FlowRunDriver.UntilAsync(again, Project, flowRunId, "ended");
         Assert.Equal(CleanPath, ended.Steps.Select(s => s.Step));
         // the resume counts one more spawn for build
-        Assert.Equal(4, ended.Spawns);
+        Assert.Equal(5, ended.Spawns);
 
         await second.StopAsync(None);
     }
@@ -791,13 +796,14 @@ public sealed class FlowRunAdvancerTests
         {
             ["reviewer-adversarial"] = [Scripts.Answer("clean", 2)],
             ["reviewer-conformance"] = [Scripts.Answer("clean", 3)],
+            ["reviewer-security"] = [Scripts.Answer("clean", 4)],
         });
         await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
         using var client = new DaemonClient(temp.Home);
 
         FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
         Assert.Equal(CleanPath, ended.Steps.Select(s => s.Step));
-        Assert.Equal(["reviewer-adversarial", "reviewer-conformance"], executor.Spawns.Select(s => s.Agent).Order(StringComparer.Ordinal));
+        Assert.Equal(["reviewer-adversarial", "reviewer-conformance", "reviewer-security"], executor.Spawns.Select(s => s.Agent).Order(StringComparer.Ordinal));
 
         await daemon.StopAsync(None);
     }
@@ -811,6 +817,7 @@ public sealed class FlowRunAdvancerTests
             ["build"] = [Scripts.Answer("done", 1), Scripts.Answer("done", 2)],
             ["reviewer-adversarial"] = [Scripts.Answer("clean", 3)],
             ["reviewer-conformance"] = [Scripts.Answer("clean", 4)],
+            ["reviewer-security"] = [Scripts.Answer("clean", 5)],
         }));
         await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
         await RegisteredProjects.AddAsync(daemon, Project, None);

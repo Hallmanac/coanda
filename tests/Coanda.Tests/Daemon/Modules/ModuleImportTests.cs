@@ -46,7 +46,7 @@ public sealed class ModuleImportTests
     /// it as the type's tag field, the five agents, which have since come to carry their answer
     /// schema as content, and whose two reviewers have since been told to read the review diff (the
     /// hashes they had before are pinned in <see cref="Coanda.Tests.Core.SoftwareAgentsTests"/>), the
-    /// build flow, which has since gained its review diff step and come to run its two reviews as one group step, the merge flow, which has since come to
+    /// build flow, which has since gained its review diff step, come to run its two reviews as one group step, and added a security reviewer to that group, the merge flow, which has since come to
     /// hold for a person's merge answer before its gated merge (the hashes they had before are pinned in
     /// <see cref="Coanda.Tests.Core.SoftwareFlowsTests"/>), and the three discovery definitions, which have
     /// since come to derive tasks: the idea type declares the task type in its derive list, the discovery
@@ -59,7 +59,7 @@ public sealed class ModuleImportTests
     /// have, carries the hash it first shipped with, and so do the trigger on a moved base that starts it, the
     /// window, the recipe a project's window is launched from, and the
     /// courier: the window delivery type, the courier flow, and the trigger on attention that starts it. So do
-    /// the review type and the confined reviewer-assigned agent, and the review-on-assignment flow carries the hash it
+    /// the review type and the confined reviewer-assigned agent, and so does the confined reviewer-security agent, and the review-on-assignment flow carries the hash it
     /// has had since it came to run the pull request diff step before that agent on a review parcel, and the refine
     /// flow the hash it has had since it came to challenge a ready task and pause for a person (the hashes they had
     /// before are pinned in <see cref="Coanda.Tests.Core.SoftwareFlowsTests"/>). The refine agent and the challenger
@@ -71,7 +71,7 @@ public sealed class ModuleImportTests
         { DefinitionKind.ParcelType, "review", "be27e48b6741c3c1" },
         { DefinitionKind.ParcelType, "task", "2a4ba0903f0321be" },
         { DefinitionKind.ParcelType, "window-delivery", "d12a452ded141b5b" },
-        { DefinitionKind.Flow, "build", "982097cda73c4652" },
+        { DefinitionKind.Flow, "build", "c6dd9bb5e57de3cd" },
         { DefinitionKind.Flow, "merge", "daf95e36659622d6" },
         { DefinitionKind.Flow, "rebase", "fcea4a4c035a0144" },
         { DefinitionKind.Flow, "discovery", "46c7a4f9dd04e1ca" },
@@ -81,6 +81,7 @@ public sealed class ModuleImportTests
         { DefinitionKind.Agent, "build", "c90aa95f4f6553cc" },
         { DefinitionKind.Agent, "reviewer-adversarial", "282d8d44b1c51255" },
         { DefinitionKind.Agent, "reviewer-conformance", "71a385135f95cdac" },
+        { DefinitionKind.Agent, "reviewer-security", "f97e5a9d455e1ba5" },
         { DefinitionKind.Agent, "fix", "0baad9fa364f3d0a" },
         { DefinitionKind.Agent, "discovery", "7d2843d73732d3b8" },
         { DefinitionKind.Agent, "refine", RefineHash },
