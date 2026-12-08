@@ -25,12 +25,12 @@ public sealed class EngineVocabularyTests
             "src/Coanda.Daemon/SystemSteps/UnprefixedSoftwareSteps.cs",
             ["worktree", "merge", "rebase", "pr", "software"],
             "It maps the software module's five earlier unprefixed step names (plan section 3.2 item 7, ruling 2), because a stored flow keeps its content and its hash.",
-            "It ends when no stored flow run or agent in a live node home names the earlier form."),
+            "It ends when no stored flow version in a live node home names a software step without the module's prefix."),
         AllowedUse.DomainSense(
             "src/Coanda.Core/Agents/NameOnlyAnswerSchemas.cs",
             ["build", "review", "fix", "discovery"],
             "It keeps the four answer schemas agents named before an agent carried its answer schema as content (plan section 3.2 item 8, ruling 2).",
-            "It ends when no stored flow run or agent in a live node home names the earlier form."),
+            "It ends when no stored agent version in a live node home names one of the four answer schemas without carrying its content."),
         AllowedUse.DomainSense(
             "src/Coanda.Daemon/Store/EarlierShapes.cs",
             ["branch", "build", "test", "checks"],
