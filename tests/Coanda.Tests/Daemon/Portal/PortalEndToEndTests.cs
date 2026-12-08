@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Coanda.Cli;
 using Coanda.Cli.Commands;
+using Coanda.Core;
 using Coanda.Daemon.Api;
 using Coanda.Daemon.Api.Portal;
 
@@ -39,7 +40,7 @@ public sealed class PortalEndToEndTests
     }
 
     [Fact]
-    public async Task A_browser_fetches_the_fixture_page_exchanges_the_code_coa_mints_reads_attention_and_is_refused_status()
+    public async Task A_browser_fetches_the_fixture_page_exchanges_the_code_coa_mints_reads_attention_and_is_refused_a_single_flow_run()
     {
         using var temp = new TemporaryHome();
         await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { PortalPath = PortalCalls.Fixture }, None);
@@ -71,9 +72,12 @@ public sealed class PortalEndToEndTests
         Assert.Equal("no-store", attention.Headers.CacheControl?.ToString());
         Assert.Equal("[]", await attention.Content.ReadAsStringAsync(None));
 
-        using HttpResponseMessage status = await PortalCalls.SendAsync(daemon, HttpMethod.Get, "/status", session.Session, configure: r => r.Headers.Add("Origin", own));
-        Assert.Equal(HttpStatusCode.Forbidden, status.StatusCode);
-        Assert.Equal("no-store", status.Headers.CacheControl?.ToString());
+        // A single flow run's own route stays outside the allowlist, though the list the portal reads carries the same view.
+        using HttpResponseMessage single = await PortalCalls.SendAsync(
+            daemon, HttpMethod.Get, $"/flow-runs/{Ids.New()}?project=alpha", session.Session, configure: r => r.Headers.Add("Origin", own));
+        Assert.Equal(HttpStatusCode.Forbidden, single.StatusCode);
+        Assert.Equal("""{"error":"A portal session may not call this route."}""", await single.Content.ReadAsStringAsync(None));
+        Assert.Equal("no-store", single.Headers.CacheControl?.ToString());
 
         await daemon.StopAsync(None);
     }

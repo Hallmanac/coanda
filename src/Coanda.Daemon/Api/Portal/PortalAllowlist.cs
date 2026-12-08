@@ -44,11 +44,19 @@ public static class PortalAllowlist
         ["POST /flow-runs/{id:guid}/resume"] = PortalReach.Allowed,
         ["POST /flow-runs/{id:guid}/stop"] = PortalReach.Allowed,
 
+        // The fleet home and a project's flow runs: the daemon and node it lands on, the projects, a project's
+        // flow run list, which also draws a flow run's view, and the pause of a running one.
+        ["GET /status"] = PortalReach.Allowed,
+        ["GET /node"] = PortalReach.Allowed,
+        ["GET /projects"] = PortalReach.Allowed,
+        ["GET /projects/{**name}"] = PortalReach.Allowed,
+        ["GET /flow-runs"] = PortalReach.Allowed,
+        ["POST /flow-runs/{id:guid}/pause"] = PortalReach.Allowed,
+
         // Minting a code and closing sessions answer only the daemon token itself.
         [$"POST {PortalEndpoints.CodePath}"] = PortalReach.Refused,
         [$"POST {PortalEndpoints.ClosePath}"] = PortalReach.Refused,
 
-        ["GET /status"] = PortalReach.Refused,
         ["POST /stop"] = PortalReach.Refused,
         ["GET /types"] = PortalReach.Refused,
         ["GET /flows"] = PortalReach.Refused,
@@ -58,16 +66,12 @@ public static class PortalAllowlist
         ["POST /definitions"] = PortalReach.Refused,
         ["POST /definitions/publish"] = PortalReach.Refused,
         ["POST /definitions/retire"] = PortalReach.Refused,
-        ["GET /flow-runs"] = PortalReach.Refused,
         ["GET /flow-runs/{id:guid}"] = PortalReach.Refused,
         ["POST /flow-runs"] = PortalReach.Refused,
-        ["POST /flow-runs/{id:guid}/pause"] = PortalReach.Refused,
         ["POST /flow-runs/{id:guid}/outcome"] = PortalReach.Refused,
         ["GET /window"] = PortalReach.Refused,
         ["GET /window/recipe"] = PortalReach.Refused,
         ["POST /window/attach"] = PortalReach.Refused,
-        ["GET /projects"] = PortalReach.Refused,
-        ["GET /projects/{**name}"] = PortalReach.Refused,
         ["POST /projects"] = PortalReach.Refused,
         ["POST /projects/profile"] = PortalReach.Refused,
         ["GET /project-modules"] = PortalReach.Refused,
@@ -85,7 +89,6 @@ public static class PortalAllowlist
         ["POST /parcels/set-field"] = PortalReach.Refused,
         ["POST /parcels/relate"] = PortalReach.Refused,
         ["POST /events"] = PortalReach.Refused,
-        ["GET /node"] = PortalReach.Refused,
         ["POST /node/vouch"] = PortalReach.Refused,
         ["POST /join"] = PortalReach.Refused,
         ["GET /openapi/{documentName}.json"] = PortalReach.Refused,
