@@ -5,8 +5,8 @@ using Spectre.Console;
 namespace Coanda.Tests.Cli;
 
 /// <summary>
-/// The one rule coa prints received text by: every character in U+0000 to U+001F and U+007F to U+009F
-/// becomes a visible escape, except the line breaks and tabs the few multi-line places keep.
+/// The one rule coa prints received text by: every character the portal's plain() marks becomes a visible mark
+/// naming its code point, a tab and a line feed included, except the line breaks and tabs the few multi-line places keep.
 /// </summary>
 public sealed class PrintableTests
 {
@@ -53,6 +53,76 @@ public sealed class PrintableTests
 
         Assert.Equal(@"[red]Parcel [[x]]\u001B]]0;owned\u0007 at 2026-11-20[/]", Printable.Interpolated($"[red]Parcel {title} at {at:yyyy-MM-dd}[/]"));
     }
+
+    [Fact]
+    public void Lines_marks_exactly_the_code_points_the_portals_hidden_ranges_name_each_with_a_mark_naming_it()
+    {
+        List<int> marked = [];
+        foreach (int point in PortalHiddenRanges.Scalars())
+        {
+            string alone = char.ConvertFromUtf32(point);
+            string printed = Printable.Lines(alone);
+            if (printed != alone)
+            {
+                marked.Add(point);
+                Assert.Equal(Mark(point), printed);
+            }
+        }
+
+        Assert.Equal(PortalHiddenRanges.Points.Order(), marked);
+    }
+
+    [Fact]
+    public void Text_marks_the_same_code_points_and_a_tab_and_a_line_feed_as_well()
+    {
+        List<int> marked = [];
+        foreach (int point in PortalHiddenRanges.Scalars())
+        {
+            string alone = char.ConvertFromUtf32(point);
+            string printed = Printable.Text(alone);
+            if (printed != alone)
+            {
+                marked.Add(point);
+                Assert.Equal(Mark(point), printed);
+            }
+        }
+
+        Assert.Equal(PortalHiddenRanges.Points.Append('\t').Append('\n').Order(), marked);
+    }
+
+    [Fact]
+    public void A_character_outside_the_basic_multilingual_plane_prints_as_one_mark_naming_its_whole_code_point()
+    {
+        // U+E0041 is the tag character for A, written in UTF-16 as the surrogates U+DB40 and U+DC41.
+        Assert.Equal(@"a\U000E0041b", Printable.Text("a\U000E0041b"));
+        Assert.Equal(@"a\U000E0041b", Printable.Lines("a\U000E0041b"));
+        Assert.Equal(@"\U0001D173\U0001BCA0", Printable.Text("\U0001D173\U0001BCA0"));
+
+        // A character outside the plane that draws something, and a lone surrogate, are left as they are.
+        const string drawn = "\U0001F600 and \uD800 alone";
+        Assert.Same(drawn, Printable.Text(drawn));
+    }
+
+    [Fact]
+    public void Every_form_prints_a_zero_width_space_a_right_to_left_override_and_a_tag_character_as_marks()
+    {
+        const string hidden = "[a]\u200Bb\u202Ec\U000E0041d";
+        const string marked = @"[a]\u200Bb\u202Ec\U000E0041d";
+
+        Assert.Equal(marked, Printable.Text(hidden));
+        Assert.Equal(marked, Printable.Lines(hidden));
+        Assert.Equal(@"[[a]]\u200Bb\u202Ec\U000E0041d", Printable.Markup(hidden));
+        Assert.Equal("[[a]]\n" + @"[[a]]\u200Bb\u202Ec\U000E0041d", Printable.MarkupLines("[a]\n" + hidden));
+        Assert.Equal(@"[bold]Title [[a]]\u200Bb\u202Ec\U000E0041d[/]", Printable.Interpolated($"[bold]Title {hidden}[/]"));
+
+        // Lines keeps a carriage return before a line feed, and marks one before anything else.
+        Assert.Equal("a\r\n" + @"\u200B\u000D\u2028", Printable.Lines("a\r\n\u200B\r\u2028"));
+    }
+
+    /// <summary>The mark a code point prints as: a backslash, a u, and four digits inside the Basic Multilingual Plane, and a backslash, a U, and eight digits outside it.</summary>
+    private static string Mark(int point) => point <= 0xFFFF
+        ? $@"\u{point:X4}"
+        : $@"\U{point:X8}";
 
     [Fact]
     public void A_refusal_prints_on_one_line_and_only_the_daemon_start_report_keeps_its_line_breaks()

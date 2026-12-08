@@ -6,7 +6,8 @@ namespace Coanda.Tests.Cli;
 
 /// <summary>
 /// <c>coa flow-run show</c> prints an agent's answer, values and member names alike, with every control
-/// character escaped, so an answer cannot clear the screen, retitle the terminal, or start a line of its own.
+/// character escaped, so an answer cannot clear the screen, retitle the terminal, or start a line of its own, and
+/// with every character that draws nothing or reorders a line marked, so a person reads every character it holds.
 /// </summary>
 public sealed class FlowRunRenderingTests
 {
@@ -98,6 +99,49 @@ public sealed class FlowRunRenderingTests
                 "      blockedBy[1]=2",
             ],
             lines.SkipWhile(line => line != "Steps").Skip(1));
+    }
+
+    [Fact]
+    public void A_proposed_lessons_title_lesson_and_provenance_print_a_zero_width_space_a_right_to_left_override_and_a_tag_character_as_marks()
+    {
+        // U+200B draws nothing, U+202E reverses what follows it, and U+E0041 (the tag character for A) draws nothing
+        // and is written in UTF-16 as two surrogates; each is marked whole wherever it stands in a proposed lesson.
+        const string hidden = "x\u200By\u202Ez\U000E0041.";
+        const string marked = @"x\u200By\u202Ez\U000E0041.";
+        JsonElement answer = JsonSerializer.SerializeToElement(new Dictionary<string, object>
+        {
+            ["verdict"] = "propose",
+            ["parcels"] = new[]
+            {
+                new Dictionary<string, object>
+                {
+                    ["type"] = "lesson",
+                    ["title"] = "Title " + hidden,
+                    ["fields"] = new Dictionary<string, object>
+                    {
+                        ["lesson"] = new Dictionary<string, string> { ["text"] = "Lesson " + hidden },
+                        ["provenance"] = new Dictionary<string, string> { ["text"] = "Provenance " + hidden },
+                    },
+                },
+            },
+        });
+        DateTimeOffset at = new(2026, 11, 20, 9, 10, 0, TimeSpan.Zero);
+        FlowRunView flowRun = FlowRun("text", "verdict", "title") with
+        {
+            Steps = [new FlowRunStepView("distill", "agent-step", "distill", at, null, null, answer, null, null, at, null, null, null)],
+        };
+
+        IReadOnlyList<string> lines = FlowRunRendering.Show(flowRun);
+
+        Assert.Equal(
+            [
+                "  distill  agent-step distill  verdict=propose",
+                "    parcels[1]  type=lesson  title=Title " + marked,
+                "      fields.lesson.text=Lesson " + marked,
+                "      fields.provenance.text=Provenance " + marked,
+            ],
+            lines.SkipWhile(line => line != "Steps").Skip(1));
+        Assert.All(lines, line => Assert.DoesNotContain(line, character => char.IsSurrogate(character) || character is '\u200B' or '\u202E'));
     }
 
     /// <summary>
