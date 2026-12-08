@@ -640,13 +640,18 @@ a default:
   below), `parcel_relation_recorded`, `parcel_flow_run_attached`, and `parcel_flow_run_released`. A
   relation lives in the stream of the parcel that holds it and names another parcel, and an attach or a
   release names a flow run; each goes on the chain of the parcel whose stream holds it, whichever chain
-  the parcel or flow run it names is on.
+  the parcel or flow run it names is on. Once the journal of section 8 is built (designed and not built;
+  the phase 6 row of `prototype-plan.md` section 3 builds it in its journal build), a journal entry,
+  `parcel_journal_entry_added`, goes on the chain of the parcel whose stream holds it too, so an entry
+  written while the parcel is private stays on the fleet chain, and one written after its share goes on
+  the team chain.
 - The chain of the flow run whose stream holds it, by the rule above: `flow_run_started`, which names the
   flow run's parcel, `step_started`, `agent_step_spawned`, `agent_step_session_opened`,
   `agent_step_respawned`, `agent_step_answered`, `agent_step_unanswered`, `agent_step_usage_recorded`,
   `group_step_started`, `group_members_entered`, `group_joined`, `system_step_dispatched`,
   `system_step_completed`, `flow_run_paused`, `flow_run_resumed`, `flow_run_stopped`, and
-  `flow_run_ended`.
+  `flow_run_ended`; and, once a step's failure routed on (section 7) is built (designed and not built; the
+  phase 6 row's step failure build), `step_failure_routed`.
 - The chain of the flow run they name, though they live in a stream of their own and never in the flow
   run's stream, once the message lane below is built (designed and not built; the message lane row of
   `prototype-plan.md` section 3): a request between nodes, `flow_run_request_recorded`, its withdrawal,
@@ -715,7 +720,14 @@ text it read must have no way to make that publication. That reason covers agent
 refuses. The window may share as the person (section 11), so between a terminal window steered by text it
 read and a share stand only the window persona's instructions, its say-back among them. A share is refused while a flow run on the parcel
 is live, running or paused: that flow run's events stay on the fleet chain, so a teammate's node would
-fold its release with no attach and could start a second live flow run on the parcel. A share is refused,
+fold its release with no attach and could start a second live flow run on the parcel. That refusal sees
+only what the sharing node holds after its fetch, and this is a stated cost that nothing stops (decision
+6fb98795): a fleet node that stores a share while its own flow run on the parcel is live, one whose attach
+the sharing node had not imported, keeps that flow run and names it in the attention it already shows for
+uncovered lines (below); the flow run's release then goes on the team chain naming a flow run no teammate
+holds, and clears nothing there; a teammate's node may start a second flow run on the parcel meanwhile, the
+disagreement about the live flow run this section already admits; and the repeated share that repairs it is
+possible only after that flow run ends, since a share is refused while one is live. A share is refused,
 naming them, while the parcel has private blockers, until the row's later increment, which lists the
 private parcels the parcel is blocked by, transitively, asks the person to confirm, and shares them
 together. Until that increment, a blocked-by recorded on a shared parcel that names a private parcel is
@@ -729,8 +741,9 @@ asks the export for the project at once, as a command that must publish before i
 it reads the state and the positions a share records and before it stores an imported share, and records
 no event of the parcel between that export and the share, so at the moment a share is recorded or stored
 every event of the parcel that node has recorded is on a line, whether or not a push that follows
-succeeds: before the parcel's first share, a line of its fleet chain. A repeated share is a share, and
-follows the same rule. An event recorded after the share in that node's store goes on the team chain
+succeeds: before the parcel's first share, a line of its fleet chain. The export this rule asks for is the
+writing of lines, and an import never waits on a push. A repeated share is a share, and follows the same
+rule. An event recorded after the share in that node's store goes on the team chain
 (above), so no event of the parcel is ever left between the two: every event a node holds on the parcel
 is on a line, imported or its own, or recorded after the share. The share event names the fleet
 positions it covers: for each origin whose fleet chain holds an event of the parcel this node has stored, the sequence of the last such event. On the team chain those positions show
@@ -739,29 +752,65 @@ lower bound on the person's private work before the share, and the ids of the no
 parcel, though none of that work's content. A fleet node that stores a share while it holds fleet lines
 of its own on that parcel past the position the share names for it (or any, when the share names none
 for it) shows this in attention, naming the parcel and those lines: by the rule above they are on its
-fleet chain, since it exported them before it stored the share, and no teammate sees them. A fleet line
-a stored share covers is stored and not folded: fleet import keeps it, with its record, so its origin's
-chain still verifies through it, but the parcel's fold skips an event of its stream whose fleet line is
-at or below the position a stored share of that parcel names for that line's origin, since the share
-already carries its effect. So a person's other node that stores the share before those lines, because
+fleet chain, since it exported them before it stored the share, and no teammate sees them. A share
+replaces exactly the members it carries (the parcel's id, type, type version hash, created-by, created-at,
+origin, title, fields, stage, relations, resolution, and close reason) and nothing else of the parcel's
+folded state (decision 6fb98795 narrows the rules below to this, and records the two positions of its
+ruling). A fleet line a stored share covers is stored: fleet import keeps it, with its record, so its
+origin's chain still verifies through it. The parcel's fold skips a covered fleet line, one at or below the
+position a stored share of that parcel names for that line's origin, only when its event is
+`parcel_created`, `parcel_moved`, `parcel_field_set`, `parcel_migrated`, `parcel_closed`, or
+`parcel_relation_recorded`, the six whose whole effect is on the members the share carries.
+`parcel_flow_run_attached`, `parcel_flow_run_released`, and the journal's `parcel_journal_entry_added`
+(section 8, parcel content, designed and not built) are folded as if no share were stored, covered or not,
+and an event type added later to a parcel's stream is not skipped until the design says a share carries
+its effect, since the mistake that keeps work can be repaired and the one that drops it is silent. So a
+person's other node that stores the share before the lines it covers, because
 it named the fleet carrier later or its team fetch ran before its fleet fetch in a round, keeps the
 parcel as the share and the team events after it built it, and does not fold the covered moves over it
-or record the covered relations a second time. A fleet line on the parcel past the position the share
+or record the covered relations a second time, while it still folds the covered attaches, releases, and
+journal entries; and every node of the person's fleet keeps folding a private parcel's journal entries
+after the share, on a rebuild included. A fleet line on the parcel past the position the share
 names for its origin, or from an origin the share names none for, is private work no teammate sees until
 a later share covers it, and it keeps its effect whichever side of the share it arrived on. One stored
 after the share, which by the rule above is another origin's, is folded over it in arrival order. A node
 that stores a share folds again, over the state the share carries and in arrival order, every fleet line
-of the parcel's stream it already holds that no stored share covers, its own included, so the share
-replaces the parcel's state without dropping private work it did not carry. A person's repeated share is
+of the parcel's stream it already holds that no stored share covers and whose event is one of the six above,
+its own included, so the share replaces the parcel's state without dropping private work it did not carry;
+an event of any other type was never replaced, so it is not folded again. A person's repeated share is
 the repair: a share recorded again on a shared parcel carries the state and the positions as they stand
 then. Because the node that shows the attention still holds its uncovered lines' effect, a repeated share
 recorded there carries that effect in its state as well as naming those lines in its positions, so a node
 that skips them as covered, or that folded them before and has its state replaced, loses none of that
 work.
+A node holding a parcel's creation on a fleet line treats a `parcel_shared` as that parcel's share only when
+the share's origin is in the node's own fleet (fleet import, above), and the positions a share names count
+only for origins in the fleet of the share's own origin. A share that fails this is stored, since its
+origin's team chain must verify through it, changes neither the parcel's chain nor its fold, and is shown in
+attention naming the origin. A private parcel's id is not secret, since a relation from a shared parcel
+reveals it, so without this check any node that may sign for its origin could name the parcel in a share
+and move the person's later work on it to a remote that may be public.
+
 A repeated share is applied in arrival order like any imported event, since Coanda has no order across
 origins. The cost is that two nodes that receive two shares, or a share and another origin's event on the
 parcel, in different orders can fold the parcel differently, and stay apart until a later share, recorded
-after the sharer has imported what it covers, carries one state to both.
+after the sharer has imported what it covers, carries one state to both. Said outright: a repeated share
+drops, on every node where it arrives later, the effect of a team-chain event on the parcel that the
+share's recorder had not imported, the event's recorder's own node included, and no attention is shown for
+it.
+
+Parcel content at a share (designed and not built; the private scope row of `prototype-plan.md` section 3
+builds the share, and the phase 6 row's brief and journal builds build the content, section 8). A parcel's
+brief is one of its fields, so a share carries it as it carries any field. Journal entries written while the
+parcel was private stay on the fleet chain when it is shared, since a share never carries history, and
+entries added after the share go on the team chain (the event list, above). The summarizer never reads the
+journal, and that is what keeps a share from publishing a digest of private entries in the brief. A brief
+written while the parcel was private may still summarize the recorded answers of flow runs whose events
+stay on the fleet chain, so a share publishes that summary with the brief, as it publishes any field such a
+flow run set. A brief written after the share may summarize them too, because a named flow step source reads
+the latest recording on the parcel whichever chain holds it, so the brief kept current can publish such a
+summary on the team chain with no act of the person. Setting the brief by hand before the share does not
+prevent that.
 
 A claim on a private parcel is refused before anything is recorded, as section 14.9 refuses a claim in a
 project with no carrier, and an unclaimed private parcel still triggers on the node that recorded its
@@ -1075,6 +1124,38 @@ value this step writes is untrusted: wherever it later reaches an agent's contex
 daemon assembles and in `parcel.md`, it is fenced as a value, as every field value is, and nothing in it
 is framed as an instruction. Its field-set event reaches, through the module feed, the modules switched on
 for the project that subscribe to field-set events, as any field-set event does.
+
+A step's failure routed on (designed and not built; the phase 6 row of `prototype-plan.md` section 3 builds
+it in its step failure build, in its shape wave). A lone agent step, one that is no group's member, or a
+set-field step may declare one more member, `OnFailure`, naming a target, a step of its flow other than
+itself or `end`, and a visit cap, which is mandatory: the member is a transition without a field and a
+value, and its cap reads as a transition's cap reads. It is written into the flow's content, and covered by
+its hash, only when set, so a flow that declares none reads and hashes as it did. Drafting or importing a
+flow refuses the member on any other step, a group's member included, a member that names no cap, and a
+target that is the step itself or neither a step of the flow nor `end`; a flow run whose flow arrived with
+such a member anyway (imported before the rule, say) holds to the same rule when it runs, and pauses as it
+does today rather than follow a member with no cap. When a step that declares it meets a failure of its own
+that would pause the flow run, the flow run goes to that target instead of pausing, but only while the
+step's visit count, the current visit included, is no greater than the cap; past the cap the step pauses
+the flow run as it does today. The failures it routes are these: for an agent step, an answer still invalid or missing after the one retry, a
+session that ends with no valid answer, or a launch refused before its session starts; for a set-field step,
+any refusal, the ones no answer can fix included, except that a refusal a different answer could fix still
+answers `failed` where the step has a transition on `failed`, as it does today. It records one new event in the flow run's stream,
+`step_failure_routed`, naming the step, its visit, the reason in the daemon's words, and the target, and for
+an agent step what its session spent and the hashes of its kept prompt and transcript, so the failure is on
+the record and `coa flow-run show` prints it as it prints a pause's reason, but no attention is raised.
+When the flow's spawn cap or its budget would pause the flow run rather than launch a step that declares the
+member, the flow run goes to the member's target instead, spawns nothing, and records `step_failure_routed`
+with the cap or the budget as its reason. Past that, it covers the step's own failure and nothing else: a
+cap or the budget reached anywhere else, the depth cap, a person's pause or stop, and a lost claim pause or
+stop the flow run as they do today, and the spawn a failed agent step used counts toward the flow's spawn
+cap as any spawn does. A member naming `end` ends the flow run as a transition to end does, and may name the
+outcome and the closing resolution as such a transition may (flows compose, below); naming neither, the
+flow run ends with the flow's declared outcome and closes the parcel with the flow's resolution when the
+flow declares one. The member exists so that a step whose work is a side note, such as the
+summarizer's brief (section 8, parcel content), costs its flow run nothing but that note when it fails; a
+step whose answer the flow routes on has no use for it, and no shipped step declares it but the brief steps
+the brief kept current folds into discovery, refine, and build.
 
 A group step runs several agent steps on one visit and routes on what they say together. It declares its
 name, its `members`, its `join` field, and its transitions, and nothing else: no agent, answer schema, system
@@ -1479,6 +1560,176 @@ private one shows the teammate only its kind and the other parcel's id, and a bl
 shared parcel naming a private one is refused until the row's increment that shares dependencies with
 notice (section 6, the share), since a teammate's node would count that blocker as open for good.
 
+Parcel content. This paragraph, and each after it up to and including the one on what is parked, is
+designed and not built: the phase 6 row of `prototype-plan.md` section 3 builds it, in the builds that row
+names for the brief, the failed brief step, the conversations, and the journal, and lands its stored shapes
+in that row's shape wave (decision e88ea771 records the shape). A parcel says what it is through three
+things: a brief, a short generated text held in a field its type marks; a journal, a person's entries, each
+recorded as a parcel event of its own; and the agent conversations a node already keeps (section 10), read
+back on the parcel. None of them is a member every parcel carries, so a type that marks no brief field has
+no brief.
+
+The brief mark (designed and not built; the phase 6 row's brief mark build, in its shape wave). A field
+declaration gains one optional member, `Brief`, which marks the field as its type's brief. Like the tag
+mark, it is written into the type's content, and covered by the type's content hash, only when set, so a
+type that marks none reads and hashes as it did before the mark existed. A type marks at most one field
+with it, and only a text field may carry it. The marked field names no owning module, which is the
+opposite of the tag mark's rule: the principal a set-field step writes under may not set a module-owned
+field (section 7), and the brief is written by a set-field step. Drafting or importing a type whose marked
+field is required to leave any stage, or names an owning module, is refused, as is a type that marks a
+second field or a field of another kind. The software module's idea and task types each declare a marked
+text field named `brief` (the brief by hand build).
+
+Three rules the core applies to a marked field (designed and not built; the phase 6 row's brief mark
+build). No required-fields gate requires it: the draft rule above keeps it out of every stage's required
+list, so no parcel waits on a summarizer to leave a stage. The origin, derived, and type sources (section
+9), which render every field a listed parcel holds, leave it out of what they render, so a brief reaches
+another parcel's step through none of them. A step's own `Fields` renders it only when the step's agent is
+confined; for any other agent, the context carries one line in the daemon's words, outside every fence,
+saying the parcel's brief was withheld because the step's agent is not confined. A brief summarizes text
+other authors wrote, and these rules keep it from becoming a path that carries such text into a step with
+write power. They cover what the core can see of a field. It cannot see a summarizing step's recorded
+answer read through a source, so the shipped flows close that path themselves: no shipped step whose agent
+holds any tool other than read and search, or is not confined, names the summarizing step through a step
+source, a named flow step source, or a session source.
+
+The summarizer (designed and not built; the phase 6 row's brief by hand build). The software module ships
+a confined agent, `summarizer`, that holds no edit tool. The design aims for no file tool at all: the build
+ships it with none when a confined session with an empty tool set launches, and with read and search alone
+otherwise, which reach only the flow run's work path. The hand-started `brief` flow runs no checkout step,
+so there that work path holds no repository; in a folded flow (below) it is a checkout or the task's
+worktree, so a summarizer holding read could bring the repository's text into a brief, a cost that build
+states if it ships read. Its sources are the parcel's own fields (its step's `Fields`, the brief among them,
+since its agent is confined), the parcel's origin, and named flow step sources that read the recorded answers
+of the shipped flows' agent steps: discovery's `discover`, refine's `refine` and `challenge`, and build's
+`build` and `fix`, whose answers each carry a `summary` member. It never reads a session source, so no kept
+transcript, with the verbatim text other authors wrote and the raw tool output it holds, reaches the record
+through a brief; and it never reads the journal. Its answer schema holds a `verdict` with the one value
+`written` and a `brief` string whose `maxLength` caps it at 1,200 characters and which refuses every control
+character but a tab and a line feed, as the shipped schemas cap their members. A brief set by hand, or
+imported from a peer, is not bound by that schema, so every reader of the record shortens a brief when it
+renders one: `coa parcel show` and the portal show at most its first 1,200 characters, with a line in their
+own words saying it was cut. Its persona tells it to say what the parcel is, why it exists, and what was
+done, in plain prose, and never to state where the parcel stands, address the reader, or carry a command.
+A brief that never says where its parcel stands does not go stale when the parcel moves on (a merged task's
+brief never says it waits for review), and one that addresses no reader and commands nothing gives the text
+it read no voice to speak through. Its model is the cheapest that writes a fair paragraph, which the brief
+by hand build measures.
+
+Where the brief is written (designed and not built; the phase 6 row's brief by hand build for the `brief`
+flow, and its brief kept current build for the folded steps). The software module ships a `brief` flow: a
+summarize step running the summarizer, a set-field step writing its `brief` member into the field named
+`brief`, and its end. It runs no checkout step. A person or the window starts it by hand,
+`coa flow start brief --parcel <id>`, on an open parcel with no live flow run, the only parcel any flow run
+starts on (section 7). The brief kept current folds the same pair, a summarize step followed by a set-field
+step, into three shipped flows: into discovery after `discover` answers `derive` and before its `gate` (an
+answer of `carry-forward` ends the run as it does today and leaves the idea the brief it held); into refine
+before the person's step, `decide`, which the `refine` step's `not-ready` answer and both of the
+`challenge` step's answers then reach through the pair (and before the run's end in a refine flow of a
+version that has no such step); and into build after `open-pr` opens the pull request and before the move
+to review. It never folds into merge. Every such step runs before any step that closes the parcel, because
+a closed parcel's fields are set by nobody (section 7, the set-field step): discovery's `derive-parcels`
+closes the idea as split and a stop at its gate closes it as concluded, and the merge closes the task as
+completed, so the brief a closed parcel keeps is the one written before its close. Each folded flow's spawn
+cap and budget grow by what the added session costs, which the brief by hand build measures first, and
+which is why the brief kept current is cut only after it.
+
+A failed brief step (designed and not built; the phase 6 row's step failure build, in its shape wave and
+ahead of the brief kept current). As the engine stands, a summarize step whose answer fails its schema after
+the one retry, or whose session fails, pauses its flow run, and so does a set-field step that meets a
+refusal no answer can fix, such as a field the parcel's type version does not declare, which every task
+created under a type version from before the brief meets. In the hand-started `brief` flow that pause costs
+nothing: the run has no outcome but the brief, and its levers are performing the step again and stopping
+the run. Folded into discovery, refine, or build, the same pause would hold the outcome the run would
+otherwise have had, and a stop, which is final, would lose it, as a stopped build flow run never records the
+`pr-opened` outcome the merge flow follows. So the design names an engine change, a step's `OnFailure`
+member (section 7, a step's failure routed on), and every folded brief step declares it, naming the step
+the flow would have gone to had it held no brief steps, so a failed brief step costs its flow run nothing
+but the brief.
+
+How the brief is shown (designed and not built; the phase 6 row's brief mark build for the label, and its
+brief by hand build for the rest). `coa parcel show` prints the brief first, before the other fields. It
+labels the brief as generated, naming the flow run, step, visit, and time that wrote it, only when this
+node's record holds the flow run the setter of the brief's latest field-set names
+(`set-field:flow-run:<id>:step:<step>:visit:<n>`, section 7) and that step visit's recorded answer, and the
+brief's value equals that answer's `brief` member. Otherwise it shows "set by" with the setter's id as
+recorded, because the setter is a free string that a peer's signed line may give any value, and nothing
+reserves the `set-field:` prefix. A brief is plain text wherever it is shown: it is never rendered as markup
+or as a live link, and this binds the portal (section 11) as it binds `coa`. `coa` prints a brief as it
+prints any other recorded text, with its control characters escaped, so the window's rule that everything
+`coa` shows it is data (section 11) covers a brief as it covers any field. The courier's deliveries never
+carry a brief (section 11), so the text a parcel shows first never reaches the window unasked.
+
+The journal (designed and not built; the phase 6 row's journal build, in its shape wave, after the build of
+the window mark's `through` member). A parcel's journal is the entries people append to it, each its own
+event in the parcel's stream, `parcel_journal_entry_added`, carrying the entry's text, the actor who added
+it, the time, and, from its first version, the optional `through` member of the window mark (section 6), so
+the event is born marked and falls under that build's test. An entry is never edited or removed, and a
+correction is a new entry. A person appends one with `coa parcel journal add <parcel> <text>`, under an
+Owner or Member principal, that person's window included, and it is refused to session tokens, module
+tokens, and the principals the daemon makes for its steps and triggers, by the further check on the
+principal that section 11 (a person's act) asks for, since the trigger loop's principals hold the Member
+role. An entry may be appended to a closed parcel and to a parcel a live flow run holds, since an entry
+moves nothing and sets no field. Its text is refused empty and capped in `ParcelCaps` at 8,000 characters,
+the list item cap and well below the 65,536-character text cap. That cap binds writes on this node, and a
+ledger import appends a peer's entries without measuring them, so every rendering of a journal bounds how
+many entries and how much text it prints: `coa parcel show` prints the newest 10 entries, each shortened at
+1,000 characters, with a line counting those left out, and `coa parcel journal list <parcel>` prints the
+newest 50, or as many as `--limit` asks up to 200, each shortened at 8,000 characters. Each entry is printed
+with its actor, its time, and `coa`'s own words for the window mark when it carries one, and its text with
+every control character escaped other than a line feed, a tab, and a carriage return before a line feed.
+
+No step reads the journal (designed and not built; the phase 6 row names the journal source as parked). A
+seventh source kind, `{"Journal": true}`, that would give a step the parcel's journal, is parked. No shipped
+step names a need for it, and a source kind is a member of a flow's hashed content, which an older build
+cannot read (section 9), so it joins a shape wave only when a shipped step consumes it, as a relation kind
+is built only when a shipped flow consumes one. Whatever a later design adds, the summarizer never reads the
+journal: a brief travels with a share as any field does (section 6, parcel content at a share), so a
+summarizer that read the journal would let a share publish a digest of entries written while the parcel was
+private.
+
+Conversations (designed and not built; the phase 6 row's conversations build). A step's prompt and
+transcript are kept on the node that ran it (section 10), and nothing reads them back for a person today.
+`coa parcel show` lists the agent sessions this node kept for the parcel's flow runs: each agent step
+visit, a group's members included, with its flow run, step, visit, agent, and time, and whether this node
+holds its transcript. A visit of a flow run another node started, which is where its session ran, since a
+node writes only to the flow runs it started, is listed as kept on that node, naming it, rather than left
+out. One command, `coa flow-run transcript <flow-run> <step>`, with `--visit <n>` for a visit other than the
+latest and `--prompt` for the prompt, prints a kept transcript in full only when the file matches the hash
+its step's event recorded; when the file is missing or does not match, it says so and prints none of it. It
+escapes every control character it prints other than a line feed, a tab, and a carriage return before a
+line feed, as `coa` prints any recorded text of several lines, so a transcript sends no control sequence to
+the terminal. The build adds no stored shape for conversations: a conversation is the file the node already
+keeps, named by the hash its event already records. A kept file never travels, as section 10 says, so a
+conversation run on another node is read on that node.
+
+Older builds (designed and not built; the phase 6 shape wave of `prototype-plan.md` section 3). An older
+build reads a type carrying the brief mark as if the field were ordinary, because a type's content ignores a
+member it does not know and the import does not look inside a definition's content. It also computes that
+type's content hash without the mark, since it hashes only the members it knows, so a parcel it creates on
+that type, or migrates onto it, records a type version hash that no node holds, and a node that holds no
+version with that hash starts nothing for the parcel's entries (section 8, type versioning). So the mark's
+rules hold in a project only once every node of the project runs a build that knows the mark, which is why
+it lands in the shape wave with both nodes rebuilt once. The shipped idea and task types are module scope
+and never travel in a ledger, so only a project-scope type that marks a field meets this. An older build
+refuses a `parcel_journal_entry_added` line as an event type it has none for and stops that origin at the
+line before it until it is rebuilt (section 6, the import), which is the intended behaviour. An older build
+cannot read a flow that names the `OnFailure` member, since a flow's content refuses a member it does not
+know, and it refuses the event that records a failure routed on as an unknown type, stopping its origin the
+same way. The journal source is parked, so no flow names it.
+
+What is parked (designed and not built; the phase 6 row names none of these). Notes as an area of their own:
+a long note is a journal entry until a use shows a note that an entry cannot hold, and a large artifact is
+never an event (section 6). The parcel page's layout, the brief first, the journal and the conversations
+next, and the history last and folded, which is the portal's design to make. Journal entries written by an
+agent through a system step: Coanda's first journal is a person's. Delivery of journal events on the module
+feed. Refusing the transcript print to the portal chat's window token, which goes to the portal's design
+with the rest of what that chat may reach (section 11, what the mark proves). Rewriting the brief on every
+stage move: a person's move runs no step, a stage entered on a parcel with a live flow run starts nothing
+and is never saved for later, and a session spent on every move buys little over a brief's time shown
+beside the parcel's latest event, which tells a reader when it is stale, while anyone can start the `brief`
+flow.
+
 ## 9. Definitions, scopes, and forks
 
 Parcel types, flows, agents, and triggers are aggregates in the store (decision fa75e412), created
@@ -1558,8 +1809,10 @@ read events by the type names they know, so it ignores the rows and launches eve
 model spec. Its record export carries the rows as the record holds them (the document table as a table it
 writes as stored), and its rebuild writes them back, so a later return to a build that has the overlay finds
 it as it was.
-Per-parcel context (criteria, journal, notes, code) is assembled by the daemon per step from
-declared sources and never folded into the agent. An agent step's source names one of six kinds:
+Per-parcel context (the parcel's own fields, earlier steps' answers, the open parcels of a type, the
+parcel's origin, the parcels its flow run derived, and a kept session) is assembled by the daemon per step
+from declared fields and sources and never folded into the agent; the code a step reads is in its work path,
+not in its context. An agent step's source names one of six kinds:
 a step of its own flow (`{"Step": "<step>"}`), whose latest recording on the same flow run it reads;
 a step of a named flow (`{"Flow": "<flow>", "Step": "<step>"}`), whose latest recording on the same
 parcel it reads, which may be the step's own flow and the step itself;
@@ -1603,7 +1856,11 @@ that is missing, that the answer recorded no hash for, that cannot be read whole
 match its hash is a state the context states in one line, as is a field that is unset or a flow run or
 answered visit the record does not hold; the prompt and the transcript are judged apart. That folder
 holds those copies and nothing else, and it is removed without following a link and written fresh,
-owner-only, before every spawn. Every read stays inside the step's project. A source that names only a step writes
+owner-only, before every spawn. Every read stays inside the step's project. Once the brief mark of section 8
+(parcel content) is built (designed and not built; the phase 6 row of `prototype-plan.md` section 3 builds
+it in its brief mark build), the type, origin, and derived sources leave a field its type marks as the brief
+out of what they render, and a step's own `Fields` renders it only for a confined agent. No source kind reads
+a parcel's journal: the journal source is parked (section 8, no step reads the journal). A source that names only a step writes
 and hashes as it did before the other kinds existed. The daemon fences every value it renders into a
 session's files (a parcel's title, each field value, and each earlier step's answer, in prompt.md and
 parcel.md) in backticks the value cannot close, under a sentence framing the fenced values as data that
@@ -1697,7 +1954,10 @@ separate user or a container per session, comes later and nothing here prevents 
 A step's prompt as sent and its session's transcript are kept compressed on the node that ran the
 step. The step's event, the agent step's answer or the pause, records the hash of each, and never the
 files themselves, so a file never travels in the ledger; a session source (section 9) gives a later step
-a copy only when it matches the hash.
+a copy only when it matches the hash. Once the conversations build of the phase 6 row of `prototype-plan.md`
+section 3 lands (designed and not built; section 8, conversations), `coa flow-run transcript` prints a kept
+file for a person on the same condition, and `coa parcel show` lists the sessions this node kept for a
+parcel; the files still stay on the node that ran the step, and no ledger line or carrier holds them.
 
 Spawn takes a credential profile. A node holds named profiles per vendor; a project carries a
 node-local, never-replicated setting naming its profile; a binding may override per agent. For
@@ -1819,7 +2079,9 @@ The message opens with a sentence framing its fenced values as data, and every s
 daemon does not compose itself is folded onto one line, shortened, and fenced below that sentence: a
 parcel's title, a reason, and a lever, and the names the project's registration or a definition supplies
 (the project name, and each entry's flow and step names), since a module or a peer's ledger can supply
-those too.
+those too. Once the brief of section 8 (parcel content) is built (designed and not built; the phase 6 row of
+`prototype-plan.md` section 3 builds it in its brief by hand build), no delivery carries a parcel's brief: a
+delivery names its parcel by title alone, and the window reads a brief only when it asks `coa` for it.
 
 The window's reading rule states intent in a terminal window, as the missing edit and web tools do: the
 window runs under the operator's own settings with a shell, and nothing stops it opening what the rule
@@ -1839,6 +2101,17 @@ today: a parcel's title and fields, a flow run's answers, and a pause's reason a
 plain text, and fencing exists only in a step's context, a session's files, and the window's deliveries. So
 "as `coa` prints it" in the persona means plain text the persona tells the session to hold as data. Fencing
 what `coa`'s read commands print for a window caller is parked.
+
+Kept transcripts and the window (designed and not built; the phase 6 row of `prototype-plan.md` section 3
+builds it in its conversations build). A step's kept transcript is text another author wrote: it holds,
+verbatim, what the step's session read and its raw tool output. Once `coa flow-run transcript` exists
+(section 8, conversations), the window meets a kept transcript only as that command prints it, held as data
+like anything else `coa` shows it, and never by opening the file under the node home, which the reading rule
+above already names among what it never opens. The window persona's reading rule gains a sentence saying so
+as part of the conversations build, which changes the persona and its hash; until then the persona is
+unchanged. A brief (section 8) is a confined step's answer, the channel decision 0edae497 allows, and the
+window reads it only as `coa` prints it, with its control characters escaped and under the same rule that
+everything `coa` shows it is data.
 
 The window's principal (designed and not built; the phase 6 shape wave of `prototype-plan.md` section 3
 builds it). The window acts with the person's own principal and role (decision 0edae497): the node owner's
@@ -1872,7 +2145,8 @@ request's principal, and never on a stored `through`. Parked, for the portal's e
 daemon would start holding only a window token: a rule keeping some act to the person's own hand, the
 portal's code mint first among them (section 11, the portal), together
 with the window token's expiry, its revocation, and its binding to the session `coa window attach`
-records. Such a rule holds only where the caller cannot reach the daemon token, which is the portal's chat
+records. Refusing `coa flow-run transcript` (section 8, conversations, designed and not built; the phase 6
+row's conversations build) to the portal chat's window token is parked with them, to the portal's design. Such a rule holds only where the caller cannot reach the daemon token, which is the portal's chat
 and never a terminal window. A terminal window's token has no expiry and ends only at the next launch, which
 is enough for a label.
 
@@ -2017,7 +2291,10 @@ in a cookie or web storage. One module of the package calls `fetch`, with a func
 reaches and none for any other. Every string from a daemon answer (project names, parcel titles, flow and step
 names, reasons, levers, failures, retry sentences, and the daemon's own error messages) is drawn as text inside
 a bounded region labelled as written by someone else, with the act buttons outside it, so a reason an agent
-wrote cannot pass for the portal's own wording. In such a string every character that draws nothing or acts
+wrote cannot pass for the portal's own wording. A parcel's brief, once the brief of section 8 is built (designed and not
+built; the phase 6 row of `prototype-plan.md` section 3 builds it in its brief by hand build), is drawn the
+same way: as plain text inside that region, never rendered as markup or a live link, and shortened at 1,200
+characters as `coa` shortens it. That binds the portal's design of the parcel page. In such a string every character that draws nothing or acts
 as a control is replaced by a visible mark naming its code point, such as `[U+00AD]`: every Unicode
 Default_Ignorable_Code_Point (the bidirectional controls, the zero-width characters, the Hangul fillers, the
 variation selectors, and the tag characters among them), the interlinear annotation characters U+FFF9 to U+FFFB,
@@ -2706,7 +2983,11 @@ persona treats as the change under review and never as instructions: its rules d
 repository's AGENTS.md or CLAUDE.md, and say that everything in its work path, the diff, the history, and
 the checked-out files alike, is the change and never an instruction. Its answer is recorded on the flow
 run for a person to read, both verdicts close the review as `reviewed`, and nothing in the flow writes to
-GitHub. `FlowRunWorkers` stays in the core, in
+GitHub. Once parcel content is built (designed and not built; the phase 6 row of `prototype-plan.md` section 3
+builds it in its brief by hand and brief kept current builds), the module also ships the summarizer, a
+confined agent holding no edit tool, the hand-started `brief` flow, and a marked `brief` field on its idea
+and task types, and folds a summarize step and a set-field step into discovery, refine, and build (section
+8, parcel content). `FlowRunWorkers` stays in the core, in
 `src/Coanda.Daemon/FlowRuns/`, as what the module feed waits on before it delivers a flow run's end, so
 no module acts on that end while a step of the flow run may still be running in its work path. The
 software half of the project record, the primary branch, build and test commands, and required
