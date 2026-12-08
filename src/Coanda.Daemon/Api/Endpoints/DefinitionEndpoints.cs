@@ -31,7 +31,7 @@ public static class DefinitionEndpoints
                 Principal principal = RequestPrincipal.PrincipalOf(context);
                 Definition? definition = await definitions.ShowAsync(principal, project, id, cancellationToken);
                 return definition is null
-                    ? Results.NotFound(new ErrorView($"No definition {Ids.Short(id)} can govern project '{project}'."))
+                    ? Results.NotFound(new ErrorView($"No definition {Ids.Short(id)} is one that project '{project}' sees."))
                     : Results.Ok(DefinitionDetailView.From(definition, principal));
             })
             .Produces<DefinitionDetailView>()

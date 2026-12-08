@@ -20,7 +20,7 @@ namespace Coanda.Tests.Daemon;
 
 /// <summary>
 /// A person drafts, publishes, and retires a parcel type, a flow, or an agent through the loopback API,
-/// and lists every definition that can govern a project, of every status, to find the one to act on.
+/// and lists every definition a project sees, of every status, to find the one to act on.
 /// </summary>
 public sealed class DefinitionApiTests
 {
@@ -268,7 +268,7 @@ public sealed class DefinitionApiTests
         Assert.Equal(AgentDefinition.CanonicalJson(ownerAgent), shown.Content);
         DomainException notHere = await Assert.ThrowsAsync<DomainException>(
             () => client.GetAsync<DefinitionDetailView>($"/definitions/{elsewhere.Id}?project={Project}", None));
-        Assert.Equal($"No definition {Ids.Short(elsewhere.Id)} can govern project '{Project}'.", notHere.Message);
+        Assert.Equal($"No definition {Ids.Short(elsewhere.Id)} is one that project '{Project}' sees.", notHere.Message);
         await daemon.StopAsync(None);
     }
 

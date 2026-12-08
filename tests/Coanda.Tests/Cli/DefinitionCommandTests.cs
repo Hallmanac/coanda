@@ -10,7 +10,7 @@ using Coanda.Tests.Daemon;
 namespace Coanda.Tests.Cli;
 
 /// <summary>
-/// <c>coa definition</c> drafts a definition from a file, lists and shows what can govern a project, and
+/// <c>coa definition</c> drafts a definition from a file, lists and shows the definitions a project sees, and
 /// publishes and retires one by its full or short id; a refusal is the daemon's rule, printed with exit code 2.
 /// </summary>
 public sealed partial class DefinitionCommandTests
