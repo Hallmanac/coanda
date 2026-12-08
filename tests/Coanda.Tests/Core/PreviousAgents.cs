@@ -103,6 +103,53 @@ public static class PreviousAgents
         "It normally holds a checkout of the project's own repository at its primary branch, but none is made when the project has no single repository to check out. ",
         "It normally holds a checkout of the project's own repository at its primary branch. In a project with several repositories it holds instead one folder per repository, named after it, beside its .coanda folder, each a checkout of that repository's primary branch, and a folder's AGENTS.md and CLAUDE.md govern only work in that folder's repository. ");
 
+    /// <summary>The sentences the discovery agent's output gained when an entry it proposes could name its task's repository.</summary>
+    private const string ReposOutput =
+        "An entry may also hold a \"repos\" field: an array holding the name of the one repository its task works in, such as [\"api\"]. "
+        + "When your work path holds one folder per repository, give every entry a \"repos\" field naming the repository its task works in, "
+        + "spelled exactly as that repository's folder is named, and when an idea needs work in several repositories, propose one task for each; "
+        + "otherwise leave \"repos\" out. ";
+
+    /// <summary>
+    /// The discovery agent as main shipped it before an entry of its <c>parcels</c> could name its task's repository:
+    /// its output without the sentences describing the entry's <c>repos</c> member, and its schema content without that member.
+    /// </summary>
+    public static AgentDefinition DiscoveryBeforeRepos
+    {
+        get
+        {
+            AgentDefinition shipped = SoftwareAgents.Discovery;
+            if (!shipped.Persona.Output.Contains(ReposOutput, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("The discovery agent's output does not describe an entry's repos member.");
+            }
+
+            return shipped with
+            {
+                Persona = shipped.Persona with { Output = shipped.Persona.Output.Replace(ReposOutput, string.Empty, StringComparison.Ordinal) },
+                AnswerSchemaContent = WithoutEntryMember(shipped, "repos"),
+            };
+        }
+    }
+
+    /// <summary>The schema content of <paramref name="agent"/>, a discovery agent, without the <paramref name="member"/> of a <c>parcels</c> entry.</summary>
+    private static JsonElement WithoutEntryMember(AgentDefinition agent, string member)
+    {
+        JsonElement content = agent.AnswerSchemaContent
+            ?? throw new InvalidOperationException("The discovery agent holds no schema content.");
+        JsonNode schema = JsonNode.Parse(content.GetRawText())
+            ?? throw new InvalidOperationException("The discovery agent's schema content is null.");
+        JsonObject entry = schema["properties"]?["parcels"]?["items"]?["properties"]?.AsObject()
+            ?? throw new InvalidOperationException("The discovery schema has no parcels entry properties.");
+        if (!entry.Remove(member))
+        {
+            throw new InvalidOperationException($"The discovery schema's parcels entry has no {member} member.");
+        }
+
+        using JsonDocument without = JsonDocument.Parse(schema.ToJsonString());
+        return without.RootElement.Clone();
+    }
+
     /// <summary>
     /// The discovery agent as main shipped it before a project with several repos gave it a checkout of each,
     /// in a folder of its work path named after the repo: its rules with the sentence they carried then.
@@ -111,7 +158,7 @@ public static class PreviousAgents
     {
         get
         {
-            AgentDefinition shipped = SoftwareAgents.Discovery;
+            AgentDefinition shipped = DiscoveryBeforeRepos;
             if (!shipped.Persona.Rules.Contains(SeveralReposWording.Now, StringComparison.Ordinal))
             {
                 throw new InvalidOperationException("The discovery agent's rules do not describe a folder per repo.");
@@ -136,23 +183,11 @@ public static class PreviousAgents
     {
         get
         {
-            JsonElement shipped = SoftwareAgents.Discovery.AnswerSchemaContent
-                ?? throw new InvalidOperationException("The shipped discovery agent holds no schema content.");
-            JsonNode schema = JsonNode.Parse(shipped.GetRawText())
-                ?? throw new InvalidOperationException("The shipped discovery agent's schema content is null.");
-            JsonObject entry = schema["properties"]?["parcels"]?["items"]?["properties"]?.AsObject()
-                ?? throw new InvalidOperationException("The shipped discovery schema has no parcels entry properties.");
-            if (!entry.Remove("blockedBy"))
-            {
-                throw new InvalidOperationException("The shipped discovery schema's parcels entry has no blockedBy member.");
-            }
-
-            using JsonDocument before = JsonDocument.Parse(schema.ToJsonString());
             AgentDefinition discovery = DiscoveryBeforeRecord;
             return discovery with
             {
                 Persona = discovery.Persona with { Output = DiscoveryOutputBeforeBlockedBy },
-                AnswerSchemaContent = before.RootElement.Clone(),
+                AnswerSchemaContent = WithoutEntryMember(discovery, "blockedBy"),
             };
         }
     }

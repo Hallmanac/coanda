@@ -63,9 +63,10 @@ public sealed class SoftwareAgentsTests
         Assert.Equal(["Read", "Glob", "Grep"], ClaudeCodeInvocation.ToolsOf(SoftwareAgents.Challenger));
         Assert.Empty(SoftwareAgents.Challenger.Skills);
         Assert.Empty(SoftwareAgents.Challenger.McpServers);
-        // as main shipped it before a project with several repos gave it a folder per repo, before its context listed the project's decisions and lessons, before an entry it proposes named its blockers, before each task it proposes carried its fields,
+        // as main shipped it before an entry it proposes named its task's repository, before a project with several repos gave it a folder per repo, before its context listed the project's decisions and lessons, before an entry it proposes named its blockers, before each task it proposes carried its fields,
         // first confined, before its persona described the checkout, and before that, unconfined with the web tool, as
         // every node's earlier module version holds it
+        Assert.Equal("7d2843d73732d3b8", PreviousAgents.DiscoveryBeforeRepos.Hash);
         Assert.Equal("505c30ceb6b89752", PreviousAgents.DiscoveryBeforeSeveralRepos.Hash);
         Assert.Equal("10b228acb4a3fd65", PreviousAgents.DiscoveryBeforeRecord.Hash);
         Assert.Equal("89634f3eeb3d4b31", PreviousAgents.DiscoveryBeforeBlockedBy.Hash);
@@ -422,7 +423,7 @@ public sealed class SoftwareAgentsTests
     [InlineData("reviewer-adversarial", "4ff7ac20b180df0d", "a05d63d65709b916", "282d8d44b1c51255")]
     [InlineData("reviewer-conformance", "9f867144783e855c", "be473f662ee5093e", "71a385135f95cdac")]
     [InlineData("fix", "4ca4afe60ac4e100", "6052573ca3d9be35", "0baad9fa364f3d0a")]
-    [InlineData("discovery", "e99e12f13d399792", "a22ef13e3dcd2ab0", "7d2843d73732d3b8")]
+    [InlineData("discovery", "e99e12f13d399792", "a22ef13e3dcd2ab0", "d49367b45706d281")]
     public void Each_agent_hashes_as_before_without_its_schema_content_and_anew_with_it(string agent, string before, string after, string now)
     {
         AgentDefinition shipped = SoftwareAgents.All.Single(a => a.Name == agent);
@@ -585,6 +586,38 @@ public sealed class SoftwareAgentsTests
         Assert.Contains("earlier", output, StringComparison.Ordinal);
         AgentPersona persona = SoftwareAgents.Discovery.Persona;
         Assert.Contains("refused", string.Join(' ', persona.Role, persona.Purpose, persona.Output, persona.Rules, persona.Prohibitions), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_discovery_agents_answer_may_name_one_repository_for_each_task_and_its_output_says_when_to()
+    {
+        AnswerSchema schema = SoftwareAgents.Discovery.ResolveAnswerSchema();
+        bool AcceptsRepos(string repos) => AnswerValidator.Validate(
+            schema, $$"""{"verdict":"derive","parcels":[{"type":"task","title":"One",{{Fields}}{{repos}}}]}""").IsValid;
+
+        // an entry names the one repository its task works in, as an array holding one name, or leaves the member out
+        Assert.True(AcceptsRepos(string.Empty));
+        Assert.True(AcceptsRepos(""","repos":["api"]"""));
+        Assert.False(AcceptsRepos(""","repos":["api","web"]"""));
+        Assert.False(AcceptsRepos(""","repos":["api","api"]"""));
+        Assert.False(AcceptsRepos(""","repos":[]"""));
+        Assert.False(AcceptsRepos(""","repos":[""]"""));
+        Assert.False(AcceptsRepos(""","repos":null"""));
+        Assert.False(AcceptsRepos(",\"repos\":\"api\""));
+        Assert.False(AcceptsRepos(""","repos":[1]"""));
+        Assert.False(AcceptsRepos(""","repos":{"items":["api"]}"""));
+        // the repository still never travels inside fields, which the core refuses to the derive step
+        Assert.False(AnswerValidator.Validate(
+            schema,
+            """{"verdict":"derive","parcels":[{"type":"task","title":"One","fields":{"objective":{"text":"One outcome."},"criteria":{"items":["Checkable."]},"non-goals":{"items":["Not this."]},"repos":{"items":["api"]}}}]}""").IsValid);
+
+        // the output names the member, when to give it, and when to leave it out
+        string output = SoftwareAgents.Discovery.Persona.Output;
+        Assert.Contains("\"repos\"", output, StringComparison.Ordinal);
+        Assert.Contains("the name of the one repository its task works in", output, StringComparison.Ordinal);
+        Assert.Contains("When your work path holds one folder per repository, give every entry a \"repos\" field", output, StringComparison.Ordinal);
+        Assert.Contains("spelled exactly as that repository's folder is named", output, StringComparison.Ordinal);
+        Assert.Contains("otherwise leave \"repos\" out", output, StringComparison.Ordinal);
     }
 
     [Fact]
