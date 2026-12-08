@@ -1,10 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    The evals module: the evaluation parcel type, the judge agent, and the judge flow, and no code. It has no
-    class of its own; the executable composes it as the SDK's stock module built from the directory the build
-    copies its manifest and definitions to. It references the module SDK and no other Coanda project, which a
-    test over this file holds, so it builds as any module does.
+    The evals module: the evaluation parcel type, the judge agent, the judge flow, and the judge-on-end trigger,
+    which creates an evaluation of a build flow run's build step when that flow run ends and starts the judge flow
+    on it, and no code. It has no class of its own; the executable composes it as the SDK's stock module built from
+    the directory the build copies its manifest and definitions to. It references the module SDK and no other
+    Coanda project, which a test over this file holds, so it builds as any module does. Its README.md says what
+    the trigger costs a project the module is on for.
   -->
   <PropertyGroup>
     <RootNamespace>Coanda.Modules.Evals</RootNamespace>
@@ -16,8 +18,8 @@
 
   <ItemGroup>
     <!--
-      The module's manifest and its definitions folder, one JSON file per type, agent, and flow. They are
-      copied to modules/evals/ beside the assembly of whatever builds on this project, the daemon's among
+      The module's manifest and its definitions folder, one JSON file per type, agent, flow, and trigger. They
+      are copied to modules/evals/ beside the assembly of whatever builds on this project, the daemon's among
       them, which reads them there at start and imports the definitions in module scope.
     -->
     <None Include="module.json" CopyToOutputDirectory="PreserveNewest" Link="modules/evals/module.json" />
