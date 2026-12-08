@@ -611,14 +611,17 @@ public sealed class TriggerLoop(
     /// (<see cref="ClosedAsync"/>). An entry handled again once its last blocker has released it
     /// starts the flow, as the same principal a start at the entry would have used, unless the parcel
     /// is closed, holds a live flow run, or has moved since the entry; it no longer waits either way.
-    /// An entry the parcel has migrated since (<see cref="MigratedSinceAsync"/>) or moved since (<see cref="MovedSinceAsync"/>),
-    /// whether it waits or the loop reads it late, starts nothing and no longer waits: a creation or a move the loop reads
-    /// only after a later move never starts the flow its stage binds at the stage the parcel has since left.
+    /// An entry the parcel has migrated or moved since (<see cref="SinceEntryAsync"/>), whether it waits or the loop reads it
+    /// late, starts nothing and no longer waits: a creation or a move the loop reads only after a later move never starts the
+    /// flow its stage binds at the stage the parcel has since left. The start itself reads the parcel again in the write that
+    /// records it (<see cref="FlowRunService.StartForEntryAsync"/>), so a move that lands while the loop weighs the entry
+    /// starts nothing for it either.
     /// </summary>
     private async Task EnteredAsync(StageEntry entry, CancellationToken cancellationToken)
     {
         (string project, Guid parcelId, string stage) = (entry.Project, entry.ParcelId, entry.Stage);
-        if (await MigratedSinceAsync(project, parcelId, entry.Version, cancellationToken))
+        EntrySince since = await SinceEntryAsync(project, parcelId, entry.Version, cancellationToken);
+        if (since is EntrySince.Migrated)
         {
             await StopWaitingAsync(project, parcelId, entry.Version, cancellationToken);
             logger.LogInformation(
@@ -627,7 +630,7 @@ public sealed class TriggerLoop(
             return;
         }
 
-        if (await MovedSinceAsync(project, parcelId, entry.Version, cancellationToken))
+        if (since is EntrySince.Moved)
         {
             await StopWaitingAsync(project, parcelId, entry.Version, cancellationToken);
             logger.LogInformation(
@@ -702,7 +705,7 @@ public sealed class TriggerLoop(
         string cause = $"binding {type.Name}/{binding.Stage}";
         if (!await IsWaitingAsync(project, parcelId, entry.Version, cancellationToken))
         {
-            await StartAsync(principal, project, parcelId, binding.Flow, cause, cancellationToken);
+            await StartForEntryAsync(principal, entry, binding.Flow, cause, cancellationToken);
             return;
         }
 
@@ -722,7 +725,7 @@ public sealed class TriggerLoop(
                 await starting(new WaitedEntryStart(project, parcelId, binding.Flow), cancellationToken);
             }
 
-            await StartAsync(principal, project, parcelId, binding.Flow, cause, cancellationToken);
+            await StartForEntryAsync(principal, entry, binding.Flow, cause, cancellationToken);
         }
         catch (DomainException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -916,26 +919,39 @@ public sealed class TriggerLoop(
         };
     }
 
-    /// <summary>
-    /// Whether the parcel recorded a move after its entry at <paramref name="version"/>. The parcel has left the stage that
-    /// entry entered, so the flow bound there starts nothing for it, and the later move is an entry of its own.
-    /// </summary>
-    private async Task<bool> MovedSinceAsync(string project, Guid parcelId, long version, CancellationToken cancellationToken)
+    /// <summary>What the parcel recorded after its entry into a stage that keeps the entry from starting anything.</summary>
+    private enum EntrySince
     {
-        await using IQuerySession session = store.QuerySession(project);
-        IReadOnlyList<IEvent> events = await session.Events.FetchStreamAsync(parcelId, token: cancellationToken);
-        return events.Any(e => e.Version > version && e.Data is ParcelMoved);
+        /// <summary>Neither a migration nor a move: the entry is weighed on.</summary>
+        Kept,
+
+        /// <summary>
+        /// A migration: the entry was made under the version the parcel left, whose binding no longer governs the parcel.
+        /// </summary>
+        Migrated,
+
+        /// <summary>
+        /// A move: the parcel has left the stage the entry entered, so the flow bound there starts nothing for it, and
+        /// the later move is an entry of its own.
+        /// </summary>
+        Moved,
     }
 
     /// <summary>
-    /// Whether the parcel recorded a migration after its entry at <paramref name="version"/>. Such an entry was made under
-    /// the version the parcel left, whose binding no longer governs the parcel, so it starts nothing.
+    /// Whether the parcel recorded a migration or a move after its entry at <paramref name="version"/>, read from one fetch
+    /// of its stream; a migration is named first when it recorded both.
     /// </summary>
-    private async Task<bool> MigratedSinceAsync(string project, Guid parcelId, long version, CancellationToken cancellationToken)
+    private async Task<EntrySince> SinceEntryAsync(string project, Guid parcelId, long version, CancellationToken cancellationToken)
     {
         await using IQuerySession session = store.QuerySession(project);
         IReadOnlyList<IEvent> events = await session.Events.FetchStreamAsync(parcelId, token: cancellationToken);
-        return events.Any(e => e.Version > version && e.Data is ParcelMigrated);
+        IEvent[] later = [.. events.Where(e => e.Version > version)];
+        return later switch
+        {
+            _ when later.Any(e => e.Data is ParcelMigrated) => EntrySince.Migrated,
+            _ when later.Any(e => e.Data is ParcelMoved) => EntrySince.Moved,
+            _ => EntrySince.Kept,
+        };
     }
 
     /// <summary>Keeps the parcel's entry waiting for its blockers, unless it already waits.</summary>
@@ -2508,6 +2524,26 @@ public sealed class TriggerLoop(
         IReadOnlyList<Guid> BlockedBy,
         bool Own,
         long Sequence);
+
+    /// <summary>
+    /// Starts the flow run for the parcel's stage entry and hands it to the runner, or starts nothing when the write that would
+    /// record it finds the parcel has moved or migrated since the entry.
+    /// </summary>
+    private async Task StartForEntryAsync(Principal principal, StageEntry entry, string flow, string cause, CancellationToken cancellationToken)
+    {
+        if (await flowRuns.StartForEntryAsync(principal, entry.Project, entry.ParcelId, flow, entry.Version, cancellationToken) is not { } flowRun)
+        {
+            logger.LogInformation(
+                "Parcel {Parcel} in project {Project} entered '{Stage}', but it moved or migrated while the {Cause} was being weighed, so flow '{Flow}' starts nothing for that entry.",
+                Ids.Short(entry.ParcelId), entry.Project, entry.Stage, cause, flow);
+            return;
+        }
+
+        logger.LogInformation(
+            "The {Cause} started flow run {FlowRun} of '{Flow}' on parcel {Parcel} in project {Project}.",
+            cause, Ids.Short(flowRun.Id), flow, Ids.Short(entry.ParcelId), entry.Project);
+        _ = advancer.RequestAdvance(entry.Project, flowRun.Id);
+    }
 
     /// <summary>Starts the flow run through the flow run service and hands it to the runner, as the start endpoint does.</summary>
     private async Task StartAsync(Principal principal, string project, Guid parcelId, string flow, string cause, CancellationToken cancellationToken)
