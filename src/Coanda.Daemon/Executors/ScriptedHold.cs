@@ -33,22 +33,49 @@ public sealed class ScriptedHold
         }
     }
 
+    /// <summary>How many waits for a count of waiting collects (<see cref="WaitingAsync"/>) are still set.</summary>
+    internal int Watching
+    {
+        get
+        {
+            lock (gate)
+            {
+                return watches.Count;
+            }
+        }
+    }
+
     /// <summary>Lets every collect waiting on the hold, and every later one of its agent, answer.</summary>
     public void Release() => released.TrySetResult();
 
-    /// <summary>Completes once at least <paramref name="count"/> collects are waiting on the hold at the same time.</summary>
-    public Task WaitingAsync(int count)
+    /// <summary>
+    /// Completes once at least <paramref name="count"/> collects are waiting on the hold at the same time. Cancelling
+    /// <paramref name="cancellationToken"/> first cancels the returned task and drops the watch it set.
+    /// </summary>
+    public async Task WaitingAsync(int count, CancellationToken cancellationToken)
     {
+        TaskCompletionSource reached;
         lock (gate)
         {
             if (waiting.Count >= count)
             {
-                return Task.CompletedTask;
+                return;
             }
 
-            var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             watches.Add((count, reached));
-            return reached.Task;
+        }
+
+        try
+        {
+            await reached.Task.WaitAsync(cancellationToken);
+        }
+        finally
+        {
+            lock (gate)
+            {
+                watches.Remove((count, reached));
+            }
         }
     }
 
