@@ -1,0 +1,128 @@
+{
+  "Name": "judge",
+  "Accepts": [
+    "evaluation"
+  ],
+  "Outcome": "scored",
+  "Budget": 5,
+  "SpawnCap": 2,
+  "Steps": [
+    {
+      "Name": "judge",
+      "Agent": "judge",
+      "AnswerSchema": "judge",
+      "SystemStep": null,
+      "Arguments": {},
+      "Transitions": [
+        {
+          "Field": "verdict",
+          "Value": "scored",
+          "VisitCap": 2,
+          "Target": "keep-score"
+        },
+        {
+          "Field": "verdict",
+          "Value": "unscorable",
+          "VisitCap": 2,
+          "Target": "keep-reason"
+        }
+      ],
+      "Fields": [
+        "flow-run",
+        "step"
+      ],
+      "Sources": [
+        {
+          "Session": {
+            "FlowRunField": "flow-run",
+            "StepField": "step"
+          }
+        }
+      ]
+    },
+    {
+      "Name": "keep-score",
+      "Agent": null,
+      "AnswerSchema": null,
+      "SystemStep": "set-field",
+      "Arguments": {
+        "from": "judge",
+        "member": "score",
+        "field": "score"
+      },
+      "Transitions": [
+        {
+          "Field": "verdict",
+          "Value": "done",
+          "VisitCap": 2,
+          "Target": "keep-rationale"
+        }
+      ],
+      "Fields": [],
+      "Sources": []
+    },
+    {
+      "Name": "keep-rationale",
+      "Agent": null,
+      "AnswerSchema": null,
+      "SystemStep": "set-field",
+      "Arguments": {
+        "from": "judge",
+        "member": "rationale",
+        "field": "rationale"
+      },
+      "Transitions": [
+        {
+          "Field": "verdict",
+          "Value": "done",
+          "VisitCap": 2,
+          "Target": "move"
+        }
+      ],
+      "Fields": [],
+      "Sources": []
+    },
+    {
+      "Name": "move",
+      "Agent": null,
+      "AnswerSchema": null,
+      "SystemStep": "move-parcel",
+      "Arguments": {
+        "stage": "scored"
+      },
+      "Transitions": [
+        {
+          "Field": "verdict",
+          "Value": "done",
+          "VisitCap": 2,
+          "Target": "end",
+          "Outcome": "scored"
+        }
+      ],
+      "Fields": [],
+      "Sources": []
+    },
+    {
+      "Name": "keep-reason",
+      "Agent": null,
+      "AnswerSchema": null,
+      "SystemStep": "set-field",
+      "Arguments": {
+        "from": "judge",
+        "member": "rationale",
+        "field": "rationale"
+      },
+      "Transitions": [
+        {
+          "Field": "verdict",
+          "Value": "done",
+          "VisitCap": 2,
+          "Target": "end",
+          "Outcome": "not-scored"
+        }
+      ],
+      "Fields": [],
+      "Sources": []
+    }
+  ]
+}

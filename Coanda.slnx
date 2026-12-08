@@ -3,6 +3,7 @@
     <Project Path="src/Coanda.Cli/Coanda.Cli.csproj" />
     <Project Path="src/Coanda.Core/Coanda.Core.csproj" />
     <Project Path="src/Coanda.Daemon/Coanda.Daemon.csproj" />
+    <Project Path="src/Coanda.Modules.Evals/Coanda.Modules.Evals.csproj" />
     <Project Path="src/Coanda.Modules.Record/Coanda.Modules.Record.csproj" />
     <Project Path="src/Coanda.Modules.Software/Coanda.Modules.Software.csproj" />
     <Project Path="src/Coanda.Sdk/Coanda.Sdk.csproj" />

@@ -1,0 +1,54 @@
+{
+  "Name": "evaluation",
+  "Stages": [
+    "open",
+    "scored",
+    "paused",
+    "closed"
+  ],
+  "EntryStages": [
+    "open"
+  ],
+  "TerminalStage": "closed",
+  "Resolutions": [
+    "withdrawn"
+  ],
+  "PausedStage": "paused",
+  "Moves": {
+    "open": [
+      "scored"
+    ]
+  },
+  "FlowBindings": [],
+  "GateBindings": [
+    {
+      "From": "open",
+      "To": "scored",
+      "Gate": "required-fields"
+    }
+  ],
+  "Fields": [
+    {
+      "Name": "flow-run",
+      "Kind": "text",
+      "RequiredToLeave": []
+    },
+    {
+      "Name": "step",
+      "Kind": "text",
+      "RequiredToLeave": []
+    },
+    {
+      "Name": "score",
+      "Kind": "text",
+      "RequiredToLeave": [
+        "open"
+      ]
+    },
+    {
+      "Name": "rationale",
+      "Kind": "text",
+      "RequiredToLeave": []
+    }
+  ]
+}

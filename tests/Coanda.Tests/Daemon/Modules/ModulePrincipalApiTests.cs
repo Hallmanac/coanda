@@ -98,8 +98,8 @@ public sealed class ModulePrincipalApiTests
 
         Assert.Equal($"A module's name is lowercase letters and digits in runs joined by single hyphens; '{name}' is not.", refused.Message);
         await using IQuerySession session = node.Services.GetRequiredService<IDocumentStore>().QuerySession(Tenants.Node);
-        // only the tokens the daemon issued the software and record modules it hosts at its start are held
-        Assert.Equal(["record", "software"], (await session.Query<ModuleTokenRecord>().ToListAsync(None)).Select(r => r.Module).Order(StringComparer.Ordinal));
+        // only the tokens the daemon issued the software, record, and evals modules it hosts at its start are held
+        Assert.Equal(["evals", "record", "software"], (await session.Query<ModuleTokenRecord>().ToListAsync(None)).Select(r => r.Module).Order(StringComparer.Ordinal));
     }
 
     [Fact]
