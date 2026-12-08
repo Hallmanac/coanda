@@ -16,3 +16,8 @@ TestResults/
 # the scripted executor so no run configuration starts a billed Claude Code session, is tracked.
 .coanda-dev/*
 !.coanda-dev/node.json
+
+# The portal package's installed dependencies and its built bundle; the dotnet build copies the bundle beside coa
+# only when portal/dist/index.html exists.
+portal/node_modules/
+portal/dist/
