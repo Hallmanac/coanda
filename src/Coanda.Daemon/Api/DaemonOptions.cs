@@ -171,6 +171,19 @@ public sealed record DaemonOptions
     internal Func<Guid, CancellationToken, Task>? FlowRunLaunchesPreparing { get; init; }
 
     /// <summary>
+    /// What the flow run advancer awaits just before it reads a flow run's status after one member of a group visit
+    /// ends while others still run, given the flow run's id; null, as <c>coa daemon run</c> leaves it, awaits nothing.
+    /// Only a test supplies it, to fail that read.
+    /// </summary>
+    internal Func<Guid, CancellationToken, Task>? FlowRunMembersReading { get; init; }
+
+    /// <summary>
+    /// What the flow run advancer awaits just before it records an agent step's answer, given the flow run's id and the
+    /// step's name; null, as <c>coa daemon run</c> leaves it, awaits nothing. Only a test supplies it, to fail that recording.
+    /// </summary>
+    internal Func<Guid, string, CancellationToken, Task>? FlowRunAnswerRecording { get; init; }
+
+    /// <summary>
     /// How long a hosted module's watch call may run before the daemon treats it as failed, cancels its token,
     /// and tries the request again on the watch retry's backoff (<see cref="Modules.ModuleWatches"/>); two
     /// minutes by default. Only a test shortens it.

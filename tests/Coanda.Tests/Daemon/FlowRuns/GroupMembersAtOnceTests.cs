@@ -84,6 +84,28 @@ public sealed class GroupMembersAtOnceTests
         ],
     };
 
+    /// <summary>A group of the two shipped reviewers that the flow run starts at; any join ends it.</summary>
+    private static Flow Pair() => new()
+    {
+        Name = "pair",
+        Accepts = [Source.Name],
+        Outcome = "alike",
+        Budget = 10m,
+        SpawnCap = 8,
+        Steps =
+        [
+            new FlowStep
+            {
+                Name = "reviews",
+                Members = [Adversarial, Conformance],
+                Join = "verdict",
+                Transitions = [On("settled", "mixed", Flow.End, outcome: "mixed"), On("settled", "alike", Flow.End)],
+            },
+            Member(Adversarial, "reviewer-adversarial"),
+            Member(Conformance, "reviewer-conformance"),
+        ],
+    };
+
     private static ScriptEntry Review(string verdict, int ordinal) => Scripts.Answer(verdict, ordinal);
 
     private static ScriptEntry NoAnswer(int ordinal) => new("not an answer", $"/transcripts/{ordinal}.jsonl", Scripts.Usage(ordinal));
@@ -581,27 +603,7 @@ public sealed class GroupMembersAtOnceTests
         await Publishing.TypeAsync(daemon, Project, Source);
         var client = new DaemonClient(temp.Home);
 
-        Flow pair = new()
-        {
-            Name = "pair",
-            Accepts = [Source.Name],
-            Outcome = "alike",
-            Budget = 10m,
-            SpawnCap = 8,
-            Steps =
-            [
-                new FlowStep
-                {
-                    Name = "reviews",
-                    Members = [Adversarial, Conformance],
-                    Join = "verdict",
-                    Transitions = [On("settled", "mixed", Flow.End, outcome: "mixed"), On("settled", "alike", Flow.End)],
-                },
-                Member(Adversarial, "reviewer-adversarial"),
-                Member(Conformance, "reviewer-conformance"),
-            ],
-        };
-        Guid flowRunId = await StartAsync(daemon, client, pair);
+        Guid flowRunId = await StartAsync(daemon, client, Pair());
 
         FlowRunService flowRuns = daemon.Services.GetRequiredService<FlowRunService>();
         Principal principal = FlowRunAdvancer.PrincipalFor(flowRunId);
@@ -613,6 +615,116 @@ public sealed class GroupMembersAtOnceTests
         await flowRuns.SessionOpenedAsync(principal, Project, flowRunId, Adversarial, left.Id, None);
         held.SetResult();
         return (daemon, client, flowRunId, left);
+    }
+
+    [Fact]
+    public async Task A_store_failure_recording_one_members_answer_leaves_its_running_sibling_to_record_its_own_and_launches_that_sibling_no_more()
+    {
+        using var temp = new TemporaryHome();
+        var executor = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
+        {
+            ["reviewer-adversarial"] = [Review("clean", 1), Review("clean", 3)],
+            ["reviewer-conformance"] = [Review("clean", 2)],
+        });
+        ScriptedHold conformance = executor.Hold("reviewer-conformance");
+        var read = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int recordings = 0;
+        await using RunningDaemon daemon = await StartAsync(temp, new DaemonOptions
+        {
+            Executor = executor,
+            FlowRunCheckInterval = TimeSpan.FromMilliseconds(200),
+            // the adversarial member's first answer fails to record as a store failure would
+            FlowRunAnswerRecording = (_, step, _) => step == Adversarial && Interlocked.Increment(ref recordings) == 1
+                ? throw new IOException("the store failed")
+                : Task.CompletedTask,
+            FlowRunMembersReading = (_, _) =>
+            {
+                read.TrySetResult();
+                return Task.CompletedTask;
+            },
+        });
+        using var client = new DaemonClient(temp.Home);
+        Guid flowRunId = await StartAsync(daemon, client, Pair());
+
+        // the failed member's end was read past, and its sibling still runs, unstopped
+        await TestPatience.WithinAsync(patience => Task.WhenAll(conformance.WaitingAsync(1, patience), read.Task.WaitAsync(patience)));
+        Assert.Equal(1, Volatile.Read(ref recordings));
+        SessionHandle still = Assert.Single(executor.Spawns, s => s.Agent == "reviewer-conformance").Handle;
+        Assert.DoesNotContain(still, executor.Stops);
+
+        conformance.Release();
+        FlowRunView paused = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "paused");
+
+        // the sibling recorded its own answer, and the failed member is unanswered for its recording, not for a restart
+        AssertNoRestart(paused);
+        Assert.Equal("clean", Assert.Single(paused.Steps, s => s.Step == Conformance).Answer?.GetProperty("verdict").GetString());
+        Assert.Contains("before its answer was recorded", Assert.Single(paused.Steps, s => s.Step == Adversarial).Unanswered, StringComparison.Ordinal);
+        Assert.Equal(FlowRunLevers.MembersAgain("reviews", [Adversarial]), paused.Lever);
+
+        // the resume runs only the failed member again, so the sibling's spawn is not spent twice
+        await FlowRunDriver.ResumeAsync(client, Project, flowRunId, "Try the reviewer again.");
+        FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
+        Assert.Equal("alike", ended.Outcome);
+        Assert.Single(executor.Spawns, s => s.Agent == "reviewer-conformance");
+        Assert.Equal(2, executor.Spawns.Count(s => s.Agent == "reviewer-adversarial"));
+        AssertNoRestart(ended);
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_failed_status_read_after_one_member_ends_leaves_its_running_sibling_to_record_its_own_answer()
+    {
+        using var temp = new TemporaryHome();
+        var executor = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
+        {
+            ["reviewer-adversarial"] = [Review("clean", 1)],
+            ["reviewer-conformance"] = [Review("clean", 2)],
+        });
+        ScriptedHold conformance = executor.Hold("reviewer-conformance");
+        var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int reads = 0;
+        await using RunningDaemon daemon = await StartAsync(temp, new DaemonOptions
+        {
+            Executor = executor,
+            FlowRunCheckInterval = TimeSpan.FromMilliseconds(200),
+            // the read of the flow run's status after the first member ends fails as a store failure would
+            FlowRunMembersReading = (_, _) =>
+            {
+                if (Interlocked.Increment(ref reads) == 1)
+                {
+                    failed.TrySetResult();
+                    throw new IOException("the store failed");
+                }
+
+                return Task.CompletedTask;
+            },
+        });
+        using var client = new DaemonClient(temp.Home);
+        Guid flowRunId = await StartAsync(daemon, client, Pair());
+
+        await TestPatience.WithinAsync(patience => Task.WhenAll(conformance.WaitingAsync(1, patience), failed.Task.WaitAsync(patience)));
+        SessionHandle still = Assert.Single(executor.Spawns, s => s.Agent == "reviewer-conformance").Handle;
+        Assert.DoesNotContain(still, executor.Stops);
+
+        conformance.Release();
+        FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
+
+        // the held member recorded its own answer and was launched once; the check's pass joined both answers
+        Assert.Equal("alike", ended.Outcome);
+        Assert.Equal(["clean", "clean"], ended.Steps.Where(s => s.Group is not null).Select(s => s.Answer?.GetProperty("verdict").GetString()));
+        Assert.Equal(["reviewer-adversarial", "reviewer-conformance"], executor.Spawns.Select(s => s.Agent).Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(still, executor.Reattaches.Select(r => r.Handle));
+        AssertNoRestart(ended);
+
+        await daemon.StopAsync(None);
+    }
+
+    /// <summary>Asserts that no member of <paramref name="flowRun"/> is recorded unanswered, and the flow run is not paused, for a daemon restart.</summary>
+    private static void AssertNoRestart(FlowRunView flowRun)
+    {
+        Assert.All(flowRun.Steps, s => Assert.DoesNotContain("daemon restart", s.Unanswered ?? string.Empty, StringComparison.Ordinal));
+        Assert.DoesNotContain("daemon restart", flowRun.PauseReason ?? string.Empty, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -692,9 +804,12 @@ public sealed class GroupMembersAtOnceTests
         Assert.InRange(unspent / members - share, 0m, 0.01m);
     }
 
-    private static async Task<RunningDaemon> StartAsync(TemporaryHome temp, IAgentExecutor executor)
+    private static Task<RunningDaemon> StartAsync(TemporaryHome temp, IAgentExecutor executor) =>
+        StartAsync(temp, new DaemonOptions { Executor = executor });
+
+    private static async Task<RunningDaemon> StartAsync(TemporaryHome temp, DaemonOptions options)
     {
-        RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
+        RunningDaemon daemon = await Daemons.StartAsync(temp.Home, options, None);
         await RegisteredProjects.AddAsync(daemon, Project, None);
         await Publishing.TypeAsync(daemon, Project, Source);
         return daemon;

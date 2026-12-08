@@ -29,4 +29,17 @@ public sealed record FlowRunAdvancerOptions(TimeSpan AgentStepLimit, TimeSpan Ch
     /// awaits nothing. Only a test supplies it, to fail that readying as a store failure would.
     /// </summary>
     internal Func<Guid, CancellationToken, Task>? PreparingLaunches { get; init; }
+
+    /// <summary>
+    /// What the runner awaits just before it reads the flow run's status after one member of a group visit ends while
+    /// others still run, given the flow run's id; null awaits nothing. Only a test supplies it, to fail that read as a
+    /// store failure would.
+    /// </summary>
+    internal Func<Guid, CancellationToken, Task>? ReadingMembers { get; init; }
+
+    /// <summary>
+    /// What the runner awaits just before it records an agent step's answer, given the flow run's id and the step's
+    /// name; null awaits nothing. Only a test supplies it, to fail that recording as a store failure would.
+    /// </summary>
+    internal Func<Guid, string, CancellationToken, Task>? RecordingAnswer { get; init; }
 }
