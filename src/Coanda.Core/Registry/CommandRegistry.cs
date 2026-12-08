@@ -38,6 +38,8 @@ public static class CommandRegistry
         new("type.list", EntryKind.Query, "List the installed parcel types.", EveryoneAndModules),
         new("flow.list", EntryKind.Query, "List the flows that govern a project.", EveryoneAndModules),
         new("agent.list", EntryKind.Query, "List the agents that resolution returns for a project.", EveryoneAndModules),
+        new("agent.set-overlay", EntryKind.Command, "Run a published agent of a project on another model and effort of its vendor on this node alone, through a node-local overlay that changes no definition.", OwnerOnly),
+        new("agent.clear-overlay", EntryKind.Command, "Clear the node-local overlay of a project's agent, so its next launch on this node runs with its published model spec.", OwnerOnly),
         new("flow-run.list", EntryKind.Query, "List the flow runs of a project or of one parcel.", EveryoneAndModules),
         new("flow-run.show", EntryKind.Query, "Show one flow run with its steps.", EveryoneAndModules),
         new("attention.list", EntryKind.Query, "List the paused flow runs this node started, and apart from them the parcels held because a parcel blocking them closed without releasing them and the follows held in a parcel's follow queue after a failed start, in every project the node holds or in one.", EveryoneAndModules),

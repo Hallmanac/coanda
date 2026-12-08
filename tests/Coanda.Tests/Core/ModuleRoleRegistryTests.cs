@@ -50,6 +50,8 @@ public sealed class ModuleRoleRegistryTests
         ["type.list"] = Everyone,
         ["flow.list"] = Everyone,
         ["agent.list"] = Everyone,
+        ["agent.set-overlay"] = Owner,
+        ["agent.clear-overlay"] = Owner,
         ["flow-run.list"] = Everyone,
         ["flow-run.show"] = Everyone,
         ["attention.list"] = Everyone,

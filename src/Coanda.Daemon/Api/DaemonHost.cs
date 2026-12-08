@@ -138,6 +138,7 @@ public sealed class DaemonHost
         builder.Services.AddSingleton(new DefaultModules(options.DefaultModules ?? []));
         builder.Services.AddSingleton(new WatchedProjects(options.WatchedProjects));
         builder.Services.AddSingleton<ProjectService>();
+        builder.Services.AddSingleton<AgentOverlayService>();
         builder.Services.AddSingleton<ParcelService>();
         builder.Services.AddSingleton<FlowService>();
         builder.Services.AddSingleton<IAgentExecutor>(options.Executor ?? new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>()));
