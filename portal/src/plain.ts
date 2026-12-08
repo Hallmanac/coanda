@@ -7,7 +7,7 @@
  * The bidirectional controls (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), the zero-width space, word
  * joiner, and byte order mark (U+200B, U+2060, U+FEFF), and the tag characters (U+E0000 to U+E007F).
  */
-const Hidden = /[؜​‎‏‪-‮⁠⁦-⁩﻿\u{E0000}-\u{E007F}]/gu;
+const Hidden = /[\u061C\u200B\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF\u{E0000}-\u{E007F}]/gu;
 
 /** The value with every bidirectional control, zero-width character, and tag character replaced by a visible mark such as [U+202E]. */
 export function plain(value: string): string {

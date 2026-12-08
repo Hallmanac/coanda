@@ -11,6 +11,8 @@
 // - No inline style: no style attribute, and no style or script element.
 // - One module calls the network: only the fetch wrapper names fetch, XMLHttpRequest, WebSocket, EventSource,
 //   sendBeacon, or importScripts, and no module imports code at run time with import().
+// - No character plain() marks is written raw: a bidirectional control, zero-width character, or tag character in the
+//   source reads as nothing, or reorders what a reviewer sees, so each is written as an escape.
 
 import ts from 'typescript';
 
@@ -136,7 +138,34 @@ export function check(fileName, text) {
   };
 
   visit(source);
+
+  text.split('\n').forEach((line, index) => {
+    let column = 0;
+    for (const character of line) {
+      const point = character.codePointAt(0) ?? 0;
+      if (isHidden(point)) {
+        const named = point.toString(16).toUpperCase().padStart(4, '0');
+        problems.push(`${fileName}:${index + 1}:${column + 1}: U+${named} is written raw, where no reader can see it; write it as an escape.`);
+      }
+
+      column += character.length;
+    }
+  });
+
   return problems;
+}
+
+/**
+ * Whether a code point is one plain() marks: a bidirectional control (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066
+ * to U+2069), the zero-width space, word joiner, or byte order mark (U+200B, U+2060, U+FEFF), or a tag character
+ * (U+E0000 to U+E007F). The list is in numbers rather than escapes so that no tool that turns escapes into characters
+ * can write the characters it guards against into this file.
+ */
+function isHidden(point) {
+  return [0x061c, 0x200b, 0x200e, 0x200f, 0x2060, 0xfeff].includes(point)
+    || (point >= 0x202a && point <= 0x202e)
+    || (point >= 0x2066 && point <= 0x2069)
+    || (point >= 0xe0000 && point <= 0xe007f);
 }
 
 /** The text an identifier, a private name, or a string in a member's place names, or null for any other node. */
