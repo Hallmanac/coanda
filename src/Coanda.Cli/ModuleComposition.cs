@@ -49,7 +49,7 @@ internal static class ModuleComposition
     /// of any module they already compose. The modules a new project is switched on for
     /// are those the options already name, which are the node configuration's <c>defaultModules</c>, or
     /// <see cref="DefaultModules"/> when they name none; an empty list is kept as none. A gates command
-    /// limit or a base move interval that is not positive is refused here, before any daemon starts.
+    /// limit, a base move interval, or a review request interval that is not positive is refused here, before any daemon starts.
     /// </summary>
     public static DaemonOptions Compose(DaemonOptions options, SoftwareHosting software)
     {
@@ -57,6 +57,7 @@ internal static class ModuleComposition
         ArgumentNullException.ThrowIfNull(software);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(software.GatesCommandLimit, TimeSpan.Zero, nameof(software));
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(software.BaseMoveInterval, TimeSpan.Zero, nameof(software));
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(software.ReviewRequestInterval, TimeSpan.Zero, nameof(software));
         Func<HttpMessageHandler> gitHubHandler = software.GitHubHandler ?? (() => new NoGitHubHandler());
         ComposedModule composed = ComposedModule.Of(
             SoftwareSteps.Module,
@@ -71,6 +72,7 @@ internal static class ModuleComposition
                 LoggerFactory = context.LoggerFactory,
                 GatesCommandLimit = software.GatesCommandLimit,
                 BaseMoveInterval = software.BaseMoveInterval,
+                ReviewRequestInterval = software.ReviewRequestInterval,
             }));
         return options with
         {
@@ -111,4 +113,10 @@ internal sealed record SoftwareHosting
     /// the primary branch has moved ahead of.
     /// </summary>
     public TimeSpan BaseMoveInterval { get; init; } = SoftwareModuleOptions.DefaultBaseMoveInterval;
+
+    /// <summary>
+    /// How long the module waits between checks of a watched project for pull requests requesting the review
+    /// of the account its GitHub token acts as.
+    /// </summary>
+    public TimeSpan ReviewRequestInterval { get; init; } = SoftwareModuleOptions.DefaultReviewRequestInterval;
 }

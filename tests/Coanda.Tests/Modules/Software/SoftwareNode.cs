@@ -106,8 +106,9 @@ internal sealed class SoftwareNode : IAsyncDisposable
     /// Starts a node whose module runs commands on <paramref name="runner"/> and reaches GitHub through
     /// <paramref name="github"/>, or through <paramref name="handler"/> when one is given, with the
     /// projects <paramref name="projects"/> (<see cref="Project"/> when none) registered, its log also
-    /// going to <paramref name="log"/> when one is given, and the module checking a watched project for moved
-    /// bases every <paramref name="baseMoveInterval"/> when one is given. Registering a project makes the core's clone of
+    /// going to <paramref name="log"/> when one is given, the module checking a watched project for moved
+    /// bases every <paramref name="baseMoveInterval"/> and for review requests every <paramref name="reviewRequestInterval"/>
+    /// when one is given, and the node watching only <paramref name="watchedProjects"/> when they are given. Registering a project makes the core's clone of
     /// its repo through <paramref name="runner"/>; those commands are forgotten once the node is started,
     /// so a test reads only what its own steps run, against the clone the core made.
     /// </summary>
@@ -118,6 +119,8 @@ internal sealed class SoftwareNode : IAsyncDisposable
         TimeSpan? gatesCommandLimit = null,
         RecordingLogger? log = null,
         TimeSpan? baseMoveInterval = null,
+        TimeSpan? reviewRequestInterval = null,
+        IReadOnlyList<string>? watchedProjects = null,
         params string[] projects)
     {
         var temp = new TemporaryHome();
@@ -129,12 +132,14 @@ internal sealed class SoftwareNode : IAsyncDisposable
             {
                 CommandRunner = runner,
                 LoggerProvider = log,
+                WatchedProjects = watchedProjects,
             },
             new SoftwareHosting
             {
                 GitHubHandler = handler ?? github.Handler,
                 GatesCommandLimit = gatesCommandLimit ?? ModuleComposition.DefaultGatesCommandLimit,
                 BaseMoveInterval = baseMoveInterval ?? SoftwareModuleOptions.DefaultBaseMoveInterval,
+                ReviewRequestInterval = reviewRequestInterval ?? SoftwareModuleOptions.DefaultReviewRequestInterval,
             },
             None);
         var node = new SoftwareNode(temp, daemon, runner, github);

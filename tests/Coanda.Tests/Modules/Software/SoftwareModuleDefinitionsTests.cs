@@ -49,7 +49,7 @@ public sealed class SoftwareModuleDefinitionsTests
     }
 
     [Fact]
-    public async Task The_definitions_folder_holds_the_four_types_seven_flows_nine_agents_and_two_triggers_one_per_file_named_for_it()
+    public async Task The_definitions_folder_holds_the_four_types_seven_flows_nine_agents_and_three_triggers_one_per_file_named_for_it()
     {
         ModuleArtifact artifact = await ModuleArtifact.ReadAsync(SoftwareDefinitions.ProjectPath, CancellationToken.None);
 
@@ -60,7 +60,7 @@ public sealed class SoftwareModuleDefinitionsTests
                 (DefinitionKind.Flow, "build"), (DefinitionKind.Flow, "courier"), (DefinitionKind.Flow, "discovery"), (DefinitionKind.Flow, "merge"), (DefinitionKind.Flow, "rebase"), (DefinitionKind.Flow, "refine"), (DefinitionKind.Flow, "review-on-assignment"),
                 (DefinitionKind.Agent, "build"), (DefinitionKind.Agent, "challenger"), (DefinitionKind.Agent, "discovery"), (DefinitionKind.Agent, "fix"), (DefinitionKind.Agent, "refine"),
                 (DefinitionKind.Agent, "reviewer-adversarial"), (DefinitionKind.Agent, "reviewer-assigned"), (DefinitionKind.Agent, "reviewer-conformance"), (DefinitionKind.Agent, "reviewer-security"), (DefinitionKind.Agent, "window"),
-                (DefinitionKind.Trigger, "courier-on-attention"), (DefinitionKind.Trigger, "rebase-on-base-moved"),
+                (DefinitionKind.Trigger, "courier-on-attention"), (DefinitionKind.Trigger, "rebase-on-base-moved"), (DefinitionKind.Trigger, "review-on-review-requested"),
             ],
             artifact.Definitions.Select(d => (d.Definition.Kind, d.Definition.Name)));
         Assert.All(artifact.Definitions, d => Assert.Equal($"{d.Definition.Name}.json", Path.GetFileName(d.File)));
@@ -105,6 +105,29 @@ public sealed class SoftwareModuleDefinitionsTests
         Assert.Equal(SoftwareFlows.Rebase.Name, trigger.Target.EventParcel?.Flow);
         Assert.Null(trigger.HourlyCap);
         Assert.Contains(SoftwareDescribe.Answer.EventKinds, k => k.Kind == trigger.EventKind);
+    }
+
+    [Fact]
+    public void The_trigger_on_a_review_request_creates_a_review_parcel_naming_the_pull_request_for_an_admitted_request_and_starts_review_on_assignment_within_an_hourly_cap()
+    {
+        TriggerDefinition trigger = SoftwareDefinitions.ReviewOnReviewRequested;
+
+        trigger.Validate();
+        Assert.Equal(("review-on-review-requested", ReviewRequests.Kind), (trigger.Name, trigger.EventKind));
+        Assert.Equal(
+            new Dictionary<string, string> { [ReviewRequests.RequesterListedField] = "true", [ReviewRequests.HeadInRepoField] = "true" },
+            trigger.Filters);
+        Assert.Null(trigger.Target.EventParcel);
+        CreateParcelTarget create = trigger.Target.CreateParcel ?? throw new InvalidOperationException("The trigger creates no parcel.");
+        Assert.Equal((SoftwareTypes.Review.Name, ReviewRequests.ReferenceField, SoftwareFlows.ReviewOnAssignment.Name), (create.ParcelType, create.TitleField, create.Flow));
+        // Only the pull request's number, which the module composed, reaches the parcel's fields.
+        Assert.Equal(new Dictionary<string, string> { ["pull-request"] = ReviewRequests.PullRequestField }, create.Fields);
+        Assert.Contains(SoftwareTypes.Review.Fields, f => f.Name == "pull-request" && f.Kind == FieldKinds.Reference);
+        Assert.Null(create.FixedValues);
+        Assert.Equal(10, trigger.HourlyCap);
+        // Every filter names a field the describe answer declares watchable, so the trigger compiles to a watch.
+        EventKindDescription kind = Assert.Single(SoftwareDescribe.Answer.EventKinds, k => k.Kind == trigger.EventKind);
+        Assert.All(trigger.Filters.Keys, field => Assert.Contains(field, kind.WatchableFields));
     }
 
     [Fact]

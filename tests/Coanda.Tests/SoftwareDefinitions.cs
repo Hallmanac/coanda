@@ -32,13 +32,18 @@ public static class SoftwareDefinitions
     public static IReadOnlyList<ModuleDefinition> Agents => [.. SoftwareAgents.All.Select(ModuleDefinition.FromAgent)];
 
     /// <summary>
-    /// The module's triggers, as module definitions: one starts the rebase flow on the parcel a moved base names, and
-    /// the courier creates a window delivery and starts the courier flow on it for each pause.
+    /// The module's triggers, as module definitions: one starts the rebase flow on the parcel a moved base names,
+    /// the courier creates a window delivery and starts the courier flow on it for each pause, and one creates a
+    /// review parcel and starts review-on-assignment on it for each admitted review request.
     /// </summary>
-    public static IReadOnlyList<ModuleDefinition> Triggers => [ModuleDefinition.FromTrigger(CourierOnAttention), ModuleDefinition.FromTrigger(RebaseOnBaseMoved)];
+    public static IReadOnlyList<ModuleDefinition> Triggers =>
+        [ModuleDefinition.FromTrigger(CourierOnAttention), ModuleDefinition.FromTrigger(RebaseOnBaseMoved), ModuleDefinition.FromTrigger(ReviewOnReviewRequested)];
 
     /// <summary>The module's trigger on <c>software/base-moved</c>, read from its triggers folder.</summary>
     public static TriggerDefinition RebaseOnBaseMoved => TriggerDefinition.FromJson(Read("triggers", "rebase-on-base-moved"));
+
+    /// <summary>The module's trigger on <c>software/review-requested</c>, read from its triggers folder.</summary>
+    public static TriggerDefinition ReviewOnReviewRequested => TriggerDefinition.FromJson(Read("triggers", "review-on-review-requested"));
 
     /// <summary>The module's trigger on <c>attention</c>, the courier, read from its triggers folder.</summary>
     public static TriggerDefinition CourierOnAttention => TriggerDefinition.FromJson(Read("triggers", "courier-on-attention"));
