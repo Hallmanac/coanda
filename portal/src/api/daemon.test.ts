@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { answer, fakeDaemon } from '../test/fakeDaemon';
-import { pauseFlowRun, projectPath, resumeFlowRun, showProject, stopFlowRun } from './daemon';
+import { listParcelFlowRuns, listParcels, listTypes, pauseFlowRun, projectPath, resumeFlowRun, showProject, stopFlowRun } from './daemon';
 
 const Guid = '0193a5b2-0000-7000-8000-00000000000F';
 
@@ -66,6 +66,44 @@ describe('a project\'s path', () => {
 
       expect(projectPath(name)).toBeNull();
       expect((await showProject(name, new AbortController().signal)).kind).toBe('refused');
+      expect(daemon.calls).toEqual([]);
+    },
+  );
+});
+
+describe('a project\'s parcel reads', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('carry the project, and a parcel\'s flow runs its id, as query values that decode to exactly what was given', async () => {
+    const daemon = fakeDaemon({});
+    const signal = new AbortController().signal;
+
+    await listTypes('team a/50% web&x=1', signal);
+    await listParcels('team a/50% web&x=1', signal);
+    await listParcelFlowRuns('team a/50% web&x=1', Guid, signal);
+
+    expect(daemon.calls.map((call) => call.path)).toEqual([
+      '/types?project=team%20a%2F50%25%20web%26x%3D1',
+      '/parcels?project=team%20a%2F50%25%20web%26x%3D1',
+      `/flow-runs?project=team%20a%2F50%25%20web%26x%3D1&parcel=${Guid}`,
+    ]);
+    for (const call of daemon.calls) {
+      const query = new URLSearchParams(call.path.split('?')[1]);
+      expect([...query.keys()]).toEqual(call.path.startsWith('/flow-runs') ? ['project', 'parcel'] : ['project']);
+      expect(query.get('project')).toBe('team a/50% web&x=1');
+    }
+  });
+
+  it.each(['', '..', `${Guid}&project=other`, '0193a5b2000070008000000000000001'])(
+    'of a parcel\'s flow runs is refused without a call to the daemon for the parcel id %j',
+    async (parcelId) => {
+      const daemon = fakeDaemon({});
+
+      const answered = await listParcelFlowRuns('coanda', parcelId, new AbortController().signal);
+
+      expect(answered).toMatchObject({ kind: 'refused', status: 0 });
       expect(daemon.calls).toEqual([]);
     },
   );

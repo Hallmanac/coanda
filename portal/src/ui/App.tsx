@@ -3,6 +3,7 @@ import type { Opening } from '../api/daemon';
 import { FleetHome } from './FleetHome';
 import { MarkIcon } from './icons';
 import { NeedsYou } from './NeedsYou';
+import { ParcelsScreen } from './ParcelsScreen';
 import { ProjectScreen } from './ProjectScreen';
 
 /** The sentence shown when the page holds no live session: no code in its address, or a session the daemon ended. */
@@ -16,10 +17,11 @@ export const ExchangeUnanswered = 'The daemon did not answer, so check that it i
 
 type Phase = 'opening' | 'open' | 'refused' | 'unanswered' | 'ended';
 
-/** The screen an open page shows: the fleet home it lands on, one project's screen, or the needs-you screen. */
+/** The screen an open page shows: the fleet home it lands on, one project's screen or parcels screen, or the needs-you screen. */
 type Place =
   | { readonly kind: 'fleet' }
   | { readonly kind: 'project'; readonly name: string }
+  | { readonly kind: 'parcels'; readonly name: string }
   | { readonly kind: 'needs-you' };
 
 /**
@@ -49,6 +51,7 @@ export function App({ opening }: { readonly opening: Promise<Opening> | null }) 
   const [place, setPlace] = useState<Place>({ kind: 'fleet' });
   const end = useCallback(() => setPhase('ended'), []);
   const openProject = useCallback((name: string) => setPlace({ kind: 'project', name }), []);
+  const openParcels = useCallback((name: string) => setPlace({ kind: 'parcels', name }), []);
   const toFleet = useCallback(() => setPlace({ kind: 'fleet' }), []);
 
   return (
@@ -65,23 +68,26 @@ export function App({ opening }: { readonly opening: Promise<Opening> | null }) 
         )}
       </header>
       {phase === 'open'
-        ? <Screen place={place} onEnded={end} onOpen={openProject} onBack={toFleet} />
+        ? <Screen place={place} onEnded={end} onOpen={openProject} onParcels={openParcels} onBack={toFleet} />
         : <Sentence phase={phase} />}
     </div>
   );
 }
 
-function Screen({ place, onEnded, onOpen, onBack }: {
+function Screen({ place, onEnded, onOpen, onParcels, onBack }: {
   readonly place: Place;
   readonly onEnded: () => void;
   readonly onOpen: (name: string) => void;
+  readonly onParcels: (name: string) => void;
   readonly onBack: () => void;
 }) {
   switch (place.kind) {
     case 'fleet':
       return <FleetHome onEnded={onEnded} onOpen={onOpen} />;
     case 'project':
-      return <ProjectScreen key={place.name} name={place.name} onEnded={onEnded} onBack={onBack} />;
+      return <ProjectScreen key={place.name} name={place.name} onEnded={onEnded} onBack={onBack} onParcels={() => onParcels(place.name)} />;
+    case 'parcels':
+      return <ParcelsScreen key={place.name} name={place.name} onEnded={onEnded} onBack={() => onOpen(place.name)} />;
     case 'needs-you':
       return <NeedsYou onEnded={onEnded} />;
   }

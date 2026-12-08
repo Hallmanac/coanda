@@ -13,7 +13,12 @@ import { usePolling, type PollNext } from './usePolling';
  * start first. Opening a flow run shows its view drawn from the same list answer, so each refresh redraws it too, and
  * every act on it reads the list again whatever the daemon answered.
  */
-export function ProjectScreen({ name, onEnded, onBack }: { readonly name: string; readonly onEnded: () => void; readonly onBack: () => void }) {
+export function ProjectScreen({ name, onEnded, onBack, onParcels }: {
+  readonly name: string;
+  readonly onEnded: () => void;
+  readonly onBack: () => void;
+  readonly onParcels: () => void;
+}) {
   const [project, setProject] = useState<Project | null>(null);
   const [runs, setRuns] = useState<readonly FlowRun[] | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -50,13 +55,14 @@ export function ProjectScreen({ name, onEnded, onBack }: { readonly name: string
     <main className="screen">
       <div className="screen-back">
         <button type="button" className="button button-quiet" onClick={onBack}>All projects</button>
+        <button type="button" className="button button-go" onClick={onParcels}>Open parcels</button>
       </div>
 
       <header className="screen-head">
         <h1>Project</h1>
         <p className="screen-lede">
           The project's repositories, profile, and modules, and every flow run this node holds for it, newest first. The
-          list refreshes every five seconds while this tab is visible.
+          list refreshes every five seconds while this tab is visible. Its parcels open on a screen of their own.
         </p>
       </header>
 

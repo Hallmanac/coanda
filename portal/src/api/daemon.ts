@@ -1,23 +1,27 @@
 // The one module of the package that calls fetch; the lint script fails if any other module does. It exports one
 // function for each daemon route the page calls and no general request function, so the routes the page reaches are
 // exactly the ones named here: the code exchange, GET /attention, GET /attention/held, GET /status, GET /node,
-// GET /projects, GET /projects/{name}, GET /flow-runs, and a flow run's pause, resume, and stop. The portal session is
-// held in this module's memory only, never in a cookie or in web storage, and travels in the header the daemon reads
-// it from.
+// GET /projects, GET /projects/{name}, GET /flow-runs, GET /types, GET /parcels, and a flow run's pause, resume, and
+// stop. The portal session is held in this module's memory only, never in a cookie or in web storage, and travels in
+// the header the daemon reads it from.
 
 import {
   readError,
   readFlowRuns,
   readHeld,
   readNode,
+  readParcels,
   readPaused,
   readProject,
   readProjects,
   readStatus,
+  readTypes,
   type DaemonStatus,
   type FlowRun,
   type HeldEntry,
   type NodeIdentity,
+  type Parcel,
+  type ParcelType,
   type PausedFlowRun,
   type Project,
 } from './views';
@@ -33,11 +37,11 @@ export type Answer<T> =
   | { readonly kind: 'unreachable' };
 
 /**
- * The shape of a flow run id: hexadecimal digits in groups of 8, 4, 4, 4, and 12 separated by hyphens. An act's path
- * carries the id as a path segment, and encodeURIComponent leaves '.' and '..' as they are, which a URL resolver reads
- * as this folder and the one above it; an id of this shape can name no other route.
+ * The shape of a flow run or parcel id: hexadecimal digits in groups of 8, 4, 4, 4, and 12 separated by hyphens. An
+ * act's path carries a flow run id as a path segment, and encodeURIComponent leaves '.' and '..' as they are, which a
+ * URL resolver reads as this folder and the one above it; an id of this shape can name no other route.
  */
-const FlowRunId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+const GuidShape = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 /** The answer to an act on an id that is not a flow run id, given without calling the daemon. */
 const NotAFlowRunId: Answer<null> = {
@@ -51,6 +55,13 @@ const NotAProjectPath: Answer<never> = {
   kind: 'refused',
   status: 0,
   message: 'This page reads a project only when no part of its name between slashes is empty, a dot, or two dots, so it did not send the read to the daemon.',
+};
+
+/** The answer to a read of a parcel's flow runs whose parcel id is not a GUID, given without calling the daemon. */
+const NotAParcelId: Answer<never> = {
+  kind: 'refused',
+  status: 0,
+  message: 'This page reads the flow runs of a parcel only by an id written as a GUID, so it did not send the read to the daemon.',
 };
 
 /** How the code exchange came out. */
@@ -117,6 +128,23 @@ export async function listFlowRuns(project: string, signal: AbortSignal): Promis
   return read(await call('GET', `/flow-runs?project=${escapeData(project)}`, undefined, signal), readFlowRuns);
 }
 
+/** Every flow run of one parcel of a project, in the order the daemon answers them. */
+export async function listParcelFlowRuns(project: string, parcelId: string, signal: AbortSignal): Promise<Answer<FlowRun[]>> {
+  return GuidShape.test(parcelId)
+    ? read(await call('GET', `/flow-runs?project=${escapeData(project)}&parcel=${escapeData(parcelId)}`, undefined, signal), readFlowRuns)
+    : NotAParcelId;
+}
+
+/** Every parcel type a project resolves now, in the order the daemon answers them. */
+export async function listTypes(project: string, signal: AbortSignal): Promise<Answer<ParcelType[]>> {
+  return read(await call('GET', `/types?project=${escapeData(project)}`, undefined, signal), readTypes);
+}
+
+/** Every parcel of a project, in the order the daemon answers them. */
+export async function listParcels(project: string, signal: AbortSignal): Promise<Answer<Parcel[]>> {
+  return read(await call('GET', `/parcels?project=${escapeData(project)}`, undefined, signal), readParcels);
+}
+
 /**
  * The path GET /projects/{name} is read at, written as the daemon's ProjectEndpoints.PathOf writes it: each part of the
  * name between slashes percent-encoded and the slashes kept, because the daemon's routing never decodes an escaped
@@ -141,7 +169,7 @@ export async function pauseFlowRun(
   reason: string,
   signal?: AbortSignal,
 ): Promise<Answer<null>> {
-  if (!FlowRunId.test(flowRun.flowRunId)) {
+  if (!GuidShape.test(flowRun.flowRunId)) {
     return NotAFlowRunId;
   }
 
@@ -158,7 +186,7 @@ export async function resumeFlowRun(
   given: { readonly note?: string; readonly answer?: string },
   signal?: AbortSignal,
 ): Promise<Answer<null>> {
-  if (!FlowRunId.test(flowRun.flowRunId)) {
+  if (!GuidShape.test(flowRun.flowRunId)) {
     return NotAFlowRunId;
   }
 
@@ -180,7 +208,7 @@ export async function stopFlowRun(
   reason: string,
   signal?: AbortSignal,
 ): Promise<Answer<null>> {
-  if (!FlowRunId.test(flowRun.flowRunId)) {
+  if (!GuidShape.test(flowRun.flowRunId)) {
     return NotAFlowRunId;
   }
 

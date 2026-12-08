@@ -1,6 +1,21 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SessionGranted, answer, fakeDaemon, flowRunView, heldFollowView, heldParcelView, nodeView, pausedView, projectView, statusView, stepView } from '../test/fakeDaemon';
+import {
+  SessionGranted,
+  answer,
+  fakeDaemon,
+  flowRunView,
+  heldFollowView,
+  heldParcelView,
+  nodeView,
+  parcelView,
+  pausedView,
+  projectView,
+  statusView,
+  stepView,
+  typeView,
+  type Routes,
+} from '../test/fakeDaemon';
 import { plain } from '../plain';
 import { button, click, openPage, openScreen, setVisible, type OpenedPage } from '../test/page';
 
@@ -190,4 +205,132 @@ describe('text another author wrote', () => {
 
     expect(text).toContain('[U+2066]');
   });
+
+  /** The routes a session reaches with one project, coanda, holding the parcels and the one parcel's flow runs given. */
+  const parcelRoutes = (types: unknown[], parcels: unknown[], parcelId: string, runs: unknown[]): Routes => ({
+    'POST /portal-sessions': SessionGranted,
+    'GET /status': answer(200, statusView()),
+    'GET /node': answer(200, nodeView()),
+    'GET /projects': answer(200, [projectView()]),
+    'GET /attention': answer(200, []),
+    'GET /attention/held': answer(200, []),
+    'GET /projects/coanda': answer(200, projectView()),
+    'GET /flow-runs?project=coanda': answer(200, []),
+    'GET /types?project=coanda': answer(200, types),
+    'GET /parcels?project=coanda': answer(200, parcels),
+    [`GET /flow-runs?project=coanda&parcel=${parcelId}`]: answer(200, runs),
+  });
+
+  it('is drawn as literal text in a parcel\'s title, a text field, and a reference address, and never as a link, an image, or a script', async () => {
+    const parcelId = '0193a5b2-0000-7000-8000-0000000000aa';
+    fakeDaemon(parcelRoutes([typeView()], [parcelView({
+      id: parcelId,
+      title: Written,
+      fields: [
+        { name: 'summary', kind: 'text', value: { text: Written } },
+        { name: 'link', kind: 'reference', value: { reference: { id: Written, url: Written } } },
+        { name: 'site', kind: 'reference', value: { reference: { id: 'site', url: 'https://example.com/' } } },
+        { name: 'run', kind: 'reference', value: { reference: { id: 'run', url: 'javascript:alert("address")' } } },
+      ],
+    })], parcelId, []));
+
+    page = await openPage('/portal/#code=c0de');
+    await click(button(page.container, 'Open project'));
+    await click(button(page.container, 'Open parcels'));
+
+    const card = page.container.querySelector('article[aria-label="Parcel"]') as HTMLElement;
+    const cardTitle = [...card.querySelectorAll('.fact')].find((fact) => fact.querySelector('dt')?.textContent === 'Title')?.querySelector('dd');
+    expect(cardTitle?.textContent).toBe(Written);
+    expect(cardTitle?.childElementCount).toBe(0);
+
+    await click(button(page.container, 'Open parcel'));
+    const view = page.container.querySelector('section[aria-label="Parcel view"]') as HTMLElement;
+    const values = [...view.querySelectorAll('dd')];
+    const literal = values.filter((dd) => dd.textContent === Written);
+    // The title, the text field's value, the reference's id, and its address.
+    expect(literal).toHaveLength(4);
+    for (const dd of literal) {
+      expect(dd.childElementCount).toBe(0);
+      expect(dd.closest('[data-authored]')).not.toBeNull();
+    }
+
+    expect(values.some((dd) => dd.textContent === 'https://example.com/' && dd.childElementCount === 0)).toBe(true);
+    expect(values.some((dd) => dd.textContent === 'javascript:alert("address")' && dd.childElementCount === 0)).toBe(true);
+    for (const hostile of Hostile) {
+      expect(view.textContent).toContain(hostile);
+    }
+
+    expect(page.container.querySelectorAll('a, img, script, iframe, object, embed, [href], [src], [onerror]')).toHaveLength(0);
+    expect(document.querySelectorAll('script, a')).toHaveLength(0);
+  });
+
+  it('never draws a bidirectional control, zero-width character, or tag character from any string the parcels screens show', async () => {
+    const hidden = `Release ${[...Controls, ...Invisible].join('x')} notes`;
+    const parcelId = '0193a5b2-0000-7000-8000-0000000000aa';
+    const parcels = [
+      parcelView({
+        id: parcelId,
+        type: hidden,
+        stage: hidden,
+        title: hidden,
+        createdBy: hidden,
+        origin: hidden,
+        resolution: hidden,
+        closeReason: hidden,
+        fields: [
+          { name: hidden, kind: hidden, value: { text: hidden } },
+          { name: 'list', kind: 'text-list', value: { items: [hidden] } },
+          { name: 'reference', kind: 'reference', value: { reference: { id: hidden, url: hidden } } },
+        ],
+        relations: [{ kind: hidden, relatedParcelId: '0193a5b2-0000-7000-8000-0000000000bb', flowRunId: null }],
+      }),
+      parcelView({ id: '0193a5b2-0000-7000-8000-0000000000bb', title: hidden }),
+    ];
+    fakeDaemon(parcelRoutes(
+      [typeView({ name: hidden, stages: [hidden] })],
+      parcels,
+      parcelId,
+      [flowRunView({ flowName: hidden, currentStep: hidden, status: 'paused', steps: [stepView({ step: hidden })] })]));
+
+    page = await openPage('/portal/#code=c0de');
+    await click(button(page.container, 'Open project'));
+    await click(button(page.container, 'Open parcels'));
+    const board = page.container.textContent ?? '';
+    for (const character of [...Controls, ...Invisible]) {
+      expect(board).not.toContain(character);
+    }
+
+    expect(board).toContain('[U+202E]');
+    expect(board).toContain('[U+E0041]');
+
+    const view = await openParcelView(page);
+    await click(button(view, 'Open flow run'));
+    const text = page.container.textContent ?? '';
+    for (const character of [...Controls, ...Invisible]) {
+      expect(text).not.toContain(character);
+    }
+
+    expect(text).toContain('[U+200B]');
+    expect(text).toContain('[U+FEFF]');
+  });
+
+  it('draws a refusal sentence with a hidden character marked', async () => {
+    const parcelId = '0193a5b2-0000-7000-8000-0000000000aa';
+    const routes = parcelRoutes([typeView()], [parcelView({ id: parcelId })], parcelId, []);
+    routes['GET /types?project=coanda'] = answer(422, { error: `Refused \u202E\u200B here.` });
+    fakeDaemon(routes);
+
+    page = await openPage('/portal/#code=c0de');
+    await click(button(page.container, 'Open project'));
+    await click(button(page.container, 'Open parcels'));
+
+    const notice = page.container.querySelector('.notice-problem [data-authored]');
+    expect(notice?.textContent).toContain('Refused [U+202E][U+200B] here.');
+  });
 });
+
+/** Opens the one parcel the parcels screen lists, from the board. */
+async function openParcelView(opened: OpenedPage): Promise<HTMLElement> {
+  await click(button(opened.container, 'Open parcel'));
+  return opened.container.querySelector('section[aria-label="Parcel view"]') as HTMLElement;
+}
