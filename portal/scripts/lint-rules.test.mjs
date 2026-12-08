@@ -58,6 +58,19 @@ describe('the lint rules', () => {
     expect(check(FetchWrapper, 'export const call = () => fetch("/attention");')).toEqual([]);
   });
 
+  it('refuses a hidden character written raw and passes its escape', () => {
+    for (const point of [0x061c, 0x200b, 0x200e, 0x200f, 0x202a, 0x202e, 0x2060, 0x2066, 0x2069, 0xfeff, 0xe0000, 0xe007f]) {
+      const raw = `const Hidden = /[${String.fromCodePoint(point)}]/u;`;
+      const named = point.toString(16).toUpperCase().padStart(4, '0');
+      expect(check('src/plain.ts', raw)).toEqual([`src/plain.ts:1:18: U+${named} is written raw, where no reader can see it; write it as an escape.`]);
+
+      const escaped = `const Hidden = /[${String.fromCharCode(92)}u{${named}}]/u;`;
+      expect(check('src/plain.ts', escaped)).toEqual([]);
+    }
+
+    expect(check('src/x.ts', `const joined = "a${String.fromCodePoint(0x200d)}b";`)).toEqual([]);
+  });
+
   it('names where each problem is', () => {
     expect(check('src/x.ts', '\n  element.innerHTML = text;')[0]).toMatch(/^src\/x\.ts:2:\d+: 'innerHTML'/u);
   });
