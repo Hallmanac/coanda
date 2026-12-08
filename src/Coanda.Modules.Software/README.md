@@ -330,19 +330,29 @@ an event only when it matches at least one of the project's `software/review-req
 matching when each of its filters' fields holds exactly the filter's value, so a watch with no filters
 receives every review request. An event that matches no watch is not recorded at all: the core never
 sees it, so it counts toward no trigger's cap, and a later check that finds the same request still
-standing and now matching records it then.
+standing and now matching records it then. A request the check does not record is logged at information
+the first time a check finds it, naming the project, the repo, the pull request's number, and the two facts
+it was judged on, and at debug at each later check that finds it still standing; a new request on the same
+pull request is logged at information again. A pull request whose head the open pull request listing already
+shows is not in the repo, when every held watch filters `head-in-repo` on `true`, has none of its issue events
+read, since no request on it could be recorded; it is logged at information once, naming only the project,
+the repo, the number, and that its head is not in the repo, and at debug while it stays open and requesting
+the token's account.
 
 A project whose `review-requesters` setting lists no account, and each of whose review-request watches
 filters `requester-listed` on `true`, as the shipped trigger's does, can have no request recorded, so its
 check reads the project and the setting and then reads neither the token nor GitHub. A watch with no filter
 on `requester-listed` still takes a requester nobody listed, so a project holding one is checked as any
-other.
+other. A project skipped this way is logged at information when the skip starts, at debug at each later
+check that skips it, and at information again only after a check has read its settings and not skipped.
 
 A check that fails reading the project, its settings, the token, or the account, listing a repo's open pull
 requests, or checking one pull request logs the failure at error and the next check tries again. The same
 failure found again for the same project, repo, or pull request, with no successful check of it in between,
-is logged at debug, so a failure that persists is reported once rather than every five minutes, and is
-reported at error again once a check of it has succeeded or the failure has changed.
+is logged at debug, so a failure that persists is logged at error once and then at debug until it changes,
+a check of the same thing succeeds, or the project's checks stop and start again, a daemon restart included.
+When a project's checks stop, everything the check remembered about that project is forgotten: its failures,
+the requests and pull requests it has logged as not recorded, and whether it was skipping.
 
 ## The review trigger
 
