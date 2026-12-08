@@ -481,10 +481,11 @@ Every name in the list must be a module the starting daemon hosts. A name it doe
 start, and the refusal lists the modules it does host. `coa daemon run` hosts the software, record,
 and evals modules today, so a node starts with a list naming any of them, or with `[]`.
 Leaving the list out means `["software"]`, so the record module, which ships the `decision` and
-`lesson` parcel types, and the evals module, which ships the `evaluation` parcel type and the `judge`
-agent and flow, are each off for a new project unless the list names it or `coa project module`
-switches it on. Before switching the evals module on, know that every rationale the judge writes is
-kept for good on the project's ledger and on any remote that carries it, which may be public.
+`lesson` parcel types, and the evals module, which ships the `evaluation` parcel type, the `judge`
+agent and flow, and the `judge-on-end` trigger that judges the end of each `build` flow run, are each
+off for a new project unless the list names it or `coa project module` switches it on. Before
+switching the evals module on, know that every rationale the judge writes is kept for good on the
+project's ledger and on any remote that carries it, which may be public.
 
 `coa project add` sends only the settings given with `--setting`, by the names each module declares.
 A registration that carries a setting of a module it does not switch on is refused and registers
