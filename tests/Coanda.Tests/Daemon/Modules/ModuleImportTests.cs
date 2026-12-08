@@ -87,7 +87,7 @@ public sealed class ModuleImportTests
         { DefinitionKind.Agent, "refine", RefineHash },
         { DefinitionKind.Agent, "reviewer-assigned", "fd3f81be2003cf3e" },
         { DefinitionKind.Agent, "challenger", ChallengerHash },
-        { DefinitionKind.Agent, "window", "e5a1645373706808" },
+        { DefinitionKind.Agent, "window", "62ca336e1191acaa" },
         { DefinitionKind.Trigger, "rebase-on-base-moved", "a206f63bacc89ce3" },
         { DefinitionKind.Trigger, "courier-on-attention", "68ccd14739654178" },
     };
