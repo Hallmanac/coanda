@@ -12,7 +12,7 @@ import {
   type Routes,
 } from '../test/fakeDaemon';
 import { button, click, field, openPage, setVisible, type, wait, type OpenedPage } from '../test/page';
-import { PauseWarning } from './acts';
+import { PauseWarning, StopWarning } from './acts';
 import { NoSession } from './App';
 
 const Oldest = '0193a5b2-0000-7000-8000-000000000001';
@@ -284,6 +284,19 @@ describe('a project\'s screen', () => {
     expect(region?.querySelector('b')).toBeNull();
     expect(region?.querySelector('button')).toBeNull();
     expect(view.textContent).toContain('The daemon refused the act');
+  });
+
+  it('says a stopped flow run cannot be resumed as soon as the stop form opens, before anything is sent', async () => {
+    const daemon = fakeDaemon({ ...routes([flowRunView({ id: Newest, status: 'running' })]), [`POST /flow-runs/${Newest}/stop`]: answer(200, {}) });
+    page = await openProject();
+    const view = await openRun(page.container);
+
+    await click(button(view, 'Stop'));
+    const warning = view.querySelector('.act-stop .act-warning');
+    expect(warning?.textContent).toBe(StopWarning);
+    expect(StopWarning).toContain('cannot be resumed');
+    expect(field(view, 'Why stop this flow run?').getAttribute('aria-describedby')).toBe(warning?.id);
+    expect(daemon.calls.some((call) => call.path.endsWith('/stop'))).toBe(false);
   });
 
   it('stops a running flow run only with a reason', async () => {
