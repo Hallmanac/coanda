@@ -14,7 +14,20 @@ const Hostile = [
 const Written = Hostile.join(' then ');
 
 // Every bidirectional control the page must never draw: U+061C, U+200E, U+200F, U+202A to U+202E, and U+2066 to U+2069.
-const Controls = ['؜', '‎', '‏', '‪', '‫', '‬', '‭', '‮', '⁦', '⁧', '⁨', '⁩'];
+const Controls = [
+  '\u061C',
+  '\u200E',
+  '\u200F',
+  '\u202A',
+  '\u202B',
+  '\u202C',
+  '\u202D',
+  '\u202E',
+  '\u2066',
+  '\u2067',
+  '\u2068',
+  '\u2069',
+];
 
 describe('text another author wrote', () => {
   let page: OpenedPage | undefined;
