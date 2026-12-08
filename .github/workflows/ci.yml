@@ -28,3 +28,31 @@ jobs:
         # catch a hang, not to bound a normal run.
         timeout-minutes: 25
         run: dotnet test --configuration Release --no-build --verbosity normal
+
+  # The portal package: the only job that installs Node, and on ubuntu only. The dotnet jobs above install none, and
+  # dotnet build only copies portal/dist beside coa when it already exists. Install scripts are off through the
+  # package's .npmrc, but the type check, lint, tests, and build all run dependency code, so the exact versions and
+  # the lockfile's integrity hashes are what this job relies on.
+  portal:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: portal
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+          package-manager-cache: false
+      - name: Install
+        run: npm ci
+      - name: Verify registry signatures
+        run: npm audit signatures
+      - name: Type check
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: Test
+        run: npm test
+      - name: Build
+        run: npm run build
