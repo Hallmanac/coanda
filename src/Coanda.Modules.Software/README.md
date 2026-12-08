@@ -180,7 +180,8 @@ run ends unseen. The step takes two answers. `finish` ends the flow run with the
 and leaves the task at its stage with its fields as they stand. `recheck` goes back to the refine step, for
 after a person has revised the task's fields during the pause (a set-field is not refused under a paused
 flow run; only a close, a move, or a migrate is), so both agents read the fields as they now stand. A
-recheck with no revision changes nothing, since the refine agent checks and never rewrites the task.
+recheck with no revision runs the refine step again on the same fields, and the challenger again when the
+refiner answers `ready`, at the cost of their spawns; neither agent rewrites the task.
 
 The flow still has no move-parcel step and no set-field step, declares no follow, and no shipped flow
 follows it. A bound entry made while the parcel holds a live flow run starts nothing, then or later, so a
@@ -200,10 +201,16 @@ The recheck answer's visit cap is 2, so a person may ask for two rechecks in one
 through the refine step at most three times; a task that needs more revision than that is better served
 by finishing the run and starting a new one, which a person can do at any time. The finish answer's cap,
 and every transition of the refine and challenge steps, is 3, so neither the last recheck nor the last
-pass ever pauses on a visit cap. Each pass spawns at most two agents, so the spawn cap is 6, exactly the
-three passes, and an accepted recheck never pauses on it. The budget is 10, the discovery flow's 5 for its
-3 spawns at the same rate for each of the refine flow's 6, since each spawn here is one in-depth read of a
-checkout as each of discovery's is. `SoftwareFlowsTests` holds these relations against the shipped flow.
+pass ever pauses on a visit cap. Each pass spawns at most two agents, so the three passes take 6 spawns.
+A resume of an agent step whose session failed spawns that agent again for the same visit, and that spawn
+counts against the cap too, while the person's step checks only that the refine step may still spawn. So
+the spawn cap is 9: the three passes and three spare spawns for agent steps performed again after a
+resume. A run that performs agent steps again no more than three times never pauses on the spawn cap
+after an accepted recheck; one that has used more than the spare room can pause there, and its lever says
+to stop the flow run, after which a person starts a new one. The budget is 15, the discovery flow's 5 for
+its 3 spawns at the same rate for each of the refine flow's 9, since each spawn here is one in-depth read
+of a checkout as each of discovery's is. `SoftwareFlowsTests` holds these relations against the shipped
+flow.
 
 ## The courier
 

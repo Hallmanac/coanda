@@ -4,8 +4,8 @@
     "task"
   ],
   "Outcome": "refined",
-  "Budget": 10,
-  "SpawnCap": 6,
+  "Budget": 15,
+  "SpawnCap": 9,
   "Steps": [
     {
       "Name": "checkout",
