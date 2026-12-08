@@ -4,12 +4,14 @@ using Coanda.Core.Parcels;
 using Coanda.Core.Projects;
 using Coanda.Core.Projects.Events;
 using Coanda.Core.Registry;
+using Coanda.Core.Types;
 using Coanda.Daemon.FlowRuns;
 using Coanda.Daemon.SystemSteps;
 using Coanda.Modules.Software;
 using Coanda.Modules.Software.Repositories;
 using Coanda.Sdk.Commands;
 using Coanda.Sdk.Repositories;
+using Coanda.Tests.Core;
 using Coanda.Tests.Daemon;
 using Coanda.Tests.Daemon.Commands;
 using Coanda.Tests.Daemon.FlowRuns;
@@ -239,9 +241,11 @@ public sealed class CheckoutStepTests : IAsyncLifetime
         }
 
         await Publishing.FlowAsync(node.Daemon, other, SoftwareNode.Steps);
-        await Publishing.TypeAsync(node.Daemon, other, SoftwareTypes.UnownedTask);
+        // without the refine binding, so the task's creation starts no refine flow run beside the one this test holds
+        ParcelType unowned = PreviousTypes.UnownedTaskBeforeRefineBinding;
+        await Publishing.TypeAsync(node.Daemon, other, unowned);
         Parcel parcel = await node.TaskAsync("Names no repo", other);
-        Assert.Equal(SoftwareTypes.UnownedTask.Hash, parcel.TypeHash);
+        Assert.Equal(unowned.Hash, parcel.TypeHash);
         (Guid flowRunId, Guid dispatchId) = await node.HeldAsync(parcel.Id, "checkout", other);
         runner.ForgetCommands();
 
@@ -255,9 +259,11 @@ public sealed class CheckoutStepTests : IAsyncLifetime
     [Fact]
     public async Task A_parcel_whose_type_declares_no_repos_field_in_a_project_with_one_repo_is_checked_out()
     {
-        await Publishing.TypeAsync(node.Daemon, Project, SoftwareTypes.UnownedTask);
+        // without the refine binding, so the task's creation starts no refine flow run beside the one this test holds
+        ParcelType unowned = PreviousTypes.UnownedTaskBeforeRefineBinding;
+        await Publishing.TypeAsync(node.Daemon, Project, unowned);
         Parcel parcel = await node.TaskAsync("From before the field");
-        Assert.Equal(SoftwareTypes.UnownedTask.Hash, parcel.TypeHash);
+        Assert.Equal(unowned.Hash, parcel.TypeHash);
         Guid flowRunId = (await node.HeldAsync(parcel.Id, "checkout")).FlowRunId;
         parcelIds[flowRunId] = parcel.Id;
 

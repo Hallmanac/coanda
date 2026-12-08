@@ -6,10 +6,12 @@ using Coanda.Core.Parcels.Events;
 using Coanda.Core.Projects;
 using Coanda.Core.Projects.Events;
 using Coanda.Core.Registry;
+using Coanda.Core.Types;
 using Coanda.Daemon.SystemSteps;
 using Coanda.Modules.Software;
 using Coanda.Modules.Software.Repositories;
 using Coanda.Sdk.Commands;
+using Coanda.Tests.Core;
 using Coanda.Tests.Daemon;
 using Coanda.Tests.Daemon.Commands;
 using Coanda.Tests.Daemon.FlowRuns;
@@ -81,10 +83,12 @@ public sealed class RepoFieldTests : IAsyncLifetime
     [Fact]
     public async Task A_task_whose_type_version_declares_no_repos_field_runs_against_the_projects_only_repo()
     {
-        await Publishing.TypeAsync(node.Daemon, Project, SoftwareTypes.UnownedTask);
+        // without the refine binding, so the task's creation starts no refine flow run beside the one this test holds
+        ParcelType unowned = PreviousTypes.UnownedTaskBeforeRefineBinding;
+        await Publishing.TypeAsync(node.Daemon, Project, unowned);
         Parcel task = await node.TaskAsync("From before the field");
-        Assert.Equal(SoftwareTypes.UnownedTask.Hash, task.TypeHash);
-        Assert.DoesNotContain(SoftwareTypes.UnownedTask.Fields, f => f.Name == SoftwareSettings.ReposField);
+        Assert.Equal(unowned.Hash, task.TypeHash);
+        Assert.DoesNotContain(unowned.Fields, f => f.Name == SoftwareSettings.ReposField);
 
         (SystemStepAnswer answer, IReadOnlyList<CommandLine> ran) = await WorktreeAsync(task.Id);
         Done(answer);
@@ -148,13 +152,15 @@ public sealed class RepoFieldTests : IAsyncLifetime
     {
         const string empty = "empty";
         await RegisterEmptyAsync(empty);
+        // without the refine binding, so the task's creation starts no refine flow run beside the one this test holds
+        ParcelType unowned = PreviousTypes.UnownedTaskBeforeRefineBinding;
         if (repos is null)
         {
-            await Publishing.TypeAsync(node.Daemon, empty, SoftwareTypes.UnownedTask);
+            await Publishing.TypeAsync(node.Daemon, empty, unowned);
         }
 
         Parcel task = await node.TaskAsync("Nowhere to work", empty);
-        Assert.Equal(repos is null, task.TypeHash == SoftwareTypes.UnownedTask.Hash);
+        Assert.Equal(repos is null, task.TypeHash == unowned.Hash);
         if (repos is { Length: > 0 })
         {
             await node.Parcels.SetFieldAsync(Principal.LocalOwner, empty, task.Id, SoftwareSettings.ReposField, FieldValue.OfItems(repos), None);
