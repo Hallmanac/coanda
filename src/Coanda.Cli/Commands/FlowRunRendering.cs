@@ -104,14 +104,15 @@ internal static class FlowRunRendering
     /// <summary>
     /// One line under the step for each entry of each top-level list in what it recorded, numbered from one,
     /// so a list the step line leaves out, such as the tasks a discovery answer would derive, can be read
-    /// before a person answers the gate that acts on it. An object entry prints its fields as name=value.
+    /// before a person answers the gate that acts on it. An object entry prints its top-level fields as name=value
+    /// on its own line, and every value it holds below that, such as the field values of a parcel the entry would
+    /// derive, on a line of its own under it as path=value, so the text a gate asks a person to approve is printed whole.
     /// </summary>
     public static IEnumerable<string> Entries(FlowRunStepView step) =>
         (step.Answer ?? step.Result) is { ValueKind: JsonValueKind.Object } document
             ? document.EnumerateObject()
                 .Where(field => field.Value.ValueKind == JsonValueKind.Array)
-                .SelectMany(field => field.Value.EnumerateArray().Select((entry, index) =>
-                    "    " + string.Join("  ", [$"{field.Name}[{index + 1}]", .. Entry(entry)])))
+                .SelectMany(field => field.Value.EnumerateArray().SelectMany((entry, index) => EntryLines($"{field.Name}[{index + 1}]", entry)))
             : [];
 
     /// <summary>
@@ -160,6 +161,26 @@ internal static class FlowRunRendering
             : document.EnumerateObject()
                 .Where(field => field.Value.ValueKind is JsonValueKind.String or JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False)
                 .Select(field => $"{field.Name}={(field.Value.ValueKind == JsonValueKind.String ? field.Value.GetString() : field.Value.GetRawText())}");
+
+    private static IEnumerable<string> EntryLines(string name, JsonElement entry) =>
+    [
+        "    " + string.Join("  ", [name, .. Entry(entry)]),
+        .. entry.ValueKind == JsonValueKind.Object
+            ? entry.EnumerateObject()
+                .Where(member => member.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
+                .SelectMany(member => Leaves(member.Name, member.Value))
+                .Select(leaf => "      " + leaf)
+            : [],
+    ];
+
+    /// <summary>Every string, number, boolean, and null a value holds, however deep, as path=value.</summary>
+    private static IEnumerable<string> Leaves(string path, JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.Object => value.EnumerateObject().SelectMany(member => Leaves($"{path}.{member.Name}", member.Value)),
+        JsonValueKind.Array => value.EnumerateArray().SelectMany((item, index) => Leaves($"{path}[{index + 1}]", item)),
+        JsonValueKind.String => [$"{path}={value.GetString()}"],
+        _ => [$"{path}={value.GetRawText()}"],
+    };
 
     private static IEnumerable<string> Entry(JsonElement entry) => entry.ValueKind switch
     {

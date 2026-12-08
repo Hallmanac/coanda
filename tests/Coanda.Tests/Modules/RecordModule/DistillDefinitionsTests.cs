@@ -189,10 +189,11 @@ public sealed class DistillDefinitionsTests
         Guid flowRun = Guid.CreateVersion7();
 
         Assert.True(matcher.Matches(TriggerEvent.FlowRunEnded(flowRun, "build", "pr-opened", "task", "Write the parser")));
-        // the flow's name compares without regard to case, the type's exactly
+        // the flow's name and the type both compare without regard to case
         Assert.True(matcher.Matches(TriggerEvent.FlowRunEnded(flowRun, "Build", "pr-opened", "task", "Write the parser")));
         Assert.False(matcher.Matches(TriggerEvent.FlowRunEnded(flowRun, "merge", "merged", "task", "Write the parser")));
         Assert.False(matcher.Matches(TriggerEvent.FlowRunEnded(flowRun, "refine", "ready", "task", "Write the parser")));
+        Assert.True(matcher.Matches(TriggerEvent.FlowRunEnded(flowRun, "build", "pr-opened", "Task", "Write the parser")));
         Assert.False(matcher.Matches(TriggerEvent.FlowRunEnded(flowRun, "build", "pr-opened", "idea", "Write the parser")));
         Assert.False(matcher.Matches(TriggerEvent.FlowRunEnded(flowRun, "distill", "lessons-derived", "distillation", "Write the parser")));
         Assert.False(matcher.Matches(TriggerEvent.Attention("build", "review", "task", "Write the parser")));

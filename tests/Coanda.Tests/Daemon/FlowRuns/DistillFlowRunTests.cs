@@ -80,9 +80,17 @@ public sealed class DistillFlowRunTests
         Assert.Equal(RecordDefinitions.DistillGateLever, paused.Lever);
         IReadOnlyList<string> shown = FlowRunRendering.Show(paused);
         int distill = shown.ToList().FindIndex(line => line.StartsWith("  distill  ", StringComparison.Ordinal));
+        // the lever sends the person here to read each lesson whole: its title, its lesson text, and its provenance
         Assert.Equal(
-            ["    parcels[1]  type=lesson  title=Seal new records", "    parcels[2]  type=lesson  title=Count shipped definitions"],
-            shown.Skip(distill + 1).Take(2));
+            [
+                "    parcels[1]  type=lesson  title=Seal new records",
+                "      fields.lesson.text=Seal every new record, since the conformance reviewer refuses an unsealed one.",
+                "      fields.provenance.text=Task 1, build flow run 2, step review.",
+                "    parcels[2]  type=lesson  title=Count shipped definitions",
+                "      fields.lesson.text=Raise the stored definition count when a module ships a new definition.",
+                "      fields.provenance.text=Task 1, build flow run 2, step gates.",
+            ],
+            shown.Skip(distill + 1).Take(6));
 
         // the confined distill agent the record module ships, launched once
         ScriptedSpawn spawned = Assert.Single(executor.Spawns);
