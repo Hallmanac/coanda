@@ -9,7 +9,7 @@ namespace Coanda.Tests.Core;
 public sealed class SoftwareFlowsTests
 {
     /// <summary>The refine flow's hash since it came to challenge a ready task and pause for a person.</summary>
-    public const string RefineHash = "8e090c0935cb33c5";
+    public const string RefineHash = "7cf532fffb7faa78";
 
     /// <summary>
     /// Routes the way the interpreter will, with equality only: the first transition of the step
@@ -603,8 +603,14 @@ public sealed class SoftwareFlowsTests
         Assert.DoesNotContain(SoftwareFlows.All, f => f.Follow?.Flow == refine.Name);
     }
 
-    [Fact]
-    public void Every_accepted_recheck_of_the_refine_flow_runs_both_agent_steps_without_pausing_on_a_visit_cap_or_the_spawn_cap()
+    /// <summary>The agent steps a refine flow run may perform again after a resume, each one more spawn, without an accepted recheck pausing on the spawn cap.</summary>
+    private const int RefineRespawns = 3;
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(RefineRespawns)]
+    public void Every_accepted_recheck_of_the_refine_flow_runs_both_agent_steps_without_pausing_on_a_visit_cap_or_the_spawn_cap(int respawns)
     {
         Flow refine = SoftwareFlows.Refine;
         FlowStep decide = refine.Step("decide")!;
@@ -621,8 +627,8 @@ public sealed class SoftwareFlowsTests
         Assert.All(
             refine.Step("refine")!.Transitions.Concat(refine.Step("challenge")!.Transitions),
             t => Assert.True(t.VisitCap >= c + 1, $"{t.Value} to {t.Target}"));
-        // each of the c + 1 passes spawns at most two agents
-        Assert.True(refine.SpawnCap >= 2 * (c + 1));
+        // each of the c + 1 passes spawns at most two agents, and the cap leaves room for agent steps performed again after a resume
+        Assert.True(refine.SpawnCap >= 2 * (c + 1) + RefineRespawns);
 
         // walked as the interpreter routes it: every pass answers ready then not-clean, the most a pass spawns
         using JsonDocument done = JsonDocument.Parse("""{"verdict":"done"}""");
@@ -633,6 +639,10 @@ public sealed class SoftwareFlowsTests
         for (int visit = 1; visit <= c + 1; visit++)
         {
             Assert.Equal("refine", position.Step);
+            // a resume of the first pass's refine step spawns it again for the same visit, as FlowRun.Apply counts AgentStepRespawned
+            position = visit == 1
+                ? position with { Spawns = position.Spawns + respawns }
+                : position;
             position = Interpreter.Apply(refine, position, Assert.IsType<FlowRunMove.GoTo>(Interpreter.Decide(refine, position, ready)));
             Assert.Equal("challenge", position.Step);
             position = Interpreter.Apply(refine, position, Assert.IsType<FlowRunMove.GoTo>(Interpreter.Decide(refine, position, notClean)));
@@ -679,7 +689,7 @@ public sealed class SoftwareFlowsTests
     {
         Flow refine = SoftwareFlows.Refine;
 
-        Assert.Equal((10m, 6), (refine.Budget, refine.SpawnCap));
+        Assert.Equal((15m, 9), (refine.Budget, refine.SpawnCap));
         // the discovery flow allows 5 dollars for its 3 spawns, and the refine flow the same for each of its own
         Assert.Equal(SoftwareFlows.Discovery.Budget / SoftwareFlows.Discovery.SpawnCap, refine.Budget / refine.SpawnCap);
     }
