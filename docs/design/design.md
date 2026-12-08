@@ -1926,13 +1926,14 @@ in one table (`Api/Portal/PortalAllowlist.cs`), keyed by the matched endpoint's 
 rather than by the text of the request's path, and attached to each endpoint as it is built. The table
 refuses by default: an endpoint it does not name, and a portal call that matches no endpoint, are refused,
 and a test fails while any endpoint the daemon maps carries no entry. A portal session may call
-`GET /attention`, `GET /attention/held`, `POST /flow-runs/{id}/resume`, and `POST /flow-runs/{id}/stop`, and
-nothing else; the daemon's stop, `node vouch`, `join`, recording an external event, drafting, publishing,
-and retiring definitions, attaching a window, the OpenAPI document, the code mint, and the close are among
-what it never reaches. An entry beyond these needs its own ruling, and the later screens' entries are
-ruled already: `daemon.status`, `node.show`, `project.list`, `project.show`, `flow-run.list`, and
-`flow-run.pause` for the fleet home and flow runs, then `parcel.list`, `parcel.show`, and `type.list` for
-parcels by stage. Every answer to a portal session carries `Cache-Control: no-store`. A portal call records
+`GET /attention`, `GET /attention/held`, `POST /flow-runs/{id}/resume`, and `POST /flow-runs/{id}/stop` for
+the needs-you screen, and `GET /status`, `GET /node`, `GET /projects`, `GET /projects/{name}`,
+`GET /flow-runs`, and `POST /flow-runs/{id}/pause` for the fleet home and a project's flow runs, and nothing
+else; the daemon's stop, `node vouch`, `join`, recording an external event, drafting, publishing, and
+retiring definitions, attaching a window, a single flow run's own route (the flow run view is drawn from the
+list, which carries the same view), the OpenAPI document, the code mint, and the close are among what it
+never reaches. An entry beyond these needs its own ruling, and the last screen's entries are ruled already:
+`parcel.list`, `parcel.show`, and `type.list` for parcels by stage. Every answer to a portal session carries `Cache-Control: no-store`. A portal call records
 exactly the events the same call holding the daemon token records and adds no event, document, table, or
 node configuration key; each one whose method is not GET writes one node-local log line naming the route
 and, where the route names one, the flow run, the only record of which acts came through a browser until

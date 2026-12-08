@@ -339,9 +339,16 @@ public sealed partial class PortalSessionTests
             (HttpMethod.Get, "/openapi/v1.json"),
             (HttpMethod.Post, PortalEndpoints.CodePath),
             (HttpMethod.Post, PortalEndpoints.ClosePath),
-            (HttpMethod.Get, "/status"),
             (HttpMethod.Get, $"/parcels?project={Project}"),
-            (HttpMethod.Post, $"/flow-runs/{id}/pause"),
+            (HttpMethod.Get, $"/parcels/{id}?project={Project}"),
+            (HttpMethod.Get, $"/flow-runs/{id}?project={Project}"),
+            (HttpMethod.Post, "/flow-runs"),
+            (HttpMethod.Post, $"/flow-runs/{id}/outcome"),
+            (HttpMethod.Post, "/projects"),
+            (HttpMethod.Post, "/projects/profile"),
+            (HttpMethod.Get, $"/project-modules?project={Project}"),
+            (HttpMethod.Get, "/types"),
+            (HttpMethod.Get, "/window"),
             (HttpMethod.Get, "/no-such-route"),
             (HttpMethod.Delete, "/attention"),
         ];
@@ -354,7 +361,7 @@ public sealed partial class PortalSessionTests
         }
 
         // Still running: the refused stop did not stop the daemon.
-        foreach (string path in new[] { "/attention", "/attention/held", $"/attention?project={Project}" })
+        foreach (string path in new[] { "/attention", "/attention/held", $"/attention?project={Project}", "/status", "/node", "/projects", ProjectEndpoints.PathOf(Project), $"/flow-runs?project={Project}" })
         {
             using HttpResponseMessage answer = await PortalCalls.SendAsync(daemon, HttpMethod.Get, path, session);
             Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
@@ -362,7 +369,7 @@ public sealed partial class PortalSessionTests
         }
 
         // The allowed acts reach their services, which refuse a flow run the project does not hold in their own words.
-        foreach (string act in new[] { "resume", "stop" })
+        foreach (string act in new[] { "pause", "resume", "stop" })
         {
             using HttpResponseMessage answer = await PortalCalls.SendAsync(daemon, HttpMethod.Post, $"/flow-runs/{id}/{act}", session, new { project = Project, reason = "Unknown." });
             Assert.Equal(HttpStatusCode.UnprocessableEntity, answer.StatusCode);
@@ -431,6 +438,51 @@ public sealed partial class PortalSessionTests
     }
 
     [Fact]
+    public async Task A_pause_through_a_session_records_what_the_daemon_token_records_as_the_owner_and_writes_a_log_line()
+    {
+        using var temp = new TemporaryHome();
+        var log = new RecordingLogger();
+
+        // The script is empty and the gate never opens, so each flow run stays running in its agent step until it is paused.
+        var executor = new GatedExecutor(new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>()));
+        await using RunningDaemon daemon = await Daemons.StartAsync(
+            temp.Home, new DaemonOptions { PortalPath = PortalCalls.Fixture, LoggerProvider = log, Executor = executor }, None);
+        await RegisteredProjects.AddAsync(daemon, Project, None);
+        string ownerId = daemon.Services.GetRequiredService<NodeOwner>().Id;
+        using var shell = new DaemonClient(temp.Home, sessionToken: null);
+        string session = await PortalCalls.SessionAsync(daemon);
+        Flow single = await Publishing.FlowAsync(daemon, Project, OneAgentStep);
+
+        Guid byShell = await RunningAsync(shell, single, "Paused from the shell");
+        Guid byPortal = await RunningAsync(shell, single, "Paused from the portal");
+        await FlowRunDriver.UntilAsync(() => executor.CollectsBegun == 2, "both agent steps are collecting");
+        int shellBefore = (await EventsAsync(daemon, byShell)).Count;
+        int portalBefore = (await EventsAsync(daemon, byPortal)).Count;
+
+        await FlowRunDriver.PauseAsync(shell, Project, byShell, "Waiting on the API owner.");
+        using (HttpResponseMessage paused = await PortalCalls.SendAsync(
+            daemon, HttpMethod.Post, $"/flow-runs/{byPortal}/pause", session, new FlowRunPauseRequest(Project, "Waiting on the API owner."),
+            r => r.Headers.Add(DaemonHost.PrincipalHeader, "someone-else")))
+        {
+            Assert.Equal(HttpStatusCode.OK, paused.StatusCode);
+        }
+
+        // Each pause ends the agent step in progress, so both settle with no worker on them before their events are read.
+        foreach (Guid id in new[] { byShell, byPortal })
+        {
+            await FlowRunDriver.UntilAsync(async () => await FlowRunDriver.ShowAsync(shell, Project, id) is { Status: "paused", Working: false }, "the pause has settled");
+        }
+
+        AssertSameEvents(ownerId, (await EventsAsync(daemon, byShell)).Skip(shellBefore), (await EventsAsync(daemon, byPortal)).Skip(portalBefore));
+
+        Assert.Equal(
+            [$"A portal session called POST /flow-runs/{{id:guid}}/pause for flow run {byPortal}."],
+            log.Entries.Where(e => e.Message.StartsWith("A portal session called", StringComparison.Ordinal)).Select(e => e.Message));
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
     public async Task Neither_a_code_nor_a_session_nor_the_hash_of_either_is_written_to_the_log_the_store_or_any_file()
     {
         using var temp = new TemporaryHome();
@@ -488,6 +540,31 @@ public sealed partial class PortalSessionTests
         return (await FlowRunDriver.UntilAsync(client, Project, started.Id, "paused")).Id;
     }
 
+    private static readonly Flow OneAgentStep = new()
+    {
+        Name = "one-agent-step",
+        Accepts = ["task"],
+        Outcome = "built",
+        Budget = 10m,
+        SpawnCap = 2,
+        Steps =
+        [
+            new FlowStep
+            {
+                Name = "build",
+                Agent = "build",
+                AnswerSchema = "build",
+                Transitions = [new FlowTransition { Field = "verdict", Value = FlowValue.Of("done"), VisitCap = 1, Target = Flow.End }],
+            },
+        ],
+    };
+
+    private static async Task<Guid> RunningAsync(DaemonClient client, Flow flow, string title)
+    {
+        ParcelView parcel = await client.PostAsync<ParcelView>("/parcels", new ParcelAddRequest(Project, "task", title, null), None);
+        return (await FlowRunDriver.StartAsync(client, Project, parcel.Id, flow.Name)).Id;
+    }
+
     private static async Task<IReadOnlyList<object>> EventsAsync(RunningDaemon daemon, Guid flowRunId)
     {
         await using IQuerySession session = daemon.Services.GetRequiredService<IDocumentStore>().QuerySession(Project);
@@ -511,6 +588,7 @@ public sealed partial class PortalSessionTests
         }
 
         Assert.Contains(portal, e => e is FlowRunResumed { ResumedBy: var by } && by == ownerId
+            || e is FlowRunPaused { PausedBy: var pauser } && pauser == ownerId
             || e is FlowRunStopped { StoppedBy: var stopper } && stopper == ownerId);
     }
 
