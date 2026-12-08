@@ -49,7 +49,7 @@ public sealed class SoftwareModuleDefinitionsTests
     }
 
     [Fact]
-    public async Task The_definitions_folder_holds_the_four_types_seven_flows_eight_agents_and_two_triggers_one_per_file_named_for_it()
+    public async Task The_definitions_folder_holds_the_four_types_seven_flows_nine_agents_and_two_triggers_one_per_file_named_for_it()
     {
         ModuleArtifact artifact = await ModuleArtifact.ReadAsync(SoftwareDefinitions.ProjectPath, CancellationToken.None);
 
@@ -58,7 +58,7 @@ public sealed class SoftwareModuleDefinitionsTests
             [
                 (DefinitionKind.ParcelType, "idea"), (DefinitionKind.ParcelType, "review"), (DefinitionKind.ParcelType, "task"), (DefinitionKind.ParcelType, "window-delivery"),
                 (DefinitionKind.Flow, "build"), (DefinitionKind.Flow, "courier"), (DefinitionKind.Flow, "discovery"), (DefinitionKind.Flow, "merge"), (DefinitionKind.Flow, "rebase"), (DefinitionKind.Flow, "refine"), (DefinitionKind.Flow, "review-on-assignment"),
-                (DefinitionKind.Agent, "build"), (DefinitionKind.Agent, "discovery"), (DefinitionKind.Agent, "fix"), (DefinitionKind.Agent, "refine"),
+                (DefinitionKind.Agent, "build"), (DefinitionKind.Agent, "challenger"), (DefinitionKind.Agent, "discovery"), (DefinitionKind.Agent, "fix"), (DefinitionKind.Agent, "refine"),
                 (DefinitionKind.Agent, "reviewer-adversarial"), (DefinitionKind.Agent, "reviewer-assigned"), (DefinitionKind.Agent, "reviewer-conformance"), (DefinitionKind.Agent, "window"),
                 (DefinitionKind.Trigger, "courier-on-attention"), (DefinitionKind.Trigger, "rebase-on-base-moved"),
             ],

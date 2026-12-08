@@ -4,8 +4,8 @@
     "task"
   ],
   "Outcome": "refined",
-  "Budget": 5,
-  "SpawnCap": 3,
+  "Budget": 10,
+  "SpawnCap": 6,
   "Steps": [
     {
       "Name": "checkout",
@@ -34,15 +34,14 @@
         {
           "Field": "verdict",
           "Value": "ready",
-          "VisitCap": 5,
-          "Target": "end"
+          "VisitCap": 3,
+          "Target": "challenge"
         },
         {
           "Field": "verdict",
           "Value": "not-ready",
-          "VisitCap": 5,
-          "Target": "end",
-          "Outcome": "needs-work"
+          "VisitCap": 3,
+          "Target": "decide"
         }
       ],
       "Fields": [
@@ -55,6 +54,72 @@
           "Origin": true
         }
       ]
+    },
+    {
+      "Name": "challenge",
+      "Agent": "challenger",
+      "AnswerSchema": "challenge",
+      "SystemStep": null,
+      "Arguments": {},
+      "Transitions": [
+        {
+          "Field": "verdict",
+          "Value": "clean",
+          "VisitCap": 3,
+          "Target": "decide"
+        },
+        {
+          "Field": "verdict",
+          "Value": "not-clean",
+          "VisitCap": 3,
+          "Target": "decide"
+        }
+      ],
+      "Fields": [
+        "objective",
+        "criteria",
+        "non-goals"
+      ],
+      "Sources": [
+        {
+          "Origin": true
+        },
+        {
+          "Step": "refine"
+        },
+        {
+          "Type": "decision",
+          "Limit": 100
+        },
+        {
+          "Type": "lesson"
+        }
+      ]
+    },
+    {
+      "Name": "decide",
+      "Agent": null,
+      "AnswerSchema": null,
+      "SystemStep": "wait-for-human",
+      "Arguments": {
+        "lever": "Read the task's objective, criteria, and non-goals as they stand with coa parcel show, not only the two verdicts, then read the refine step's answer, and the challenge step's when it ran, with coa flow-run show. You may revise those fields with coa parcel set while this flow run is paused, then run coa flow-run resume with --answer recheck to check them again: the refine step runs again on the task's current fields, and the challenge step again when the refiner answers ready. Run coa flow-run resume with --answer finish to end the flow run and leave the task at its stage with its fields as they stand; a field changed after that answer is not checked again. Once the flow run has ended, coa parcel move <task> build is the publish that starts the build flow; that move is refused while this flow run is paused."
+      },
+      "Transitions": [
+        {
+          "Field": "answer",
+          "Value": "finish",
+          "VisitCap": 3,
+          "Target": "end"
+        },
+        {
+          "Field": "answer",
+          "Value": "recheck",
+          "VisitCap": 2,
+          "Target": "refine"
+        }
+      ],
+      "Fields": [],
+      "Sources": []
     }
   ]
 }

@@ -25,6 +25,9 @@ public sealed class DaemonSeedingTests
     /// <summary>The shipped discovery flow's hash, which a start publishes as the newest discovery version.</summary>
     private const string DiscoveryHash = "46c7a4f9dd04e1ca";
 
+    /// <summary>The shipped refine flow's hash, since it came to challenge a ready task and pause for a person.</summary>
+    private const string RefineHash = Coanda.Tests.Core.SoftwareFlowsTests.RefineHash;
+
     /// <summary>The shipped review-on-assignment flow's hash, since it came to run the pull request diff step before the confined reviewer.</summary>
     private const string ReviewOnAssignmentHash = "632359b350bf4f4e";
 
@@ -309,10 +312,49 @@ public sealed class DaemonSeedingTests
                 ("rebase", 1, "fcea4a4c035a0144"),
                 ("discovery", 1, DiscoveryHash),
                 ("review-on-assignment", 1, ReviewOnAssignmentHash),
-                ("refine", 1, "234c40c4476b19d7"),
+                ("refine", 1, RefineHash),
                 ("courier", 1, "f2c6797c8d7b1dcb"),
             },
             flows.Where(d => d.Name != "merge").Select(d => (d.Name, d.VersionNumber, d.ContentHash)),
+            strict: true);
+    }
+
+    [Fact]
+    public async Task A_start_against_a_store_holding_the_refine_flow_before_its_challenge_publishes_the_new_one_as_its_next_version_and_the_other_flows_keep_their_hashes()
+    {
+        using var temp = new TemporaryHome();
+        Flow[] others = [SoftwareFlows.Build, SoftwareFlows.Merge, SoftwareFlows.Rebase, SoftwareFlows.Discovery, SoftwareFlows.ReviewOnAssignment, SoftwareFlows.Courier];
+        // the flows as a node seeded before the refine flow challenged a ready task and paused for a person holds them
+        IDocumentStore seeded = await SeededStore.OpenAsync(
+            temp.Home.DatabasePath,
+            [.. SoftwareDefinitions.ParcelTypes, ModuleDefinition.FromFlow(PreviousFlows.RefineBeforeChallenge), .. others.Select(ModuleDefinition.FromFlow)]);
+        await seeded.DisposeAsync();
+
+        await RunAndStopAsync(temp.Home, _ => Task.CompletedTask);
+
+        await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
+        await using IQuerySession session = store.QuerySession(Tenants.Node);
+        List<Definition> flows = [.. (await session.Query<Definition>().ToListAsync(CancellationToken.None)).Where(d => d.Kind == DefinitionKind.Flow)];
+        Assert.Equal(
+            [
+                (1, "234c40c4476b19d7", DefinitionStatus.Published),
+                (2, RefineHash, DefinitionStatus.Published),
+            ],
+            flows.Where(d => d.Name == "refine").OrderBy(d => d.VersionNumber).Select(d => (d.VersionNumber, d.ContentHash, d.Status)));
+        Assert.Equal(
+            [SoftwareSteps.Checkout, "refine", "challenger", CoreSystemSteps.WaitForHuman],
+            Flow.FromJson(flows.Single(d => d.Name == "refine" && d.VersionNumber == 2).Content).Steps.Select(s => s.SystemStep ?? s.Agent));
+        Assert.Equivalent(
+            new[]
+            {
+                ("build", 1, "982097cda73c4652"),
+                ("merge", 1, MergeHash),
+                ("rebase", 1, "fcea4a4c035a0144"),
+                ("discovery", 1, DiscoveryHash),
+                ("review-on-assignment", 1, ReviewOnAssignmentHash),
+                ("courier", 1, "f2c6797c8d7b1dcb"),
+            },
+            flows.Where(d => d.Name != "refine").Select(d => (d.Name, d.VersionNumber, d.ContentHash)),
             strict: true);
     }
 
@@ -348,7 +390,7 @@ public sealed class DaemonSeedingTests
                 ("merge", 1, MergeHash),
                 ("rebase", 1, "fcea4a4c035a0144"),
                 ("discovery", 1, DiscoveryHash),
-                ("refine", 1, "234c40c4476b19d7"),
+                ("refine", 1, RefineHash),
                 ("courier", 1, "f2c6797c8d7b1dcb"),
             },
             flows.Where(d => d.Name != "review-on-assignment").Select(d => (d.Name, d.VersionNumber, d.ContentHash)),
@@ -391,7 +433,7 @@ public sealed class DaemonSeedingTests
                 ("merge", 1, MergeHash),
                 ("rebase", 1, "fcea4a4c035a0144"),
                 ("review-on-assignment", 1, ReviewOnAssignmentHash),
-                ("refine", 1, "234c40c4476b19d7"),
+                ("refine", 1, RefineHash),
                 ("courier", 1, "f2c6797c8d7b1dcb"),
             },
             flows.Where(d => d.Name != "discovery").Select(d => (d.Name, d.VersionNumber, d.ContentHash)),
@@ -496,7 +538,7 @@ public sealed class DaemonSeedingTests
     /// <summary>
     /// A store that holds the discovery agent as main shipped it before its confinement, unconfined with the
     /// web tool, publishes the shipped one as its next version on the import a start performs, the other
-    /// four agents it held keep their hashes, and the refine agent, the window, and the confined reviewer, which
+    /// four agents it held keep their hashes, and the refine agent, the window, the confined reviewer, and the challenger, which
     /// it did not hold, arrive as their first versions. A store that also holds it as first confined, before its persona
     /// described the checkout, as a node that ran that build does, publishes it as the version after that,
     /// and so does a store whose latest discovery version is the agent as it shipped before each task it
@@ -548,10 +590,11 @@ public sealed class DaemonSeedingTests
                 ("reviewer-adversarial", 1, "282d8d44b1c51255"),
                 ("reviewer-conformance", 1, "71a385135f95cdac"),
                 ("fix", 1, "0baad9fa364f3d0a"),
-                // the refine agent, the window, and the confined reviewer, which the store did not hold, as their first versions
+                // the refine agent, the window, the confined reviewer, and the challenger, which the store did not hold, as their first versions
                 ("refine", 1, "6d6d2cefd88acea0"),
                 ("window", 1, "c72aa8e2c6021fb7"),
                 ("reviewer-assigned", 1, "fd3f81be2003cf3e"),
+                ("challenger", 1, Coanda.Tests.Daemon.Modules.ModuleImportTests.ChallengerHash),
             },
             agents.Where(d => d.Name != "discovery").Select(d => (d.Name, d.VersionNumber, d.ContentHash)),
             strict: true);
