@@ -93,8 +93,19 @@ public sealed class DiscoveryFlowRunTests
         // the tasks a pursue would derive, which the lever sends the person to read here first
         int discover = shown.ToList().FindIndex(line => line.StartsWith("  discover  ", StringComparison.Ordinal));
         Assert.Equal(
-            ["    parcels[1]  type=task  title=Write the parser", "    parcels[2]  type=task  title=Wire the parser in"],
-            shown.Skip(discover + 1).Take(2));
+            [
+                "    parcels[1]  type=task  title=Write the parser",
+                "      fields.objective.text=The parser reads every form the grammar names.",
+                "      fields.criteria.items[1]=A test parses each form.",
+                "      fields.criteria.items[2]=A malformed form is refused with its position.",
+                "      fields.non-goals.items[1]=No pretty printer.",
+                "    parcels[2]  type=task  title=Wire the parser in",
+                "      fields.objective.text=The command reads its input through the parser.",
+                "      fields.criteria.items[1]=The command refuses what the parser refuses.",
+                "      fields.non-goals.items[1]=No new command.",
+                "      fields.non-goals.items[2]=No change to the grammar.",
+            ],
+            shown.Skip(discover + 1).Take(10));
 
         Parcel only = Assert.Single(CourierParcels.Without(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None)));
         Assert.Equal(idea.Id, only.Id);

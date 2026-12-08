@@ -111,6 +111,11 @@ Phase 0: build from source with the .NET 11 SDK (`dotnet build`), then run
 - `coa flow-run list --parcel <id>`, `coa flow-run show <id>`, `coa flow-run pause <id> --reason <why>`,
   `coa flow-run stop <id> --reason <why>`, `coa flow-run resume <id> [--note <text>] [--answer <text>]`
 
+  `coa flow-run show` prints one line under a step for each entry of each list its answer holds, with the
+  entry's top-level values as `name=value`. Every value the entry holds below that, such as the field values
+  of a parcel a gate would derive from it, follows on a line of its own as `path=value`
+  (`fields.lesson.text=...`), so a person reads the whole entry before answering the gate that acts on it.
+
   For an agent step whose answer recorded the hashes of the prompt and transcript its session kept,
   `coa flow-run show` prints `    prompt <hash>` and `    transcript <hash>` after the step's line and
   any list entries under it, and the loopback API's flow run view carries them on the step as

@@ -74,6 +74,32 @@ public sealed class FlowRunRenderingTests
             lines.SkipWhile(line => line != "Steps").Skip(1));
     }
 
+    [Fact]
+    public void A_list_entry_prints_every_value_below_its_top_level_under_it_with_control_characters_escaped()
+    {
+        JsonElement answer = JsonDocument.Parse(
+            """
+            {"verdict":"propose","parcels":[{"type":"lesson","title":"Seal records","fields":{"lesson":{"text":"Seal\u001B[2J them.\nAlways."},"provenance":{"text":"Task 1."}},"blockedBy":[2],"repos":[]}]}
+            """).RootElement;
+        DateTimeOffset at = new(2026, 11, 20, 9, 10, 0, TimeSpan.Zero);
+        FlowRunView flowRun = FlowRun("text", "verdict", "title") with
+        {
+            Steps = [new FlowRunStepView("distill", "agent-step", "distill", at, null, null, answer, null, null, at, null, null, null)],
+        };
+
+        IReadOnlyList<string> lines = FlowRunRendering.Show(flowRun);
+
+        Assert.Equal(
+            [
+                "  distill  agent-step distill  verdict=propose",
+                "    parcels[1]  type=lesson  title=Seal records",
+                @"      fields.lesson.text=Seal\u001B[2J them.\u000AAlways.",
+                "      fields.provenance.text=Task 1.",
+                "      blockedBy[1]=2",
+            ],
+            lines.SkipWhile(line => line != "Steps").Skip(1));
+    }
+
     /// <summary>
     /// A paused flow run whose one step recorded an answer holding <paramref name="text"/> in a string field and
     /// in a list entry's field, with a top-level member named <paramref name="memberName"/> and the list entry's
