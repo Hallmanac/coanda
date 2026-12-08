@@ -2242,6 +2242,13 @@ public sealed class TriggerLoop(
                 $"It titles its parcel with the field '{titleField}', which {cause} does not carry, so no parcel was created.");
         }
 
+        // An event read from the wire can carry its title field with no value at all.
+        if (title is null)
+        {
+            throw new DomainException(
+                $"It titles its parcel with the field '{titleField}', which {cause} carries with no value, so no parcel was created.");
+        }
+
         int length = title.Trim().Length;
         if (length > ParcelCaps.TitleLength)
         {
