@@ -53,7 +53,10 @@ naming its location, because a third member that is always on shares the group's
 with the other two, and a finding raised for its own sake would spend one of them. Its answer schema is
 the adversarial reviewer's, so the group joins its `verdict` with the other two. Like the conformance
 review, it reads the project's decisions and lessons, and `fix` reads it after the conformance review
-and before those records.
+and before those records. The adversarial and conformance reviewers are the members that hold shell and
+build in the work path; the security reviewer, which holds no shell and carries no session token in its
+environment, still reads a review diff, a persona file, and a prompt file those two can rewrite, so its
+confinement bounds what it can do and not what it is shown.
 
 The two transitions to `fix` cap at 3, and the transition to `open-pr` at 5. A group has one visit
 count, whichever transition fires, so a flow run reaches `fix` from the reviews at most three times in

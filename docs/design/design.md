@@ -1137,13 +1137,18 @@ or a lone step's, moves, routes, or ends its flow run: entering a step or a grou
 joining them, recording a member's end without an answer, a system step's dispatch, result, and outcome, a resume
 on an awaited event or on derived parcels, a stop for a lost claim, and a flow run's end are the daemon's own, and
 the service refuses each to a session's principal whatever flow run it names.
-Binding a token to its own step does not keep members apart, though: every member's session runs as the same
-operating system user in the same work path, so a member holding `shell` can read a sibling's token from that
-sibling's process environment and act as the sibling with it, and can rewrite a live sibling's `prompt.md`, its
-skills, and `.coanda/review.diff`; both shipped reviewers hold `shell`. This is a stated limit, not one Coanda
-closes. A
-pause inside a group, in attention and on the flow run, names the group as its step, and `coa flow-run show`
-lists each member visit indented under its group with what that member spent. A daemon that restarts mid-group
+Binding a token to its own step does not keep members apart, though, any more than it keeps any two sessions
+apart (section 10 states that limit at its full width): every member's session runs as the same operating system
+user in the same work path, so a member holding `shell` can read a sibling's token from that sibling's process
+environment and act as the sibling with it, and a member holding `edit`, as well as one holding `shell`, can
+rewrite a live sibling's `prompt.md`, its skills, and `.coanda/review.diff`, since the tool guard allows any Edit
+or Write inside the work directory and refuses only the session's own skills root. The adversarial and
+conformance reviewers are the members that hold `shell` and build in the work path; the security reviewer, which
+holds no shell and carries no session token in its environment, still reads a review diff, a persona file, and a
+prompt file those two can rewrite, so its confinement bounds what it can do and not what it is shown. This is a
+stated limit, not one Coanda closes. A pause inside a group, in attention and on the flow run,
+names the group as its step, and `coa flow-run show` lists each member visit indented under its group with what
+that member spent. A daemon that restarts mid-group
 reattaches every member whose session was running, launches none of them again, runs no member that already
 answered, and stops none of them in its start-up sweep. Every event a group
 or member records differs in its data from what a build without groups writes, either as an event type that
@@ -1611,6 +1616,19 @@ conversation directory, and the tool guard refuses any other tool and any other 
 holds only an allowed list of the variables the daemon inherited, such as the path, the home directory,
 the user's name, the temporary directory, and the locale, and it carries no session token, so a
 confined session has no principal to call `coa` with.
+
+A session principal's binding to its project, its flow run, and its launch is a correctness boundary,
+not a security layer, for a session that holds `shell`; this is what section 14.5 says of a module.
+Every agent session runs as the daemon's operating system user, so such a session can read the session
+token of any other live session that carries one (every session that is not confined) from that
+session's process environment, in any flow run and any project, and act as that session with it. What
+keeps it from the node home, `daemon.json` with the daemon token in it and the store beside it, is only
+the tool guard's reading of the command's text, which judges no path the command does not name. Against
+a session that errs on its own, the binding and the guard keep the mistake inside its own step. Against
+a session steered by text it read, or one that otherwise sets out to cross them, they are nothing,
+since a steered session that holds shell runs whatever command that text asks for. The layer that holds
+is confinement, which gives a session no shell and no session token, and operating system isolation, a
+separate user or a container per session, comes later and nothing here prevents it.
 
 A step's prompt as sent and its session's transcript are kept compressed on the node that ran the
 step. The step's event, the agent step's answer or the pause, records the hash of each, and never the
