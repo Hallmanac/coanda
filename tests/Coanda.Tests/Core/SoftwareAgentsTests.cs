@@ -47,9 +47,10 @@ public sealed class SoftwareAgentsTests
         Assert.Equal(["Read", "Glob", "Grep"], ClaudeCodeInvocation.ToolsOf(SoftwareAgents.ReviewerAssigned));
         Assert.Empty(SoftwareAgents.ReviewerAssigned.Skills);
         Assert.Empty(SoftwareAgents.ReviewerAssigned.McpServers);
-        // as main shipped it before its context listed the project's decisions and lessons, before an entry it proposes named its blockers, before each task it proposes carried its fields,
+        // as main shipped it before a project with several repos gave it a folder per repo, before its context listed the project's decisions and lessons, before an entry it proposes named its blockers, before each task it proposes carried its fields,
         // first confined, before its persona described the checkout, and before that, unconfined with the web tool, as
         // every node's earlier module version holds it
+        Assert.Equal("505c30ceb6b89752", PreviousAgents.DiscoveryBeforeSeveralRepos.Hash);
         Assert.Equal("10b228acb4a3fd65", PreviousAgents.DiscoveryBeforeRecord.Hash);
         Assert.Equal("89634f3eeb3d4b31", PreviousAgents.DiscoveryBeforeBlockedBy.Hash);
         Assert.Equal("f2ce7bf6e567554b", PreviousAgents.DiscoveryBeforeFields.Hash);
@@ -65,7 +66,10 @@ public sealed class SoftwareAgentsTests
         Assert.StartsWith(SoftwareAgents.ProjectGuidance, rules, StringComparison.Ordinal);
         Assert.Contains("Your work path is the only place you read: read nothing outside your work path", rules, StringComparison.Ordinal);
         Assert.Contains("It normally holds a checkout of the project's own repository at its primary branch", rules, StringComparison.Ordinal);
-        // the checkout step makes none for a project without a single repository, so the agent must not read an empty work path as an empty project
+        // a project with several repos gives it one folder per repo, each governed by its own guidance
+        Assert.Contains("In a project with several repositories it holds instead one folder per repository, named after it, beside its .coanda folder", rules, StringComparison.Ordinal);
+        Assert.Contains("a folder's AGENTS.md and CLAUDE.md govern only work in that folder's repository", rules, StringComparison.Ordinal);
+        // the checkout step makes none for a project with no repository, or when it cannot, so the agent must not read an empty work path as an empty project
         Assert.Contains("When your work path holds nothing but its .coanda folder, there is no checkout", rules, StringComparison.Ordinal);
         Assert.Contains("do not report the project as empty or anything as missing from it", rules, StringComparison.Ordinal);
         Assert.Contains("You have no web access", rules, StringComparison.Ordinal);
@@ -209,7 +213,7 @@ public sealed class SoftwareAgentsTests
     [InlineData("reviewer-adversarial", "4ff7ac20b180df0d", "a05d63d65709b916", "282d8d44b1c51255")]
     [InlineData("reviewer-conformance", "9f867144783e855c", "be473f662ee5093e", "71a385135f95cdac")]
     [InlineData("fix", "4ca4afe60ac4e100", "6052573ca3d9be35", "0baad9fa364f3d0a")]
-    [InlineData("discovery", "e99e12f13d399792", "a22ef13e3dcd2ab0", "505c30ceb6b89752")]
+    [InlineData("discovery", "e99e12f13d399792", "a22ef13e3dcd2ab0", "7d2843d73732d3b8")]
     public void Each_agent_hashes_as_before_without_its_schema_content_and_anew_with_it(string agent, string before, string after, string now)
     {
         AgentDefinition shipped = SoftwareAgents.All.Single(a => a.Name == agent);
