@@ -1366,8 +1366,9 @@ ends is what starts the build flow, through the required-fields gate; a person w
 it ends stops the refine flow run first, since a parcel with a live flow run is moved only by that flow
 run's own steps. In a project without exactly one repo, a refine run pauses at its checkout step: in a
 project with several, until the task's repos field names one, which is what the checkout step the
-discovery flow also runs does for a task (an idea declares no repos field, so its checkout makes none
-and the discovery agent goes on without one); in a project with none, until a person stops it. The
+discovery flow also runs does for a task (an idea declares no repos field, so in a project with several
+repos its checkout makes one of each repo, in a folder of the work path named after the repo, and the
+discovery agent reads them all); in a project with none, until a person stops it. The
 build flow ends when its pull
 request opens: it opens the PR,
 moves the task to review, and ends with the outcome pr-opened. The merge is its own flow that
@@ -2381,9 +2382,12 @@ a clone there. It cuts a flow run's worktree from the clone at the work path the
 (section 14.3), not in its own per-project workspace. Outside a dispatch, when the feed delivers a
 flow run's end or stop and in its start sweep, it reads that flow run's work path from the core's flow
 run view (`GET /flow-runs/{id}`, field `workPath`, which is present and `null` for a project whose name is not
-a plain directory name). That view is the core's API, not the module wire schemas. A worktree a clone lists
-counts as a flow run's only at the path the view gives that flow run, and a worktree anywhere else is
-never removed.
+a plain directory name). That view is the core's API, not the module wire schemas. A worktree any of the
+project's clones lists counts as a flow run's only at the path the view gives that flow run or directly
+under it (a path whose parent is that work path, where the checkout step puts each repo's checkout in a
+project with several repos), and every such worktree in every clone is removed, a clone whose listing
+fails keeping none of the others from being removed. A worktree anywhere else, the work path's parent, a
+sibling of it, or a path two or more folders below it, is never removed.
 
 Each clone fetches by two refspecs: the default `+refs/heads/*:refs/remotes/origin/*`, and the ledger's
 `+refs/coanda/nodes/*:refs/coanda/fetched/nodes/*`. The ledger refspec brings every node's refs from
@@ -2449,11 +2453,18 @@ no agent step runs and which `coa window launch` starts a project's window from 
 `ProjectClones`, and `FlowRunEnds`, through which the module removes a flow run's worktree when the
 module feed delivers that flow run's end or stop. The shipped build flow's two reviews run as one group
 step, `reviews` (section 7), whose joined verdict routes to `open-pr` when both reviewers answer clean
-and to `fix` otherwise. The discovery flow's agent works in a checkout of
-the project's repository, the read-only checkout of the primary branch that the flow's checkout step
-makes when the project has a single repository to check out (otherwise the step makes none, the agent's
-work path holds only its `.coanda` folder, and its persona tells it to report that it could not read
-the code rather than treat the project as empty), and the discovery agent is confined and holds only read and search, so its session is offered
+and to `fix` otherwise. The discovery flow's agent works in a read-only checkout of the primary branch
+that the flow's checkout step makes. In a project with one repository the work path is itself that
+checkout. In a project with several, the work path holds one folder per repository, named exactly as the
+repository, beside its `.coanda` folder, each a read-only checkout of that repository's primary branch
+made as the single checkout is; the step answers done only once every repository is checked out, pauses
+naming the repository it could not check out (or whose name cannot be a folder: one that is not a plain
+directory name, begins with a dot, or equals another's when letter case is ignored), and a performance
+again keeps each checkout already complete. The module removes every one of them at the flow run's end or
+stop and in its start sweep. In a project with no repository the step makes none, the agent's work path
+holds only its `.coanda` folder, and its persona tells it to report that it could not read the code
+rather than treat the project as empty; its persona also tells it that a folder's AGENTS.md and CLAUDE.md
+govern only work in that folder's repository. The discovery agent is confined and holds only read and search, so its session is offered
 no shell and no web tool, and the tool guard judges its file tools by the confined rules. The module
 also ships the refine flow and the refine agent, which a person starts on a task by hand (section 8):
 the flow runs the same checkout step on the task's repo before its agent step, and the refine agent is
