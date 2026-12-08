@@ -80,6 +80,23 @@ internal sealed class WatchedChecks(string kind, TimeProvider clock, TimeSpan in
             fields.TryGetValue(filter.Field, out string? value) && string.Equals(value, filter.Value, StringComparison.Ordinal)));
     }
 
+    /// <summary>
+    /// Whether an event of the kind whose <paramref name="field"/> holds <paramref name="value"/> can match a watch held
+    /// for <paramref name="project"/>, whatever its other fields hold: whether a watch held for it filters that field on
+    /// no other value, a watch with no filter on the field included. A project holding no watch can match nothing.
+    /// </summary>
+    public bool MayMatch(string project, string field, string value)
+    {
+        IReadOnlyList<Watch>? watches;
+        lock (holding)
+        {
+            held.TryGetValue(project, out watches);
+        }
+
+        return (watches ?? []).Any(watch => watch.Filters.All(filter =>
+            !string.Equals(filter.Field, field, StringComparison.Ordinal) || string.Equals(filter.Value, value, StringComparison.Ordinal)));
+    }
+
     public async ValueTask DisposeAsync()
     {
         List<Checking> stopping;
