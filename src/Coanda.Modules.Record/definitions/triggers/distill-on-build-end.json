@@ -1,0 +1,16 @@
+{
+  "Name": "distill-on-build-end",
+  "EventKind": "flow-run-ended",
+  "Filters": {
+    "flow": "build",
+    "type": "task"
+  },
+  "Target": {
+    "CreateParcel": {
+      "ParcelType": "distillation",
+      "TitleField": "title",
+      "Flow": "distill"
+    }
+  },
+  "HourlyCap": 4
+}

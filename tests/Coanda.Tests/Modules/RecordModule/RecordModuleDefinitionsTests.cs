@@ -12,7 +12,8 @@ namespace Coanda.Tests.Modules.RecordModule;
 
 /// <summary>
 /// The record module is a <c>module.json</c> the contract's manifest schema accepts and a definitions folder
-/// holding the <c>decision</c> and <c>lesson</c> parcel types and nothing else, with no code of its own. A
+/// holding the <c>decision</c> and <c>lesson</c> parcel types and the distill definitions
+/// (<see cref="DistillDefinitionsTests"/>), with no code of its own. A
 /// decision or lesson in force sits in <c>recorded</c>, a live stage, so a type source reads it, and closing
 /// it is what takes it out of every agent's context.
 /// </summary>
@@ -35,19 +36,29 @@ public sealed class RecordModuleDefinitionsTests
     }
 
     [Fact]
-    public async Task The_definitions_folder_holds_the_decision_and_lesson_types_and_no_flow_agent_trigger_or_skill()
+    public async Task The_definitions_folder_holds_the_record_and_distill_definitions_and_no_skill()
     {
         ModuleArtifact artifact = await ModuleArtifact.ReadAsync(RecordDefinitions.ProjectPath, CancellationToken.None);
 
         Assert.Equal((RecordDefinitions.Manifest.Name, RecordDefinitions.Manifest.Version), (artifact.Module, artifact.Version));
         Assert.Equal(
-            [(DefinitionKind.ParcelType, "decision"), (DefinitionKind.ParcelType, "lesson")],
+            [
+                (DefinitionKind.ParcelType, "decision"),
+                (DefinitionKind.ParcelType, "distillation"),
+                (DefinitionKind.ParcelType, "lesson"),
+                (DefinitionKind.Flow, "distill"),
+                (DefinitionKind.Agent, "distill"),
+                (DefinitionKind.Trigger, "distill-on-build-end"),
+            ],
             artifact.Definitions.Select(d => (d.Definition.Kind, d.Definition.Name)));
+        Assert.Equal(
+            RecordDefinitions.All.Select(d => (d.Kind, d.Name, d.ContentHash)),
+            artifact.Definitions.Select(d => (d.Definition.Kind, d.Definition.Name, d.Definition.ContentHash)));
         Assert.All(artifact.Definitions, d => Assert.Equal($"{d.Definition.Name}.json", Path.GetFileName(d.File)));
         Assert.Empty(artifact.Skills);
         Assert.Equal(
-            ["types"],
-            Directory.EnumerateDirectories(Path.Combine(RecordDefinitions.ProjectPath, ModuleArtifact.DefinitionsFolder)).Select(Path.GetFileName));
+            ["agents", "flows", "triggers", "types"],
+            Directory.EnumerateDirectories(Path.Combine(RecordDefinitions.ProjectPath, ModuleArtifact.DefinitionsFolder)).Select(Path.GetFileName).Order(StringComparer.Ordinal));
     }
 
     [Fact]

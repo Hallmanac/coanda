@@ -94,11 +94,15 @@ public sealed class ModuleImportTests
         { DefinitionKind.Trigger, "review-on-review-requested", "1a4b1b0e246b2858" },
     };
 
-    /// <summary>The two types the record module brings, with the content hashes they first shipped with.</summary>
+    /// <summary>The definitions the record module brings, with the content hashes they first shipped with.</summary>
     public static TheoryData<DefinitionKind, string, string> RecordHashes() => new()
     {
         { DefinitionKind.ParcelType, "decision", "a39649b5102b7b29" },
         { DefinitionKind.ParcelType, "lesson", "c61c50dacf582721" },
+        { DefinitionKind.ParcelType, "distillation", "05a1997cc1bc44d1" },
+        { DefinitionKind.Flow, "distill", "95dbe3d50829251d" },
+        { DefinitionKind.Agent, "distill", "f3723d79326b1cdc" },
+        { DefinitionKind.Trigger, "distill-on-build-end", "2da831d671071398" },
     };
 
     private static async Task StartAndStopAsync(NodeHome home, DaemonOptions? options = null) =>
@@ -152,7 +156,7 @@ public sealed class ModuleImportTests
     }
 
     [Fact]
-    public async Task The_software_module_brings_exactly_the_twenty_four_definitions_the_record_module_its_two_types_and_nothing_else_is_imported()
+    public async Task The_software_module_brings_exactly_the_twenty_four_definitions_the_record_module_its_six_and_nothing_else_is_imported()
     {
         using var temp = new TemporaryHome();
         await StartAndStopAsync(temp.Home);

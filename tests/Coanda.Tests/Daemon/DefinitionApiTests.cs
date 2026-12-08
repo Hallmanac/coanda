@@ -253,7 +253,7 @@ public sealed class DefinitionApiTests
         Assert.All(listed.Where(d => d.Module == SoftwareDefinitions.Manifest.Name), d => Assert.Equal(
             (SoftwareDefinitions.Manifest.Name, SoftwareDefinitions.Manifest.Version, "published"), (d.Module, d.ModuleVersion, d.Status)));
 
-        // The record module's two types are listed beside the software module's, the only other module-scope definitions.
+        // The record module's definitions are listed beside the software module's, the only other module-scope definitions.
         Assert.Equal(
             RecordDefinitions.All.Select(d => (DefinitionWords.Of(d.Kind), d.Name, d.ContentHash, "module", (string?)RecordDefinitions.Manifest.Version, "published")).Order(),
             listed.Where(d => d.Module == RecordDefinitions.Manifest.Name).Select(d => (d.Kind, d.Name, d.Hash, d.Scope, d.ModuleVersion, d.Status)).Order());
