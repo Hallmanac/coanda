@@ -1,8 +1,9 @@
-import { Fragment, useCallback, useMemo, useState } from 'react';
-import { listFlowRuns, pauseFlowRun, resumeFlowRun, showProject, stopFlowRun, type Answer } from '../api/daemon';
+import { Fragment, useCallback, useState } from 'react';
+import { listFlowRuns, showProject } from '../api/daemon';
 import type { FlowRun, Project } from '../api/views';
 import { Authored, Fact, FactList } from './Authored';
 import { FlowRunDetail, type FlowRunActs } from './FlowRunDetail';
+import { newestFirst, shortId, statusClass, useFlowRunActs } from './flowRuns';
 import { ProblemNotice, firstProblem, type Problem } from './Problem';
 import { when } from './time';
 import { usePolling, type PollNext } from './usePolling';
@@ -43,24 +44,7 @@ export function ProjectScreen({ name, onEnded, onBack }: { readonly name: string
 
   const refresh = usePolling(poll);
 
-  const acts = useMemo<FlowRunActs>(() => {
-    const after = (answered: Answer<null>): Answer<null> => {
-      if (answered.kind === 'unauthorized') {
-        onEnded();
-      } else {
-        refresh();
-      }
-
-      return answered;
-    };
-
-    const target = (run: FlowRun) => ({ project: name, flowRunId: run.id });
-    return {
-      pause: async (run, reason) => after(await pauseFlowRun(target(run), reason)),
-      stop: async (run, reason) => after(await stopFlowRun(target(run), reason)),
-      resume: async (run, given) => after(await resumeFlowRun(target(run), given)),
-    };
-  }, [name, onEnded, refresh]);
+  const acts = useFlowRunActs(name, onEnded, refresh);
 
   return (
     <main className="screen">
@@ -129,30 +113,6 @@ export function ProjectScreen({ name, onEnded, onBack }: { readonly name: string
   );
 }
 
-/** The short id of a parcel: the last eight hexadecimal characters of its id written without dashes, as Ids.Short writes it. */
-export function shortId(id: string): string {
-  return id.replaceAll('-', '').slice(-8).toLowerCase();
-}
-
-/** The flow runs ordered newest start first; the daemon answers oldest first. A start that is not a time sorts last. */
-function newestFirst(runs: readonly FlowRun[]): FlowRun[] {
-  const at = (run: FlowRun) => {
-    const time = Date.parse(run.startedAt);
-    return Number.isNaN(time)
-      ? Number.NEGATIVE_INFINITY
-      : time;
-  };
-
-  return [...runs].sort((one, other) => {
-    const [first, second] = [at(one), at(other)];
-    return first === second
-      ? 0
-      : first < second
-        ? 1
-        : -1;
-  });
-}
-
 function FlowRunEntry({ run, open, onToggle, acts }: {
   readonly run: FlowRun;
   readonly open: boolean;
@@ -182,17 +142,4 @@ function FlowRunEntry({ run, open, onToggle, acts }: {
       {open && <FlowRunDetail key={run.id} run={run} acts={acts} />}
     </article>
   );
-}
-
-/** The class a flow run's status draws its mark with; a status the page does not know draws a plain one. */
-function statusClass(status: string): string {
-  switch (status) {
-    case 'running':
-    case 'paused':
-    case 'ended':
-    case 'stopped':
-      return status;
-    default:
-      return 'other';
-  }
 }
