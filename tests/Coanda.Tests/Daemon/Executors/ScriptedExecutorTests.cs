@@ -140,4 +140,36 @@ public sealed class ScriptedExecutorTests
 
         Assert.Equal(First.Answer, answer.Answer);
     }
+
+    [Fact]
+    public async Task A_wait_for_waiting_collects_completes_once_that_many_wait_and_its_cancellation_drops_its_watch()
+    {
+        ScriptedHold hold = Executor().Hold(SoftwareAgents.Build.Name);
+        using var patience = new CancellationTokenSource(TestPatience.Bound);
+        using var cancelled = new CancellationTokenSource();
+
+        Task two = hold.WaitingAsync(2, patience.Token);
+        Task dropped = hold.WaitingAsync(2, cancelled.Token);
+        Assert.Equal(2, hold.Watching);
+
+        // a cancelled wait fails as cancelled and leaves no watch behind it
+        await cancelled.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => dropped);
+        Assert.True(dropped.IsCanceled);
+        Assert.Equal(1, hold.Watching);
+
+        // the other wait completes once two collects wait at the same time
+        Task first = hold.WaitAsync(Ids.New(), patience.Token);
+        Assert.False(two.IsCompleted);
+        Task second = hold.WaitAsync(Ids.New(), patience.Token);
+        await two;
+        Assert.Equal(0, hold.Watching);
+
+        // a wait already met completes at once and sets no watch
+        await hold.WaitingAsync(1, patience.Token);
+        Assert.Equal(0, hold.Watching);
+
+        hold.Release();
+        await Task.WhenAll(first, second);
+    }
 }

@@ -302,7 +302,7 @@ public sealed class SkillRetryTests : IDisposable
         using var client = new DaemonClient(temp.Home);
         ParcelView parcel = await client.PostAsync<ParcelView>("/parcels", new ParcelAddRequest(Project, "task", "Changed skills in a group", null), None);
         Guid flowRunId = (await FlowRunDriver.StartAsync(client, Project, parcel.Id, "check")).Id;
-        await Task.WhenAll(checker.WaitingAsync(1), sibling.WaitingAsync(1)).WaitAsync(TestPatience.Bound);
+        await TestPatience.WithinAsync(patience => Task.WhenAll(checker.WaitingAsync(1, patience), sibling.WaitingAsync(1, patience)));
 
         Change(greet, "edited", "scripts/run.sh");
         checker.Release();

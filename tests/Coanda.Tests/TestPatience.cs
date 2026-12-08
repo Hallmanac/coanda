@@ -18,4 +18,14 @@ public static class TestPatience
     /// failing run.
     /// </remarks>
     public static readonly TimeSpan Bound = TimeSpan.FromSeconds(90);
+
+    /// <summary>
+    /// Waits on <paramref name="wait"/>, given a token that is cancelled once <see cref="Bound"/> has passed, so a wait
+    /// whose condition never holds fails and drops whatever it was watching.
+    /// </summary>
+    public static async Task WithinAsync(Func<CancellationToken, Task> wait)
+    {
+        using var patience = new CancellationTokenSource(Bound);
+        await wait(patience.Token);
+    }
 }

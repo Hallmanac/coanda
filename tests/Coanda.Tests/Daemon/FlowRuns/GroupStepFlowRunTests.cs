@@ -343,7 +343,7 @@ public sealed class GroupStepFlowRunTests
         {
             using var client = new DaemonClient(temp.Home);
             flowRunId = await StartAsync(first, client, Reviewing());
-            await conformance.WaitingAsync(1).WaitAsync(TestPatience.Bound);
+            await TestPatience.WithinAsync(patience => conformance.WaitingAsync(1, patience));
             FlowRunService flowRuns = first.Services.GetRequiredService<FlowRunService>();
             await FlowRunDriver.UntilAsync(
                 async () => (await flowRuns.ShowAsync(Principal.LocalOwner, Project, flowRunId, None)) is { } flowRun
@@ -425,7 +425,7 @@ public sealed class GroupStepFlowRunTests
         await using RunningDaemon daemon = await StartAsync(temp, scripted);
         using var client = new DaemonClient(temp.Home);
         Guid flowRunId = await StartAsync(daemon, client, Reviewing());
-        await conformance.WaitingAsync(1).WaitAsync(TestPatience.Bound);
+        await TestPatience.WithinAsync(patience => conformance.WaitingAsync(1, patience));
         FlowRunService flowRuns = daemon.Services.GetRequiredService<FlowRunService>();
         await FlowRunDriver.UntilAsync(
             async () => (await flowRuns.ShowAsync(Principal.LocalOwner, Project, flowRunId, None)) is { } flowRun

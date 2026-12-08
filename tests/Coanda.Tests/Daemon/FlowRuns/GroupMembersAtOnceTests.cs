@@ -135,7 +135,7 @@ public sealed class GroupMembersAtOnceTests
         FlowRunService flowRuns = daemon.Services.GetRequiredService<FlowRunService>();
 
         // both sessions are running at once: each was launched and recorded, and neither has answered
-        await Task.WhenAll(adversarial.WaitingAsync(1), conformance.WaitingAsync(1)).WaitAsync(TestPatience.Bound);
+        await TestPatience.WithinAsync(patience => Task.WhenAll(adversarial.WaitingAsync(1, patience), conformance.WaitingAsync(1, patience)));
         FlowRun running = await flowRuns.ShowAsync(Principal.LocalOwner, Project, flowRunId, None) ?? throw new InvalidOperationException("No flow run.");
         Assert.All([running.OpenMember(Adversarial), running.OpenMember(Conformance)], member =>
         {
@@ -197,7 +197,7 @@ public sealed class GroupMembersAtOnceTests
         using var client = new DaemonClient(temp.Home);
         Guid flowRunId = await StartAsync(daemon, client, Reviewing());
         FlowRunService flowRuns = daemon.Services.GetRequiredService<FlowRunService>();
-        await Task.WhenAll(adversarial.WaitingAsync(1), conformance.WaitingAsync(1)).WaitAsync(TestPatience.Bound);
+        await TestPatience.WithinAsync(patience => Task.WhenAll(adversarial.WaitingAsync(1, patience), conformance.WaitingAsync(1, patience)));
 
         (ScriptedHold first, string firstMember, ScriptedHold second) = noAnswerFirst
             ? (adversarial, Adversarial, conformance)
@@ -348,7 +348,7 @@ public sealed class GroupMembersAtOnceTests
             using var client = new DaemonClient(temp.Home);
             flowRunId = await StartAsync(first, client, ThreeMembers(10m));
             FlowRunService flowRuns = first.Services.GetRequiredService<FlowRunService>();
-            await Task.WhenAll(adversarial.WaitingAsync(1), conformance.WaitingAsync(1)).WaitAsync(TestPatience.Bound);
+            await TestPatience.WithinAsync(patience => Task.WhenAll(adversarial.WaitingAsync(1, patience), conformance.WaitingAsync(1, patience)));
             await FlowRunDriver.UntilAsync(
                 async () => (await flowRuns.ShowAsync(Principal.LocalOwner, Project, flowRunId, None)) is { } read
                     && read.OpenMember(Third)?.IsRecorded == true
@@ -363,7 +363,7 @@ public sealed class GroupMembersAtOnceTests
         using var again = new DaemonClient(temp.Home);
 
         // both running sessions are reattached and collecting again; the start-up sweep stopped neither, and nothing launched
-        await Task.WhenAll(adversarial.WaitingAsync(1), conformance.WaitingAsync(1)).WaitAsync(TestPatience.Bound);
+        await TestPatience.WithinAsync(patience => Task.WhenAll(adversarial.WaitingAsync(1, patience), conformance.WaitingAsync(1, patience)));
         Assert.All(running, handle => Assert.Contains(executor.Reattaches, r => r.Handle == handle));
         Assert.All(running, handle => Assert.DoesNotContain(handle, executor.Stops));
         Assert.Equal(3, executor.Spawns.Count);
