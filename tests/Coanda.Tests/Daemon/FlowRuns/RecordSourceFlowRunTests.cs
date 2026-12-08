@@ -72,7 +72,11 @@ public sealed class RecordSourceFlowRunTests
         ParcelView decision = await RecordedAsync(client, "decision", "Sealed classes", "claim", Claim);
         ParcelView lesson = await RecordedAsync(client, "lesson", "Counts on rebase", "lesson", Lesson);
 
-        await RunBothFlowsAsync(client, executor);
+        // The record module's distill-on-build-end trigger starts the distill flow run when the build flow run ends, and
+        // the trigger loop runs on its own, so the distill agent's spawn may land before or after the spawns are read.
+        // This test's subject is the record sources, and DistillTriggerTests holds the trigger itself, so the count and
+        // order leave the distill agent out by name rather than wait for its flow run.
+        await RunBothFlowsAsync(client, executor, leftOut: ["distill"]);
 
         string[] record =
         [
@@ -98,7 +102,8 @@ public sealed class RecordSourceFlowRunTests
         await SetModulesAsync(daemon, SoftwareSteps.Module);
         using var client = new DaemonClient(temp.Home);
 
-        await RunBothFlowsAsync(client, executor);
+        // every spawn the executor recorded is counted, with no agent left out
+        await RunBothFlowsAsync(client, executor, leftOut: []);
 
         AssertEachStepClosesWith(
             executor,
@@ -123,9 +128,10 @@ public sealed class RecordSourceFlowRunTests
 
     /// <summary>
     /// Runs the shipped discovery flow on a new idea and the shipped build flow on a new task, each to its end, and
-    /// holds each to the steps it visits and the outcome it ends with on <see cref="Executor"/>'s answers.
+    /// holds each to the steps it visits and the outcome it ends with on <see cref="Executor"/>'s answers, and the
+    /// executor's spawns, apart from those of the agents named in <paramref name="leftOut"/>, to the nine the two flow runs make.
     /// </summary>
-    private static async Task RunBothFlowsAsync(DaemonClient client, ScriptedExecutor executor)
+    private static async Task RunBothFlowsAsync(DaemonClient client, ScriptedExecutor executor, string[] leftOut)
     {
         ParcelView idea = await client.PostAsync<ParcelView>("/parcels", new ParcelAddRequest(Project, "idea", "Weigh the record", null), None);
         await client.PostAsync<ParcelView>("/parcels/move", new ParcelMoveRequest(Project, idea.Id, "discovery"), None);
@@ -141,7 +147,7 @@ public sealed class RecordSourceFlowRunTests
         Assert.Equal("pr-opened", build.Outcome);
 
         // the reviews group's members spawn at the same time, so each pass's three may spawn in any order
-        string[] agents = [.. executor.Spawns.Select(s => s.Agent)];
+        string[] agents = [.. executor.Spawns.Select(s => s.Agent).Where(a => !leftOut.Contains(a, StringComparer.Ordinal))];
         Assert.Equal(9, agents.Length);
         Assert.Equal(
             ["discovery", "build", "reviewer-adversarial", "reviewer-conformance", "reviewer-security", "fix", "reviewer-adversarial", "reviewer-conformance", "reviewer-security"],
