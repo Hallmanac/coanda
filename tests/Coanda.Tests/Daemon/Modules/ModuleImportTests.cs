@@ -28,6 +28,9 @@ public sealed class ModuleImportTests
 {
     private static readonly CancellationToken None = CancellationToken.None;
 
+    /// <summary>The challenger's hash as it first shipped.</summary>
+    public const string ChallengerHash = "d17159abe907f76d";
+
     /// <summary>
     /// Each definition the software module brings, with the content hash its C# definition had on main at
     /// e86428f, but for the task type, which has since gained the repos field the module owns and marked
@@ -45,11 +48,12 @@ public sealed class ModuleImportTests
     /// <see cref="Coanda.Tests.Core.ParcelTypeFieldTests"/>, <see cref="Coanda.Tests.Core.SoftwareFlowsTests"/>,
     /// and <see cref="Coanda.Tests.Core.SoftwareAgentsTests"/>). The rebase flow, which main did not
     /// have, carries the hash it first shipped with, and so do the trigger on a moved base that starts it, the
-    /// refine flow and the refine agent, the window, the recipe a project's window is launched from, and the
+    /// refine agent, the challenger, the window, the recipe a project's window is launched from, and the
     /// courier: the window delivery type, the courier flow, and the trigger on attention that starts it. So do
     /// the review type and the confined reviewer-assigned agent, and the review-on-assignment flow carries the hash it
-    /// has had since it came to run the pull request diff step before that agent on a review parcel (the hash it had
-    /// before is pinned in <see cref="Coanda.Tests.Core.SoftwareFlowsTests"/>).
+    /// has had since it came to run the pull request diff step before that agent on a review parcel, and the refine
+    /// flow the hash it has had since it came to challenge a ready task and pause for a person (the hashes they had
+    /// before are pinned in <see cref="Coanda.Tests.Core.SoftwareFlowsTests"/>).
     /// </summary>
     public static TheoryData<DefinitionKind, string, string> HashesOnMain() => new()
     {
@@ -62,7 +66,7 @@ public sealed class ModuleImportTests
         { DefinitionKind.Flow, "rebase", "fcea4a4c035a0144" },
         { DefinitionKind.Flow, "discovery", "46c7a4f9dd04e1ca" },
         { DefinitionKind.Flow, "review-on-assignment", "632359b350bf4f4e" },
-        { DefinitionKind.Flow, "refine", "234c40c4476b19d7" },
+        { DefinitionKind.Flow, "refine", Coanda.Tests.Core.SoftwareFlowsTests.RefineHash },
         { DefinitionKind.Flow, "courier", "f2c6797c8d7b1dcb" },
         { DefinitionKind.Agent, "build", "c90aa95f4f6553cc" },
         { DefinitionKind.Agent, "reviewer-adversarial", "282d8d44b1c51255" },
@@ -71,6 +75,7 @@ public sealed class ModuleImportTests
         { DefinitionKind.Agent, "discovery", "7d2843d73732d3b8" },
         { DefinitionKind.Agent, "refine", "6d6d2cefd88acea0" },
         { DefinitionKind.Agent, "reviewer-assigned", "fd3f81be2003cf3e" },
+        { DefinitionKind.Agent, "challenger", ChallengerHash },
         { DefinitionKind.Agent, "window", "c72aa8e2c6021fb7" },
         { DefinitionKind.Trigger, "rebase-on-base-moved", "a206f63bacc89ce3" },
         { DefinitionKind.Trigger, "courier-on-attention", "68ccd14739654178" },
@@ -134,7 +139,7 @@ public sealed class ModuleImportTests
     }
 
     [Fact]
-    public async Task The_software_module_brings_exactly_the_twenty_one_definitions_the_record_module_its_two_types_and_nothing_else_is_imported()
+    public async Task The_software_module_brings_exactly_the_twenty_two_definitions_the_record_module_its_two_types_and_nothing_else_is_imported()
     {
         using var temp = new TemporaryHome();
         await StartAndStopAsync(temp.Home);

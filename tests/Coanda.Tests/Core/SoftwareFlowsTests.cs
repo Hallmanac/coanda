@@ -8,6 +8,9 @@ namespace Coanda.Tests.Core;
 
 public sealed class SoftwareFlowsTests
 {
+    /// <summary>The refine flow's hash since it came to challenge a ready task and pause for a person.</summary>
+    public const string RefineHash = "8e090c0935cb33c5";
+
     /// <summary>
     /// Routes the way the interpreter will, with equality only: the first transition of the step
     /// whose field equals the value. Test scaffolding only; the interpreter is a later task.
@@ -67,7 +70,7 @@ public sealed class SoftwareFlowsTests
             ("rebase", "task", "rebased", ["rebased"]),
             ("discovery", "idea", "parcels-derived", ["carried-forward", "parcels-derived", "stopped"]),
             ("review-on-assignment", "review", "report-produced", ["report-produced"]),
-            ("refine", "task", "refined", ["needs-work", "refined"]),
+            ("refine", "task", "refined", ["refined"]),
         ];
 
         foreach ((string name, string accepts, string outcome, string[] endsWith) in expected)
@@ -427,7 +430,7 @@ public sealed class SoftwareFlowsTests
     }
 
     [Fact]
-    public void The_build_discovery_merge_and_review_on_assignment_flows_hash_to_literals()
+    public void The_build_discovery_merge_review_on_assignment_and_refine_flows_hash_to_literals()
     {
         Assert.Equal("982097cda73c4652", SoftwareFlows.Build.Hash);
         // the build flow as main shipped it before its two reviews ran as one group step
@@ -457,6 +460,9 @@ public sealed class SoftwareFlowsTests
         Assert.Equal("daf95e36659622d6", SoftwareFlows.Merge.Hash);
         // the merge flow as main shipped it before its hold
         Assert.Equal("3ea9bf7b75a6e9f4", PreviousFlows.MergeBeforeHold.Hash);
+        Assert.Equal(RefineHash, SoftwareFlows.Refine.Hash);
+        // the refine flow as main shipped it before its challenge and its person's step
+        Assert.Equal("234c40c4476b19d7", PreviousFlows.RefineBeforeChallenge.Hash);
     }
 
     /// <summary>The merge flow run's position once a person answered its hold with merge: at its gated merge's first visit.</summary>
@@ -546,11 +552,11 @@ public sealed class SoftwareFlowsTests
     }
 
     [Fact]
-    public void The_refine_flow_checks_the_task_out_read_only_then_runs_the_refine_agent_with_the_tasks_brief_and_origin_and_ends_on_either_verdict()
+    public void The_refine_flow_checks_the_task_then_challenges_a_ready_task_and_pauses_for_a_person_on_every_verdict()
     {
         Flow refine = SoftwareFlows.Refine;
 
-        Assert.Equal(["checkout", "refine"], refine.Steps.Select(s => s.Name));
+        Assert.Equal(["checkout", "refine", "challenge", "decide"], refine.Steps.Select(s => s.Name));
         Assert.Equal(SoftwareSteps.Checkout, refine.First!.SystemStep);
         Assert.Equal("refine", Next(refine, "checkout", "done"));
 
@@ -558,24 +564,124 @@ public sealed class SoftwareFlowsTests
         Assert.Equal(("refine", "refine"), (step.Agent, step.AnswerSchema));
         Assert.Equal(["objective", "criteria", "non-goals"], step.Fields);
         Assert.Equal([new FlowSource { Origin = true }], step.Sources);
-
-        // ready ends with the flow's own outcome, refined, and not-ready with needs-work
-        FlowTransition ready = step.Transitions.Single(t => t.Value.GetString() == "ready");
-        FlowTransition notReady = step.Transitions.Single(t => t.Value.GetString() == "not-ready");
-        Assert.Equal((Flow.End, null, "refined"), (ready.Target, ready.Outcome, refine.Outcome));
-        Assert.Equal((Flow.End, "needs-work"), (notReady.Target, notReady.Outcome));
+        // ready goes on to the challenge, and not-ready straight to the person
         Assert.Equal(["ready", "not-ready"], step.Transitions.Select(t => t.Value.GetString()));
+        Assert.Equal("challenge", Next(refine, "refine", "ready"));
+        Assert.Equal("decide", Next(refine, "refine", "not-ready"));
 
-        // the flow run leaves the task where it is and its brief as written
-        Assert.DoesNotContain(refine.Steps, s => s.SystemStep is CoreSystemSteps.MoveParcel or CoreSystemSteps.SetField or CoreSystemSteps.WaitForHuman);
-        Assert.Null(refine.Follow);
+        FlowStep challenge = refine.Step("challenge")!;
+        Assert.Equal(("challenger", "challenge"), (challenge.Agent, challenge.AnswerSchema));
+        Assert.Equal(["objective", "criteria", "non-goals"], challenge.Fields);
+        Assert.Equal(["clean", "not-clean"], challenge.Transitions.Select(t => t.Value.GetString()));
+        Assert.Equal("decide", Next(refine, "challenge", "clean"));
+        Assert.Equal("decide", Next(refine, "challenge", "not-clean"));
+
+        // no transition of either agent step ends the flow run, so one past checkout ends only through the person or a stop
+        Assert.All(step.Transitions.Concat(challenge.Transitions), t => Assert.NotEqual(Flow.End, t.Target));
+        Assert.All(refine.First.Transitions, t => Assert.NotEqual(Flow.End, t.Target));
+
+        FlowStep decide = refine.Step("decide")!;
+        Assert.Equal(CoreSystemSteps.WaitForHuman, decide.SystemStep);
+        Assert.Equal(["lever"], decide.Arguments.Keys);
+        Assert.Equal(
+            [(WaitForHumanAnswer.Field, "finish", Flow.End), (WaitForHumanAnswer.Field, "recheck", "refine")],
+            decide.Transitions.Select(t => (t.Field, t.Value.GetString(), t.Target)));
+        // the ending answer leaves the task at its stage: it closes nothing and the flow closes nothing
+        FlowTransition finish = decide.Transitions.Single(t => t.Value.GetString() == "finish");
+        Assert.Equal((null, null, null), (finish.Outcome, finish.Closes, refine.Closes));
+        Assert.Equal(["refined"], refine.EndOutcomes);
+        Assert.Empty(refine.ClosingResolutions);
     }
 
     [Fact]
-    public void The_refine_flow_states_the_budget_and_spawn_cap_the_discovery_flow_states()
+    public void The_refine_flow_never_moves_the_task_sets_its_fields_or_starts_a_build_flow()
     {
-        Assert.Equal((SoftwareFlows.Discovery.Budget, SoftwareFlows.Discovery.SpawnCap), (SoftwareFlows.Refine.Budget, SoftwareFlows.Refine.SpawnCap));
-        Assert.Equal((5m, 3), (SoftwareFlows.Refine.Budget, SoftwareFlows.Refine.SpawnCap));
+        Flow refine = SoftwareFlows.Refine;
+
+        Assert.DoesNotContain(refine.Steps, s => s.SystemStep is CoreSystemSteps.MoveParcel or CoreSystemSteps.SetField);
+        Assert.Null(refine.Follow);
+        Assert.DoesNotContain(SoftwareFlows.All, f => f.Follow?.Flow == refine.Name);
+    }
+
+    [Fact]
+    public void Every_accepted_recheck_of_the_refine_flow_runs_both_agent_steps_without_pausing_on_a_visit_cap_or_the_spawn_cap()
+    {
+        Flow refine = SoftwareFlows.Refine;
+        FlowStep decide = refine.Step("decide")!;
+        FlowTransition finish = decide.Transitions.Single(t => t.Value.GetString() == "finish");
+        FlowTransition recheck = decide.Transitions.Single(t => t.Value.GetString() == "recheck");
+        int c = recheck.VisitCap;
+
+        // the re-check is accepted at the step's first visit and refused at visit c + 1, and the ending answer at every visit
+        Assert.True(c >= 1);
+        Assert.True(Interpreter.Allows(recheck, c));
+        Assert.False(Interpreter.Allows(recheck, c + 1));
+        Assert.True(finish.VisitCap >= c + 1);
+        // each agent step is visited at most c + 1 times, and each visit's transitions fire
+        Assert.All(
+            refine.Step("refine")!.Transitions.Concat(refine.Step("challenge")!.Transitions),
+            t => Assert.True(t.VisitCap >= c + 1, $"{t.Value} to {t.Target}"));
+        // each of the c + 1 passes spawns at most two agents
+        Assert.True(refine.SpawnCap >= 2 * (c + 1));
+
+        // walked as the interpreter routes it: every pass answers ready then not-clean, the most a pass spawns
+        using JsonDocument done = JsonDocument.Parse("""{"verdict":"done"}""");
+        using JsonDocument ready = JsonDocument.Parse("""{"verdict":"ready"}""");
+        using JsonDocument notClean = JsonDocument.Parse("""{"verdict":"not-clean"}""");
+        FlowRunPosition position = Interpreter.Start(refine);
+        position = Interpreter.Apply(refine, position, Assert.IsType<FlowRunMove.GoTo>(Interpreter.Decide(refine, position, done)));
+        for (int visit = 1; visit <= c + 1; visit++)
+        {
+            Assert.Equal("refine", position.Step);
+            position = Interpreter.Apply(refine, position, Assert.IsType<FlowRunMove.GoTo>(Interpreter.Decide(refine, position, ready)));
+            Assert.Equal("challenge", position.Step);
+            position = Interpreter.Apply(refine, position, Assert.IsType<FlowRunMove.GoTo>(Interpreter.Decide(refine, position, notClean)));
+            Assert.Equal(("decide", visit), (position.Step, position.VisitsTo("decide")));
+
+            IReadOnlyList<string> accepted = WaitForHumanAnswer.Accepted(refine, decide, visit, position.Spawns);
+            if (visit <= c)
+            {
+                Assert.Equal(["finish", "recheck"], accepted);
+                using JsonDocument again = AnswerOf("recheck");
+                position = Interpreter.Apply(refine, position, Assert.IsType<FlowRunMove.GoTo>(Interpreter.Decide(refine, position, again)));
+            }
+            else
+            {
+                Assert.Equal(["finish"], accepted);
+                Assert.NotNull(WaitForHumanAnswer.Refusal(refine, decide, visit, position.Spawns, "recheck"));
+                using JsonDocument end = AnswerOf("finish");
+                Assert.Equal(new FlowRunMove.End("refined"), Interpreter.Decide(refine, position, end));
+            }
+        }
+    }
+
+    /// <summary>The result a wait-for-human step records for a person's <paramref name="answer"/>.</summary>
+    private static JsonDocument AnswerOf(string answer) =>
+        JsonDocument.Parse($$"""{"verdict":"done","systemStep":"{{CoreSystemSteps.WaitForHuman}}","{{WaitForHumanAnswer.Field}}":"{{answer}}"}""");
+
+    [Fact]
+    public void The_refine_flows_lever_names_both_answers_and_sends_the_person_to_the_fields_and_to_the_move_that_publishes()
+    {
+        string lever = SoftwareFlows.Refine.Step("decide")!.Arguments["lever"].GetString()!;
+
+        Assert.Contains("--answer finish", lever, StringComparison.Ordinal);
+        Assert.Contains("--answer recheck", lever, StringComparison.Ordinal);
+        Assert.Contains("Read the task's objective, criteria, and non-goals as they stand", lever, StringComparison.Ordinal);
+        Assert.Contains("not only the two verdicts", lever, StringComparison.Ordinal);
+        Assert.Contains("You may revise those fields with coa parcel set while this flow run is paused", lever, StringComparison.Ordinal);
+        Assert.Contains("a field changed after that answer is not checked again", lever, StringComparison.Ordinal);
+        Assert.Contains("Once the flow run has ended, coa parcel move <task> build is the publish that starts the build flow", lever, StringComparison.Ordinal);
+        Assert.DoesNotContain("\u2014", lever, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_refine_flows_budget_and_spawn_cap_are_the_discovery_flows_rate_for_each_agent_it_may_spawn()
+    {
+        Flow refine = SoftwareFlows.Refine;
+
+        Assert.Equal((10m, 6), (refine.Budget, refine.SpawnCap));
+        // the discovery flow allows 5 dollars for its 3 spawns, and the refine flow the same for each of its own
+        Assert.Equal(SoftwareFlows.Discovery.Budget / SoftwareFlows.Discovery.SpawnCap, refine.Budget / refine.SpawnCap);
     }
 
     [Fact]

@@ -178,6 +178,8 @@ public sealed class FlowStepSourceTests
             // the derive step's result comes first, so the reason a list was refused is kept by a context the cap cuts
             [("discovery", "discover")] = [From("derive-parcels"), new FlowSource { Flow = "discovery", Step = "discover" }, Decisions, Lessons],
             [("refine", "refine")] = [new FlowSource { Origin = true }],
+            // the challenger reads the task's origin, the refiner's answer on the same flow run, and then the record
+            [("refine", "challenge")] = [new FlowSource { Origin = true }, From("refine"), Decisions, Lessons],
         };
 
         foreach (Flow flow in SoftwareFlows.All)
@@ -194,5 +196,19 @@ public sealed class FlowStepSourceTests
 
         Assert.All(declared.Keys, k => Assert.NotNull(SoftwareFlows.Find(k.Flow)?.Step(k.Step)));
         Assert.Equal(100, FlowSource.LimitCeiling);
+    }
+
+    [Fact]
+    public void No_step_of_a_shipped_flow_but_refine_reads_a_source_of_the_refine_flow()
+    {
+        // only the task's own fields cross from the refine flow into build or any other flow
+        foreach (Flow flow in SoftwareFlows.All.Where(f => f.Name != SoftwareFlows.Refine.Name))
+        {
+            foreach (FlowStep step in flow.Steps)
+            {
+                // the check names the flow and the step as its reason
+                Assert.False(step.Sources.Any(s => s.Flow == SoftwareFlows.Refine.Name), $"{flow.Name}/{step.Name}");
+            }
+        }
     }
 }

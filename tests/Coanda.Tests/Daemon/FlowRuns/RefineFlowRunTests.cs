@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Coanda.Cli;
 using Coanda.Cli.Commands;
+using Coanda.Core;
 using Coanda.Core.FlowRuns.Events;
 using Coanda.Core.Parcels;
 using Coanda.Core.Registry;
@@ -19,9 +20,11 @@ namespace Coanda.Tests.Daemon.FlowRuns;
 /// <summary>
 /// The shipped refine flow on the scripted executor and command runner, started by hand on a task in refine:
 /// it checks the task's repo out read-only, runs the confined refine agent with the task's objective,
-/// criteria, non-goals, and origin, and ends with the outcome <c>refined</c> on a <c>ready</c> answer or
-/// <c>needs-work</c> on a <c>not-ready</c> one, leaving the task open at refine with its brief as it was.
-/// A person's own move to build after that flow run has ended starts the build flow.
+/// criteria, non-goals, and origin, runs the confined challenger after a <c>ready</c> answer, and then
+/// pauses at the person's step whatever the verdicts were. The person's <c>finish</c> ends the flow run with
+/// <c>refined</c>, leaving the task open at refine with its fields as they stand, and <c>recheck</c> runs the
+/// refine step again on the task's current fields. A person's own move to build after the flow run has ended
+/// starts the build flow, and the same move during the pause is refused.
 /// </summary>
 public sealed class RefineFlowRunTests
 {
@@ -30,13 +33,17 @@ public sealed class RefineFlowRunTests
 
     private const string Ready = """{"verdict":"ready","summary":"Every file the task cites exists, and each criterion can be checked as written."}""";
     private const string NotReady = """{"verdict":"not-ready","summary":"The second criterion names no behaviour a reader could check."}""";
+    private const string Clean = """{"verdict":"clean","summary":"No recorded decision conflicts with the task, and its non-goals bound it."}""";
+
+    private static ScriptEntry Answering(string answer, int transcript) => new(answer, $"/transcripts/{transcript}.jsonl", Scripts.Usage(1));
 
     private static ScriptedExecutor Refining(string answer) => new(new Dictionary<string, IReadOnlyList<ScriptEntry>>
     {
-        ["refine"] = [new ScriptEntry(answer, "/transcripts/1.jsonl", Scripts.Usage(1))],
+        ["refine"] = [Answering(answer, 1)],
+        ["challenger"] = [Answering(Clean, 2)],
     });
 
-    /// <summary>Starts a daemon whose refine agent answers <paramref name="answer"/>, in a project with one repo.</summary>
+    /// <summary>Starts a daemon whose agents answer as <paramref name="executor"/> scripts them, in a project with one repo.</summary>
     private static async Task<(RunningDaemon Daemon, DaemonClient Client)> StartAsync(TemporaryHome temp, ScriptedExecutor executor)
     {
         RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor, CommandRunner = new ScriptedCommandRunner() }, None);
@@ -53,18 +60,38 @@ public sealed class RefineFlowRunTests
         return await client.BriefAsync(Project, task.Id, pullRequest: false, None);
     }
 
-    /// <summary>Starts the refine flow on the task by hand, as <c>coa flow start refine --parcel</c> does, and waits for it to end.</summary>
-    private static async Task<FlowRunView> RefinedAsync(DaemonClient client, Guid taskId)
+    /// <summary>
+    /// Starts the refine flow on the task by hand, as <c>coa flow start refine --parcel</c> does, and waits for it
+    /// to pause at the person's step, failing if it pauses anywhere else.
+    /// </summary>
+    private static async Task<FlowRunView> DecidingAsync(DaemonClient client, Guid taskId)
     {
         FlowRunView started = await FlowRunDriver.StartAsync(client, Project, taskId, "refine");
         Assert.Equal(("refine", SoftwareFlows.Refine.Hash), (started.FlowName, started.FlowHash));
-        return await FlowRunDriver.UntilAsync(client, Project, started.Id, "ended");
+        return await AtDecideAsync(client, started.Id);
+    }
+
+    /// <summary>Waits for the refine flow run <paramref name="flowRunId"/> to pause at the person's step.</summary>
+    private static async Task<FlowRunView> AtDecideAsync(DaemonClient client, Guid flowRunId)
+    {
+        FlowRunView paused = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "paused");
+        Assert.Equal("decide", paused.CurrentStep);
+        return paused;
+    }
+
+    /// <summary>Answers the person's step with <c>finish</c> and waits for the flow run to end.</summary>
+    private static async Task<FlowRunView> FinishedAsync(DaemonClient client, Guid flowRunId)
+    {
+        await FlowRunDriver.ResumeAsync(client, Project, flowRunId, null, "finish");
+        FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
+        Assert.Equal("refined", ended.Outcome);
+        return ended;
     }
 
     private static Task<ParcelView> ShowAsync(DaemonClient client, Guid taskId) =>
         client.GetAsync<ParcelView>($"/parcels/{taskId}?project={Project}", None);
 
-    /// <summary>The task as the refine flow run leaves it: open at refine, holding the brief it was given and nothing of the agent's.</summary>
+    /// <summary>The task as the refine flow run leaves it: open at refine, holding the brief it was given and nothing of the agents'.</summary>
     private static void AssertLeftAsWritten(ParcelView task)
     {
         Assert.Equal(("refine", null, null), (task.Stage, task.Resolution, task.LiveFlowRunId));
@@ -74,7 +101,7 @@ public sealed class RefineFlowRunTests
     }
 
     [Fact]
-    public async Task A_ready_answer_ends_the_refine_flow_run_with_refined_and_a_persons_move_to_build_after_it_passes_the_gate_and_starts_the_build_flow()
+    public async Task A_ready_and_clean_refine_flow_run_pauses_for_a_person_that_attention_lists_and_a_move_to_build_publishes_only_after_the_ending_answer()
     {
         using var temp = new TemporaryHome();
         ScriptedExecutor executor = Refining(Ready);
@@ -84,30 +111,60 @@ public sealed class RefineFlowRunTests
         {
             ParcelView task = await BriefedTaskAsync(client);
 
-            FlowRunView ended = await RefinedAsync(client, task.Id);
+            FlowRunView paused = await DecidingAsync(client, task.Id);
 
-            Assert.Equal("refined", ended.Outcome);
-            Assert.Equal(["checkout", "refine"], ended.Steps.Select(s => s.Step));
-            Assert.Equal(ScriptedCommandRunner.PrimaryHead, ended.Steps[0].Result.GetValueOrDefault().GetProperty("head").GetString());
-            Assert.Equal("ready", ended.Steps[1].Answer.GetValueOrDefault().GetProperty("verdict").GetString());
-            AssertLeftAsWritten(await ShowAsync(client, task.Id));
+            Assert.Equal(["checkout", "refine", "challenge", "decide"], paused.Steps.Select(s => s.Step));
+            Assert.Equal(ScriptedCommandRunner.PrimaryHead, paused.Steps[0].Result.GetValueOrDefault().GetProperty("head").GetString());
+            Assert.Equal("ready", paused.Steps[1].Answer.GetValueOrDefault().GetProperty("verdict").GetString());
+            Assert.Equal("clean", paused.Steps[2].Answer.GetValueOrDefault().GetProperty("verdict").GetString());
+
+            // the pause is a person's step that attention lists, with the step's lever
+            List<AttentionView> attention = await client.GetAsync<List<AttentionView>>($"/attention?project={Project}", None);
+            AttentionView listed = Assert.Single(attention, a => a.FlowRunId == paused.Id);
+            Assert.Equal(("refine", "decide", task.Id), (listed.FlowName, listed.Step, listed.ParcelId));
+            Assert.Equal(SoftwareFlows.Refine.Step("decide")!.Arguments["lever"].GetString(), listed.Lever);
 
             // the confined refine agent ran in the checkout, with the task's brief and its origin in its context
-            ScriptedSpawn spawn = Assert.Single(executor.Spawns);
-            Assert.Equal("refine", spawn.Agent);
-            Assert.Equal(temp.Home.FlowRunWorkPath(Project, ended.Id), spawn.WorkingDirectory);
+            Assert.Equal(["refine", "challenger"], executor.Spawns.Select(s => s.Agent));
+            ScriptedSpawn spawn = executor.Spawns[0];
+            Assert.Equal(temp.Home.FlowRunWorkPath(Project, paused.Id), spawn.WorkingDirectory);
             string[] context = spawn.Context.Split('\n');
             Assert.Contains($"{ContextAssembler.FieldLabel} `objective`: {Fences.Inline(TaskFields.ObjectiveValue.Text ?? string.Empty)}", context);
             Assert.Contains($"{ContextAssembler.FieldLabel} `criteria`:", context);
             Assert.All(TaskFields.CriteriaValue.Items ?? [], item => Assert.Contains($"- {Fences.Inline(item)}", context));
             Assert.Contains($"{ContextAssembler.FieldLabel} `non-goals`: {ContextAssembler.NotSet}", context);
             Assert.Contains("Source origin: this parcel records no origin", context);
+
+            // and the challenger in the same checkout, with the same fields, the origin, the refiner's answer, and the record
+            ScriptedSpawn challenger = executor.Spawns[1];
+            Assert.Equal(spawn.WorkingDirectory, challenger.WorkingDirectory);
+            string[] challenged = challenger.Context.Split('\n');
+            Assert.Contains($"{ContextAssembler.FieldLabel} `objective`: {Fences.Inline(TaskFields.ObjectiveValue.Text ?? string.Empty)}", challenged);
+            Assert.Contains($"{ContextAssembler.FieldLabel} `non-goals`: {ContextAssembler.NotSet}", challenged);
+            Assert.Contains("Source origin: this parcel records no origin", challenged);
+            string refined = Assert.Single(challenged, line => line.StartsWith($"{ContextAssembler.SourceLabel} `refine`: visit 1, recorded ", StringComparison.Ordinal));
+            Assert.Contains("Every file the task cites exists", refined, StringComparison.Ordinal);
+            Assert.Contains(challenged, line => line.StartsWith($"{ContextAssembler.SourceLabel} open parcels of type `decision`:", StringComparison.Ordinal));
+            Assert.Contains(challenged, line => line.StartsWith($"{ContextAssembler.SourceLabel} open parcels of type `lesson`:", StringComparison.Ordinal));
+
             await using (IQuerySession session = daemon.Services.GetRequiredService<IDocumentStore>().QuerySession(Project))
             {
-                IReadOnlyList<IEvent> stream = await session.Events.FetchStreamAsync(ended.Id, token: None);
-                AgentStepSpawned spawned = Assert.Single(stream.Select(e => e.Data).OfType<AgentStepSpawned>());
-                Assert.Equal(("refine", "refine", SoftwareAgents.Refine.Hash), (spawned.Step, spawned.Agent, spawned.AgentHash));
+                IReadOnlyList<IEvent> stream = await session.Events.FetchStreamAsync(paused.Id, token: None);
+                Assert.Equal(
+                    [("refine", "refine", SoftwareAgents.Refine.Hash), ("challenge", "challenger", SoftwareAgents.Challenger.Hash)],
+                    stream.Select(e => e.Data).OfType<AgentStepSpawned>().Select(s => (s.Step, s.Agent, s.AgentHash)));
             }
+
+            // the person's move to build during the pause is refused, and the task stays at refine
+            DomainException refused = await Assert.ThrowsAsync<DomainException>(
+                () => client.PostAsync<ParcelView>("/parcels/move", new ParcelMoveRequest(Project, task.Id, "build"), None));
+            Assert.Contains("only that flow run moves it", refused.Message, StringComparison.Ordinal);
+            Assert.Equal("refine", (await ShowAsync(client, task.Id)).Stage);
+
+            FlowRunView ended = await FinishedAsync(client, paused.Id);
+            Assert.Equal(["checkout", "refine", "challenge", "decide"], ended.Steps.Select(s => s.Step));
+            AssertLeftAsWritten(await ShowAsync(client, task.Id));
+            Assert.Equal(2, executor.Spawns.Count);
 
             // the person's own move to build, made after the refine flow run has ended, passes the required-fields gate and starts the build flow
             ParcelView moved = await client.PostAsync<ParcelView>("/parcels/move", new ParcelMoveRequest(Project, task.Id, "build"), None);
@@ -130,22 +187,74 @@ public sealed class RefineFlowRunTests
     }
 
     [Fact]
-    public async Task A_not_ready_answer_ends_the_refine_flow_run_with_needs_work_and_leaves_the_task_at_refine_as_written()
+    public async Task A_not_ready_answer_goes_straight_to_the_person_and_the_ending_answer_leaves_the_task_at_refine_as_written()
     {
         using var temp = new TemporaryHome();
-        (RunningDaemon daemon, DaemonClient client) = await StartAsync(temp, Refining(NotReady));
+        ScriptedExecutor executor = Refining(NotReady);
+        (RunningDaemon daemon, DaemonClient client) = await StartAsync(temp, executor);
         await using (daemon)
         using (client)
         {
             ParcelView task = await BriefedTaskAsync(client);
 
-            FlowRunView ended = await RefinedAsync(client, task.Id);
+            FlowRunView paused = await DecidingAsync(client, task.Id);
 
-            Assert.Equal("needs-work", ended.Outcome);
-            Assert.Contains($"{"Outcome",-8}needs-work", FlowRunRendering.Show(ended));
-            Assert.Equal(["checkout", "refine"], ended.Steps.Select(s => s.Step));
+            // the challenger does not run on a task the refiner found not ready
+            Assert.Equal(["checkout", "refine", "decide"], paused.Steps.Select(s => s.Step));
+            Assert.Equal(["refine"], executor.Spawns.Select(s => s.Agent));
+
+            FlowRunView ended = await FinishedAsync(client, paused.Id);
+            Assert.Contains($"{"Outcome",-8}refined", FlowRunRendering.Show(ended));
             AssertLeftAsWritten(await ShowAsync(client, task.Id));
             Assert.Single(await FlowRunDriver.OfParcelAsync(client, Project, task.Id));
+
+            await daemon.StopAsync(None);
+        }
+    }
+
+    [Fact]
+    public async Task A_person_who_revises_the_task_during_the_pause_and_answers_recheck_has_both_agent_steps_run_again_on_the_current_fields()
+    {
+        using var temp = new TemporaryHome();
+        var executor = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
+        {
+            ["refine"] = [Answering(NotReady, 1), Answering(Ready, 2)],
+            ["challenger"] = [Answering(Clean, 3)],
+        });
+        (RunningDaemon daemon, DaemonClient client) = await StartAsync(temp, executor);
+        await using (daemon)
+        using (client)
+        {
+            ParcelView task = await BriefedTaskAsync(client);
+            FlowRunView paused = await DecidingAsync(client, task.Id);
+
+            // a person's set-field is not refused under the paused flow run
+            FieldValue nonGoals = FieldValue.OfItems("No migration of existing parcels.");
+            await client.PostAsync<ParcelView>("/parcels/set-field", new ParcelSetFieldRequest(Project, task.Id, TaskFields.NonGoals, nonGoals), None);
+            await FlowRunDriver.ResumeAsync(client, Project, paused.Id, null, "recheck");
+
+            string[] twice = ["checkout", "refine", "decide", "refine", "challenge", "decide"];
+            FlowRunView? again = null;
+            await FlowRunDriver.UntilAsync(
+                async () =>
+                {
+                    again = await FlowRunDriver.ShowAsync(client, Project, paused.Id);
+                    return again is { Status: "paused", CurrentStep: "decide" } && again.Steps.Count == twice.Length;
+                },
+                "the recheck runs both agent steps and pauses at the person's step again");
+            Assert.NotNull(again);
+            Assert.Equal(twice, again.Steps.Select(s => s.Step));
+            Assert.Equal(["refine", "refine", "challenger"], executor.Spawns.Select(s => s.Agent));
+            foreach (ScriptedSpawn spawn in executor.Spawns.Skip(1))
+            {
+                // each check names the agent, spawn.Agent, as its reason
+                Assert.Contains($"- {Fences.Inline("No migration of existing parcels.")}", spawn.Context.Split('\n'));
+            }
+
+            await FinishedAsync(client, paused.Id);
+            ParcelView finished = await ShowAsync(client, task.Id);
+            Assert.Equal(("refine", null, null), (finished.Stage, finished.Resolution, finished.LiveFlowRunId));
+            Assert.Equal(nonGoals.Items, finished.Fields.Single(f => f.Name == TaskFields.NonGoals).Value?.Items);
 
             await daemon.StopAsync(None);
         }
@@ -164,7 +273,8 @@ public sealed class RefineFlowRunTests
                     "/transcripts/1.jsonl",
                     Scripts.Usage(1)),
             ],
-            ["refine"] = [new ScriptEntry(Ready, "/transcripts/2.jsonl", Scripts.Usage(1))],
+            ["refine"] = [Answering(Ready, 2)],
+            ["challenger"] = [Answering(Clean, 3)],
         });
         (RunningDaemon daemon, DaemonClient client) = await StartAsync(temp, executor);
         await using (daemon)
@@ -179,15 +289,20 @@ public sealed class RefineFlowRunTests
             JsonElement result = derived.Steps[^1].Result ?? throw new InvalidOperationException("The derive-parcels step recorded no result.");
             Guid taskId = Guid.Parse(result.GetProperty(DeriveParcelsSystemStep.ParcelIdsMember)[0].GetString() ?? string.Empty);
 
-            FlowRunView ended = await RefinedAsync(client, taskId);
+            FlowRunView paused = await DecidingAsync(client, taskId);
+            await FinishedAsync(client, paused.Id);
 
-            Assert.Equal("refined", ended.Outcome);
-            string[] context = executor.Spawns.Single(s => s.Agent == "refine").Context.Split('\n');
-            Assert.Contains(context, line => line.StartsWith($"Source origin parcel: parcel {idea.Id}, type `idea`", StringComparison.Ordinal));
-            Assert.Contains($"Source origin flow run: flow run {discovery.Id} of flow `discovery`", context);
-            Assert.Contains($"{ContextAssembler.FieldLabel} `objective`: {Fences.Inline("The parser reads every form.")}", context);
-            Assert.Contains($"{ContextAssembler.FieldLabel} `non-goals`:", context);
-            Assert.Contains($"- {Fences.Inline("No pretty printer.")}", context);
+            foreach (string agent in new[] { "refine", "challenger" })
+            {
+                // each check names the agent as its reason
+                string[] context = executor.Spawns.Single(s => s.Agent == agent).Context.Split('\n');
+                Assert.Contains(context, line => line.StartsWith($"Source origin parcel: parcel {idea.Id}, type `idea`", StringComparison.Ordinal));
+                Assert.Contains($"Source origin flow run: flow run {discovery.Id} of flow `discovery`", context);
+                Assert.Contains($"{ContextAssembler.FieldLabel} `objective`: {Fences.Inline("The parser reads every form.")}", context);
+                Assert.Contains($"{ContextAssembler.FieldLabel} `non-goals`:", context);
+                Assert.Contains($"- {Fences.Inline("No pretty printer.")}", context);
+            }
+
             ParcelView task = await ShowAsync(client, taskId);
             Assert.Equal(("refine", null), (task.Stage, task.Resolution));
 

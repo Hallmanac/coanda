@@ -306,6 +306,38 @@ public static class PreviousFlows
     };
 
     /// <summary>
+    /// The refine flow as main first shipped it, before its challenge and its person's step, written out
+    /// as that build shipped it: the checkout led to the refine step, whose ready ended the flow run with
+    /// the flow's outcome and whose not-ready ended it with needs-work, with a budget of 5 and a spawn cap of 3.
+    /// </summary>
+    public static Flow RefineBeforeChallenge { get; } = new()
+    {
+        Name = "refine",
+        Accepts = ["task"],
+        Outcome = "refined",
+        Budget = 5m,
+        SpawnCap = 3,
+        Steps =
+        [
+            new FlowStep
+            {
+                Name = "checkout",
+                SystemStep = SoftwareSteps.Checkout,
+                Transitions = [On("done", "refine", 5)],
+            },
+            new FlowStep
+            {
+                Name = "refine",
+                Agent = "refine",
+                AnswerSchema = "refine",
+                Transitions = [On("ready", Flow.End, 5), On("not-ready", Flow.End, 5) with { Outcome = "needs-work" }],
+                Fields = ["objective", "criteria", "non-goals"],
+                Sources = [new FlowSource { Origin = true }],
+            },
+        ],
+    };
+
+    /// <summary>
     /// Drafts and publishes <paramref name="flow"/> as a project-scope flow of <paramref name="project"/>
     /// in the store, recording the same events the build that shipped it recorded, which knew the
     /// unprefixed software steps as system steps.
