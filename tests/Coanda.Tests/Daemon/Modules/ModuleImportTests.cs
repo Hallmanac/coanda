@@ -59,7 +59,8 @@ public sealed class ModuleImportTests
     /// have, carries the hash it first shipped with, and so do the trigger on a moved base that starts it, the
     /// window, the recipe a project's window is launched from, and the
     /// courier: the window delivery type, the courier flow, and the trigger on attention that starts it. So do
-    /// the review type and the confined reviewer-assigned agent, and so does the confined reviewer-security agent, and the review-on-assignment flow carries the hash it
+    /// the review type and the confined reviewer-assigned agent, the trigger on a review request that starts review-on-assignment,
+    /// and the confined reviewer-security agent, and the review-on-assignment flow carries the hash it
     /// has had since it came to run the pull request diff step before that agent on a review parcel, and the refine
     /// flow the hash it has had since it came to challenge a ready task and pause for a person (the hashes they had
     /// before are pinned in <see cref="Coanda.Tests.Core.SoftwareFlowsTests"/>). The refine agent and the challenger
@@ -90,6 +91,7 @@ public sealed class ModuleImportTests
         { DefinitionKind.Agent, "window", "62ca336e1191acaa" },
         { DefinitionKind.Trigger, "rebase-on-base-moved", "a206f63bacc89ce3" },
         { DefinitionKind.Trigger, "courier-on-attention", "68ccd14739654178" },
+        { DefinitionKind.Trigger, "review-on-review-requested", "1a4b1b0e246b2858" },
     };
 
     /// <summary>The two types the record module brings, with the content hashes they first shipped with.</summary>
@@ -150,7 +152,7 @@ public sealed class ModuleImportTests
     }
 
     [Fact]
-    public async Task The_software_module_brings_exactly_the_twenty_two_definitions_the_record_module_its_two_types_and_nothing_else_is_imported()
+    public async Task The_software_module_brings_exactly_the_twenty_four_definitions_the_record_module_its_two_types_and_nothing_else_is_imported()
     {
         using var temp = new TemporaryHome();
         await StartAndStopAsync(temp.Home);

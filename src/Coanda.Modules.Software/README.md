@@ -153,7 +153,8 @@ The type also declares `repos`, owned by this module and marked as its tag field
 does, so the pull request diff step and the step that picks a parcel's repo read a review the way they
 read a task. The type binds no flow to any stage: a person adds the parcel, sets `pull-request`, and
 starts the flow by hand (`coa flow start review-on-assignment --parcel <id>`), so adding it starts
-nothing before the field is set.
+nothing before the field is set. The review trigger (below) does the same for a review request from an
+account the project lists.
 
 The flow has two steps. The first is the pull request diff step (`software/pull-request-diff`), which
 refuses a pull request whose head is in another repository before it fetches anything, and otherwise
@@ -307,20 +308,74 @@ A pull request qualifies when it is open, based in that repository, and lists th
 among its requested reviewers by numeric account id, so a request made only to a team, or only to
 another account, qualifies nothing, and neither does a renamed login.
 
-Each qualifying pull request records one `software/review-requested` event. The event names no parcel
-and carries exactly five fields: `repo`, the repo's name as the project registers it; `pull-request`,
-the number; `requester`, a login; `requester-id`, that account's numeric id; and `reference`,
+Each qualifying pull request yields one `software/review-requested` event. The event names no parcel
+and carries exactly seven fields: `repo`, the repo's name as the project registers it; `pull-request`,
+the number; `requester`, a login; `requester-id`, that account's numeric id; `reference`,
 `<repo>#<number>`, which a trigger can title a parcel with because the module composed it from the
-project's own repo name. The requester is read from the pull request's issue events, every page of
-them: of the `review_requested` events whose requested reviewer is the token's account, the one with
-the highest id names it. The external id is built from the repo, the number, and that issue event's
-id, so a request still standing records nothing new, and a request made again after it was answered
-or withdrawn records a new event. A qualifying pull request with no such issue event records nothing
-and is logged as a warning, and a requester whose login is not in GitHub's login form (letters, digits,
-hyphens, and the underscore a managed user account's login carries) is logged as a failure. No title, body, branch, or other text of the pull request is recorded.
+project's own repo name; and two facts, each `true` or `false`. `requester-listed` is `true` when the
+requester's numeric id is in the project's `review-requesters` setting as that check read it, and
+`head-in-repo` is `true` when GitHub reports the pull request's head repository and it is the repository
+the repo's remote names, compared without regard to letter case as the base-move check compares them; a
+head whose repository GitHub no longer reports, as when the fork was deleted, is `false`. The requester is
+read from the pull request's issue events, every page of them: of the `review_requested` events whose
+requested reviewer is the token's account, the one with the highest id names it. The external id is built
+from the repo, the number, and that issue event's id, so a request still standing records nothing new,
+and a request made again after it was answered or withdrawn records a new event. A qualifying pull request
+with no such issue event records nothing and is logged as a warning, and a requester whose login is not in
+GitHub's login form (letters, digits, hyphens, and the underscore a managed user account's login carries)
+is logged as a failure. No title, body, branch, or other text of the pull request is recorded.
 
-The kind declares no field watchable, and nothing the module ships acts on it yet. Deciding whose
-requests may start a review is not this check's to make.
+The kind declares `requester-listed` and `head-in-repo` watchable, and no other field. The module records
+an event only when it matches at least one of the project's `software/review-requested` watches, a watch
+matching when each of its filters' fields holds exactly the filter's value, so a watch with no filters
+receives every review request. An event that matches no watch is not recorded at all: the core never
+sees it, so it counts toward no trigger's cap, and a later check that finds the same request still
+standing and now matching records it then.
+
+## The review trigger
+
+`definitions/triggers/review-on-review-requested.json` fires on `software/review-requested` with the
+filters `requester-listed` = `true` and `head-in-repo` = `true`. It creates a parcel of the `review` type
+titled from the event's `reference`, fills the parcel's `pull-request` field from the event's
+`pull-request`, a reference whose identifier is the number, and starts review-on-assignment on it. No other
+field of the event reaches the parcel: the requester's login, and anything else GitHub reports, is text
+from outside, and the title and the number are both the module's own composition. A project with more
+than one repo is not served, because `repos` on the review type is this module's and a trigger cannot set
+it, so the diff step pauses for want of it.
+
+Admission is the module's own `review-requesters` setting, a replicated setting holding a list of unique
+positive whole numbers, each a GitHub account's numeric id. It is not required, and a project that sets
+no value, or sets an empty list, lists no account, so by default no review request starts anything. An
+account is listed by its numeric id rather than its login, because a login can be renamed and then taken
+by another account while the id never changes. An owner finds an account's id with
+`gh api users/<login> --jq .id` (or at `https://api.github.com/users/<login>`, the `id` member) and lists
+it with:
+
+```bash
+coa project module set <project> software review-requesters '[583231, 9919]'
+```
+
+Setting the value replaces the whole list, so adding an account means writing the accounts already
+listed along with it, and `'[]'` lists none. The check reads the setting each time it runs, so a change
+applies from the next check. The pull request diff step refuses a head in another repository too, so the
+`head-in-repo` filter is a filter before a parcel is created, not the only guard.
+
+A request made before its account was listed: while the shipped trigger's watch is the only
+review-request watch a project holds, such a request matches no watch and is not recorded, so one still
+standing when its account is listed starts a review at the next check after the listing. A request that
+was recorded, whether a watch with no filters took it before its account was listed or the trigger
+dropped it at its hourly cap, is never recorded again, because its external id is already the core's,
+and it starts a review only when it is made again, which on GitHub means re-requesting the review.
+
+The hourly cap is 10. Each parcel it creates starts a confined reviewer session, which costs a model run,
+so the cap bounds what one project spends in an hour when something goes wrong: a listed account that is
+compromised, or a script that requests and withdraws reviews in a loop, starts at most ten reviews an hour.
+The accounts that pass the filters are ones an owner chose to list, so their requests arrive at a
+person's pace, and ten lets a person assign a stack of pull requests at once without any being dropped.
+A request the cap drops is not lost silently: the trigger loop logs it as a warning, and a person can
+re-request the review or start the flow by hand. Requests that are not admitted never reach the trigger,
+so they count nothing toward the cap. Only the node that watches the project checks it and records the
+event, and only the node that recorded an event creates parcels from it, so the cap counts in one place.
 
 ## The project guidance sentence
 

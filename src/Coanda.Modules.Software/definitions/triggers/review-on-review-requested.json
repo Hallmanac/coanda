@@ -1,0 +1,19 @@
+{
+  "Name": "review-on-review-requested",
+  "EventKind": "software/review-requested",
+  "Filters": {
+    "head-in-repo": "true",
+    "requester-listed": "true"
+  },
+  "Target": {
+    "CreateParcel": {
+      "ParcelType": "review",
+      "TitleField": "reference",
+      "Flow": "review-on-assignment",
+      "Fields": {
+        "pull-request": "pull-request"
+      }
+    }
+  },
+  "HourlyCap": 10
+}

@@ -93,7 +93,7 @@ public sealed class StoreRebuiltTests
         .. SoftwareTypes.All.OrderBy(t => t.Name, StringComparer.Ordinal).Select(t => (DefinitionKind.ParcelType, t.Name, t.Hash)),
         .. SoftwareFlows.All.Select(f => f.Name == "build" ? build : f).Concat(more).OrderBy(f => f.Name, StringComparer.Ordinal).Select(f => (DefinitionKind.Flow, f.Name, f.Hash)),
         .. SoftwareAgents.All.OrderBy(a => a.Name, StringComparer.Ordinal).Select(a => (DefinitionKind.Agent, a.Name, a.Name == "fix" ? OwnerFixHash : a.Hash)),
-        .. new[] { SoftwareDefinitions.CourierOnAttention, SoftwareDefinitions.RebaseOnBaseMoved }.Select(t => (DefinitionKind.Trigger, t.Name, t.Hash)),
+        .. new[] { SoftwareDefinitions.CourierOnAttention, SoftwareDefinitions.RebaseOnBaseMoved, SoftwareDefinitions.ReviewOnReviewRequested }.Select(t => (DefinitionKind.Trigger, t.Name, t.Hash)),
     ];
 
     private static async Task<List<(DefinitionKind Kind, string Name, string Hash)>> ResolvedAsync(IDocumentStore store, string project)
@@ -167,9 +167,10 @@ public sealed class StoreRebuiltTests
         // - the review-on-assignment flow as its next version, since it has come to run the pull request diff step before the
         //   confined reviewer on a review parcel, and the review type and that reviewer, which main never shipped, as their first versions;
         // - the confined security reviewer the build flow's review group runs, which main never shipped, as its first version;
+        // - the trigger that starts review-on-assignment on an admitted review request, which main never shipped, as its first version;
         // - and the record module's decision and lesson types, which main never shipped, as their first versions.
         List<Definition> held = await HeldAsync(store);
-        Assert.Equal(40, held.Count);
+        Assert.Equal(41, held.Count);
         Definition task = held.Where(d => d.Kind == DefinitionKind.ParcelType && d.Name == "task").MaxBy(d => d.VersionNumber)
             ?? throw new InvalidOperationException("No task type.");
         Assert.Equal((DefinitionScope.Module, SoftwareTypes.Task.Hash, DefinitionStatus.Published), (task.Scope, task.ContentHash, task.Status));
@@ -220,12 +221,14 @@ public sealed class StoreRebuiltTests
         Assert.Equal((1, SoftwareAgents.ReviewerAssigned.Hash, DefinitionStatus.Published), (reviewerAssigned.VersionNumber, reviewerAssigned.ContentHash, reviewerAssigned.Status));
         Definition reviewerSecurity = Assert.Single(agents, d => d.Name == SoftwareAgents.ReviewerSecurity.Name);
         Assert.Equal((1, SoftwareAgents.ReviewerSecurity.Hash, DefinitionStatus.Published), (reviewerSecurity.VersionNumber, reviewerSecurity.ContentHash, reviewerSecurity.Status));
+        Definition reviewTrigger = Assert.Single(held, d => d.Kind == DefinitionKind.Trigger && d.Name == SoftwareDefinitions.ReviewOnReviewRequested.Name);
+        Assert.Equal((1, DefinitionScope.Module, SoftwareDefinitions.ReviewOnReviewRequested.Hash), (reviewTrigger.VersionNumber, reviewTrigger.Scope, reviewTrigger.ContentHash));
         Definition[] record = [.. held.Where(d => d.Module == RecordDefinitions.Manifest.Name)];
         Assert.Equivalent(
             RecordDefinitions.All.Select(d => (d.Kind, d.Name, d.ContentHash, 1, DefinitionScope.Module)),
             record.Select(d => (d.Kind, d.Name, d.ContentHash, d.VersionNumber, d.Scope)),
             strict: true);
-        Definition[] started = [task, build, merge, rebase, refineFlow, refineAgent, challenger, trigger, windowDelivery, courier, courierTrigger, ideas[1], discoveries[1], reviewFlows[1], reviewType, reviewerAssigned, reviewerSecurity, .. agents.Where(d => d.VersionNumber == 2), window, .. record];
+        Definition[] started = [task, build, merge, rebase, refineFlow, refineAgent, challenger, trigger, windowDelivery, courier, courierTrigger, ideas[1], discoveries[1], reviewFlows[1], reviewType, reviewerAssigned, reviewerSecurity, reviewTrigger, .. agents.Where(d => d.VersionNumber == 2), window, .. record];
 
         // What main recorded in shipped scope the rebuild wrote as the software module's, at version 0.1.0, with the content and hash it was stored with.
         List<Definition> recorded = [.. held.Where(d => !started.Contains(d) && d.Scope == DefinitionScope.Module)];

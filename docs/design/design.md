@@ -2712,22 +2712,30 @@ no module acts on that end while a step of the flow run may still be running in 
 software half of the project record, the primary branch, build and test commands, and required
 checks, which `src/Coanda.Core/Projects/Project.cs` carried before the move, is now the module's
 replicated settings, named in `SoftwareSettings.cs`, with its GitHub account as a node-local
-credential profile. The task type gains a module-owned repos field. The module ships two triggers in
+credential profile. The task type gains a module-owned repos field. The module ships three triggers in
 `definitions/triggers/`. The first, `rebase-on-base-moved`, starts the rebase flow on the parcel a
 `software/base-moved` event names. The second, `courier-on-attention`, is the courier (section 11): on
 each `attention` event it creates a parcel of the module's `window-delivery` type, titled by the paused
 parcel's title, and starts the courier flow on it, at most 12 times an hour in a project. The courier
 flow's one step is the core's deliver-to-window step, and each of its four verdicts ends the flow run and
 closes the delivery with that verdict as its resolution. The `window-delivery` type binds no flow to any
-stage, so the trigger's start is the only one, and these parcels never mix with tasks and ideas. The module records that event for an open parcel whose pull request
+stage, so the trigger's start is the only one, and these parcels never mix with tasks and ideas. The
+third, `review-on-review-requested`, fires on a `software/review-requested` event whose `requester-listed`
+and `head-in-repo` facts are both `true`, creates a `review` parcel titled from the event's `reference`
+with its `pull-request` field filled from the event's, and starts review-on-assignment on it, at most 10
+times an hour in a project. The module records the `software/base-moved` event for an open parcel whose pull request
 the primary branch has moved ahead of, while it holds a watch for that kind. Its second event kind is
 `software/review-requested`: it records one for each open pull request in one of the project's GitHub repos
 that asks the account the project's GitHub token acts as to review it, while it holds a watch for that
-kind; the event names no parcel, and no shipped trigger starts a flow on it yet. So at this commit the
+kind and the event matches one of those watches' filters. The event names no parcel and says whether its
+requester's numeric GitHub account id is in the module's `review-requesters` setting, a list that is
+empty by default, and whether the pull request's head is in the project's repository; those two facts are
+the kind's only watchable fields, and the module applies a watch's filters itself (section 14.4), so a
+request no watch admits is never recorded. So at this commit the
 module ships four parcel types (idea, task, window-delivery, and review), seven flows (build, merge, discovery,
 review-on-assignment, rebase, refine, and courier), ten agents (build, reviewer-adversarial,
-reviewer-conformance, reviewer-security, fix, discovery, refine, reviewer-assigned, challenger, and window), two triggers (`rebase-on-base-moved` and
-`courier-on-attention`), two event kinds (`software/base-moved` and `software/review-requested`), and
+reviewer-conformance, reviewer-security, fix, discovery, refine, reviewer-assigned, challenger, and window), three triggers (`rebase-on-base-moved`,
+`courier-on-attention`, and `review-on-review-requested`), two event kinds (`software/base-moved` and `software/review-requested`), and
 eight steps (worktree, gates, review-diff, open-pr, gated-merge, rebase, checkout, and pull-request-diff);
 review-on-assignment is the one shipped flow that uses the pull-request-diff step.
 
