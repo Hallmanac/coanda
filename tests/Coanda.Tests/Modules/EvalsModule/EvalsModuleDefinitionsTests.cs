@@ -91,7 +91,7 @@ public sealed class EvalsModuleDefinitionsTests
     }
 
     [Fact]
-    public void An_evaluation_is_open_moves_to_scored_only_through_the_required_fields_gate_and_closes_withdrawn()
+    public void An_evaluation_is_open_moves_to_scored_only_through_the_required_fields_gate_moves_back_to_open_and_closes_withdrawn()
     {
         ParcelType evaluation = EvalsDefinitions.Evaluation;
 
@@ -102,8 +102,9 @@ public sealed class EvalsModuleDefinitionsTests
         Assert.Equal("paused", evaluation.PausedStage);
         Assert.Equal("closed", evaluation.TerminalStage);
         Assert.Equal(["withdrawn"], evaluation.Resolutions);
-        Assert.Equal(["open"], evaluation.Moves.Keys);
+        Assert.Equal(["open", "scored"], evaluation.Moves.Keys);
         Assert.Equal(["scored"], evaluation.Moves["open"]);
+        Assert.Equal(["open"], evaluation.Moves["scored"]);
         GateBinding gate = Assert.Single(evaluation.GateBindings);
         Assert.Equal(("open", "scored", "required-fields"), (gate.From, gate.To, gate.Gate));
         Assert.Empty(evaluation.FlowBindings);
@@ -216,7 +217,7 @@ public sealed class EvalsModuleDefinitionsTests
     }
 
     [Fact]
-    public void A_scored_answer_writes_the_score_and_the_rationale_and_moves_the_parcel_to_scored_and_an_unscorable_one_writes_the_rationale_alone()
+    public void A_scored_answer_writes_the_score_and_the_rationale_and_moves_the_parcel_to_scored_and_an_unscorable_one_moves_it_to_open_and_writes_the_rationale_alone()
     {
         Flow flow = EvalsDefinitions.JudgeFlow;
         Dictionary<string, FlowStep> steps = flow.Steps.ToDictionary(s => s.Name, StringComparer.Ordinal);
@@ -241,7 +242,12 @@ public sealed class EvalsModuleDefinitionsTests
         Assert.Equal("scored", steps[move].Arguments["stage"].GetString());
         Assert.Equal((Flow.End, "scored"), Next(move, "done"));
 
-        string unscorable = Next("judge", "unscorable").Target;
+        // An unscorable answer first moves the parcel back to open, so an evaluation judged again keeps no
+        // earlier score at scored beside a rationale saying the step could not be judged.
+        string reopen = Next("judge", "unscorable").Target;
+        Assert.Equal(CoreSystemSteps.MoveParcel, steps[reopen].SystemStep);
+        Assert.Equal("open", steps[reopen].Arguments["stage"].GetString());
+        string unscorable = Next(reopen, "done").Target;
         Assert.Equal(("judge", "rationale", "rationale"), Writes(unscorable));
         Assert.Equal((Flow.End, "not-scored"), Next(unscorable, "done"));
 
