@@ -17,9 +17,6 @@
   "Moves": {
     "open": [
       "scored"
-    ],
-    "scored": [
-      "open"
     ]
   },
   "FlowBindings": [],
