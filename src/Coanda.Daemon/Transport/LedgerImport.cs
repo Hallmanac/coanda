@@ -30,9 +30,10 @@ namespace Coanda.Daemon.Transport;
 /// node is read as that node's chain in the project, from the line at the sequence this node holds for it, or
 /// from its first line when it holds none. A line is stored only when the chain verifies up to it from the
 /// held position, its signer key may sign for its origin by <see cref="IdentityTrust"/>, and its event is in
-/// this build's current shape and drafts no definition in module or owner scope, which only this node's own
-/// definitions hold. Each stored event is appended to the stream the line names in the project's
-/// tenant, under an event id this node's store gives it, and in the same save the node keeps the line as a
+/// this build's current shape and is nothing only a node's own tenant holds: no definition drafted in module or
+/// owner scope, and no event of a type recorded only in the node tenant (<see cref="NodeTenantEvents"/>). Each
+/// stored event is appended to the stream the line names in the project's tenant, under an event id this
+/// node's store gives it, and in the same save the node keeps the line as a
 /// <see cref="LedgerLine"/> keyed by that id, so no event is stored without its record or a record without its
 /// event, and a reader finds a stored event's origin through its record.
 /// </summary>
@@ -734,8 +735,9 @@ public sealed class LedgerImport(
     /// <summary>
     /// The line's event as this build's type of it, or the fault that refuses it: a type this build has no event
     /// type for, an earlier shape, data that does not read as the type, data that holds what this build's
-    /// type of it does not, as a later version's shape would, or a definition drafted in module or owner scope,
-    /// which a project's record never holds. The event is stored as this build writes it, so a
+    /// type of it does not, as a later version's shape would, or what a project's record never holds: a definition
+    /// drafted in module or owner scope, or an event of a type only the node's own tenant records
+    /// (<see cref="NodeTenantEvents"/>). The event is stored as this build writes it, so a
     /// line is stored only when that is the line's data exactly, member for member, and the stored event and
     /// the signed line kept beside it never differ.
     /// </summary>
@@ -786,9 +788,14 @@ public sealed class LedgerImport(
         }
 
         // Only the scope is named: its converter reads nothing but a scope's name, while a kind may read as any number.
-        return data is DefinitionDrafted { Scope: not DefinitionScope.Project } drafted
-            ? (null, new ImportFault(sequence, ImportFaultKind.NodeScope, $"Line {sequence} drafts definition '{drafted.Name}' in {DefinitionWords.Of(drafted.Scope)} scope, which only this node's own module and owner definitions hold: a project's record never carries one, and import refuses it."))
-            : (data, null);
+        return data switch
+        {
+            DefinitionDrafted { Scope: not DefinitionScope.Project } drafted =>
+                (null, new ImportFault(sequence, ImportFaultKind.NodeScope, $"Line {sequence} drafts definition '{drafted.Name}' in {DefinitionWords.Of(drafted.Scope)} scope, which only this node's own module and owner definitions hold: a project's record never carries one, and import refuses it.")),
+            _ when NodeTenantEvents.Types.Contains(type) =>
+                (null, new ImportFault(sequence, ImportFaultKind.NodeScope, $"Line {sequence} is a '{stored.Type}', a type only a node's own tenant records: a project's record never carries one, and import refuses it.")),
+            _ => (data, null),
+        };
     }
 
     /// <summary>The identity events in every line this node holds a record of, each with its signer key, origin, and sequence.</summary>
@@ -862,13 +869,16 @@ public sealed class LedgerImport(
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "A chain fault this import does not know."),
         };
 
-    /// <summary>Every event type this build has, by the type name the store records it under: each type of the core's <c>Events</c> namespaces.</summary>
-    private static IReadOnlyDictionary<string, Type> EventTypesOf(IDocumentStore store) =>
+    /// <summary>Every event type this build has, the types import admits by name: each type of the core's <c>Events</c> namespaces.</summary>
+    internal static IEnumerable<Type> EventTypes =>
         typeof(Ids).Assembly.GetTypes()
             .Where(t => t is { IsClass: true, IsAbstract: false, IsNested: false, IsGenericTypeDefinition: false }
                 && t.Namespace?.EndsWith(".Events", StringComparison.Ordinal) == true
-                && t.GetCustomAttribute<CompilerGeneratedAttribute>() is null)
-            .ToDictionary(t => store.Options.EventGraph.EventMappingFor(t).EventTypeName, StringComparer.Ordinal);
+                && t.GetCustomAttribute<CompilerGeneratedAttribute>() is null);
+
+    /// <summary>Every event type this build has (<see cref="EventTypes"/>), by the type name the store records it under.</summary>
+    private static IReadOnlyDictionary<string, Type> EventTypesOf(IDocumentStore store) =>
+        EventTypes.ToDictionary(t => store.Options.EventGraph.EventMappingFor(t).EventTypeName, StringComparer.Ordinal);
 
     private static IEnumerable<string> IdentityTypeNames(IReadOnlyDictionary<string, Type> types) =>
         types.Where(t => t.Value.IsAssignableTo(typeof(IIdentityEvent))).Select(t => t.Key);

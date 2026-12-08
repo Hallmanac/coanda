@@ -309,7 +309,11 @@ would drop what this build does not know and leave the stored event different fr
 line that drafts a definition in module or owner scope is refused as well, though its shape is current:
 only a node's own module and owner definitions hold those scopes, in its node tenant, which no export
 writes, so no sound peer sends one, and resolution reads only project-scope definitions from a project's
-tenant, so one stored before this refusal governs nothing. The
+tenant, so one stored before this refusal governs nothing. A line whose event is of a type recorded only
+in the node's own tenant is refused the same way: `project_profile_set`, `module_profile_selected`,
+`agent_overlay_set`, and `agent_overlay_cleared` say what holds for a project on one node alone, and every
+read of them opens the node tenant, so none belongs in a project's record. The daemon names these types
+in one place, which the import reads. The
 first line that fails a check, or that the store refuses,
 stops its own origin at the line before it for that round, with the fault and the line's sequence
 reported; the project's other origins and the other projects go on, and the next round tries that origin
