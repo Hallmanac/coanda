@@ -83,7 +83,7 @@ public sealed class ModuleImportTests
         { DefinitionKind.Agent, "reviewer-conformance", "71a385135f95cdac" },
         { DefinitionKind.Agent, "reviewer-security", "f97e5a9d455e1ba5" },
         { DefinitionKind.Agent, "fix", "0baad9fa364f3d0a" },
-        { DefinitionKind.Agent, "discovery", "7d2843d73732d3b8" },
+        { DefinitionKind.Agent, "discovery", "d49367b45706d281" },
         { DefinitionKind.Agent, "refine", RefineHash },
         { DefinitionKind.Agent, "reviewer-assigned", "fd3f81be2003cf3e" },
         { DefinitionKind.Agent, "challenger", ChallengerHash },
