@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SessionGranted, answer, fakeDaemon, heldFollowView, heldParcelView, pausedView } from '../test/fakeDaemon';
-import { openPage, setVisible, type OpenedPage } from '../test/page';
+import { SessionGranted, answer, fakeDaemon, flowRunView, heldFollowView, heldParcelView, nodeView, pausedView, projectView, statusView, stepView } from '../test/fakeDaemon';
+import { button, click, openPage, openScreen, setVisible, type OpenedPage } from '../test/page';
 
 // Text another author wrote, built to become markup, a link, or a script if the page ever read it as anything but text.
 const Hostile = [
@@ -58,7 +58,7 @@ describe('text another author wrote', () => {
       ]),
     });
 
-    page = await openPage('/portal/#code=c0de');
+    page = await openScreen('/portal/#code=c0de', 'Needs you');
 
     const shown = [...page.container.querySelectorAll('article')];
     expect(shown.map((entry) => entry.getAttribute('aria-label'))).toEqual(['Paused flow run', 'Held parcel', 'Held follow']);
@@ -84,7 +84,7 @@ describe('text another author wrote', () => {
       'GET /attention/held': answer(200, [heldParcelView({ parcelTitle: title })]),
     });
 
-    page = await openPage('/portal/#code=c0de');
+    page = await openScreen('/portal/#code=c0de', 'Needs you');
 
     const text = page.container.textContent ?? '';
     expect(text).toContain('Release ');
@@ -94,5 +94,86 @@ describe('text another author wrote', () => {
 
     expect(text).toContain('[U+202E]');
     expect(text).toContain('[U+061C]');
+  });
+
+  it('is drawn as literal text in a flow run\'s pause reason and a step\'s answer, and never as a link, an image, or a script', async () => {
+    const answered = { summary: Written, links: Hostile };
+    fakeDaemon({
+      'POST /portal-sessions': SessionGranted,
+      'GET /status': answer(200, statusView()),
+      'GET /node': answer(200, nodeView()),
+      'GET /projects': answer(200, [projectView()]),
+      'GET /attention': answer(200, []),
+      'GET /attention/held': answer(200, []),
+      'GET /projects/coanda': answer(200, projectView()),
+      'GET /flow-runs?project=coanda': answer(200, [flowRunView({
+        status: 'paused',
+        pauseReason: Written,
+        lever: Written,
+        steps: [stepView({ answer: answered, resumeAnswer: Written })],
+      })]),
+    });
+
+    page = await openPage('/portal/#code=c0de');
+    await click(button(page.container, 'Open project'));
+    await click(button(page.container, 'Open flow run'));
+
+    const view = page.container.querySelector('section[aria-label="Flow run view"]') as HTMLElement;
+    const reason = [...view.querySelectorAll('.fact')].find((fact) => fact.querySelector('dt')?.textContent === 'Pause reason')?.querySelector('dd');
+    expect(reason?.textContent).toBe(Written);
+    expect(reason?.childElementCount).toBe(0);
+    const shown = view.querySelector('pre');
+    expect(shown?.textContent).toBe(JSON.stringify(answered, null, 2));
+    expect(shown?.childElementCount).toBe(0);
+    for (const hostile of Hostile) {
+      expect(view.textContent).toContain(hostile);
+    }
+
+    expect(page.container.querySelectorAll('a, img, script, iframe, object, embed')).toHaveLength(0);
+    expect(shown?.closest('[data-authored]')).not.toBeNull();
+    expect(reason?.closest('[data-authored]')).not.toBeNull();
+  });
+
+  it('never draws a bidirectional control from a project name, a pause reason, or a step answer', async () => {
+    const written = `Release ${Controls.join('x')} notes`;
+    fakeDaemon({
+      'POST /portal-sessions': SessionGranted,
+      'GET /status': answer(200, statusView()),
+      'GET /node': answer(200, nodeView()),
+      'GET /projects': answer(200, [projectView({ name: written })]),
+      'GET /attention': answer(200, []),
+      'GET /attention/held': answer(200, []),
+    });
+
+    page = await openPage('/portal/#code=c0de');
+    const home = page.container.textContent ?? '';
+    for (const control of Controls) {
+      expect(home).not.toContain(control);
+    }
+
+    expect(home).toContain('[U+202E]');
+
+    fakeDaemon({
+      'POST /portal-sessions': SessionGranted,
+      'GET /status': answer(200, statusView()),
+      'GET /node': answer(200, nodeView()),
+      'GET /projects': answer(200, [projectView()]),
+      'GET /attention': answer(200, []),
+      'GET /attention/held': answer(200, []),
+      'GET /projects/coanda': answer(200, projectView()),
+      'GET /flow-runs?project=coanda': answer(200, [flowRunView({ status: 'paused', pauseReason: written, steps: [stepView({ answer: { summary: written } })] })]),
+    });
+    const opened = page;
+    act(() => opened.root.unmount());
+    page = await openPage('/portal/#code=c0de');
+    await click(button(page.container, 'Open project'));
+    await click(button(page.container, 'Open flow run'));
+
+    const text = page.container.textContent ?? '';
+    for (const control of Controls) {
+      expect(text).not.toContain(control);
+    }
+
+    expect(text).toContain('[U+2066]');
   });
 });

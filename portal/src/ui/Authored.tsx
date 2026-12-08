@@ -44,3 +44,33 @@ export function AuthoredMessage({ message }: { readonly message: string }) {
     </Authored>
   );
 }
+
+/** One named list of values inside an authored region, each drawn as plain text on a line of its own. */
+export function FactList({ name, values, mono = false }: { readonly name: string; readonly values: readonly string[]; readonly mono?: boolean }) {
+  return (
+    <div className="fact">
+      <dt>{name}</dt>
+      <dd className={mono ? 'mono' : undefined}>
+        {values.length === 0
+          ? <span className="missing">none given</span>
+          : (
+            <ul className="fact-list">
+              {values.map((value, index) => <li key={index}>{value === '' ? <span className="missing">none given</span> : plain(value)}</li>)}
+            </ul>
+          )}
+      </dd>
+    </div>
+  );
+}
+
+/** A JSON document inside an authored region, shown as its JSON text and never read for its meaning. */
+export function DocumentFact({ name, json }: { readonly name: string; readonly json: string }) {
+  return (
+    <div className="fact">
+      <dt>{name}</dt>
+      <dd>
+        <pre className="document">{plain(json)}</pre>
+      </dd>
+    </div>
+  );
+}

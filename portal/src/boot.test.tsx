@@ -52,7 +52,7 @@ describe('opening the page', () => {
     const [exchange, ...rest] = daemon.calls;
     expect(exchange).toMatchObject({ method: 'POST', path: '/portal-sessions', body: { code: 'c0de' } });
     expect(exchange?.headers['X-Coanda-Token']).toBeUndefined();
-    expect(rest.map((call) => `${call.method} ${call.path}`).sort()).toEqual(['GET /attention', 'GET /attention/held']);
+    expect(rest.map((call) => `${call.method} ${call.path}`).sort()).toEqual(['GET /attention', 'GET /attention/held', 'GET /node', 'GET /projects', 'GET /status']);
     expect(rest.every((call) => call.headers['X-Coanda-Token'] === 'session-value')).toBe(true);
     expect(document.cookie).toBe('');
     expect(window.localStorage.length).toBe(0);

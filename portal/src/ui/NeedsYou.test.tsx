@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionGranted, answer, fakeDaemon, heldFollowView, heldParcelView, pausedView, type Routes } from '../test/fakeDaemon';
-import { button, click, field, openPage, setVisible, type, wait, type OpenedPage } from '../test/page';
+import { button, click, field, openPage, openScreen, setVisible, tab, type, wait, type OpenedPage } from '../test/page';
 import { NoSession } from './App';
 
 const First = '0193a5b2-0000-7000-8000-000000000001';
@@ -40,7 +40,7 @@ describe('the needs-you screen', () => {
       pausedView({ project: 'other-project', flowRunId: Second, parcelTitle: 'A second parcel', flowName: 'refine', step: 'challenge', reason: 'Asked to pause.', lever: 'Resume it.' }),
     ]));
 
-    page = await openPage('/portal/#code=c0de');
+    page = await openScreen('/portal/#code=c0de', 'Needs you');
 
     const shown = entries(page.container, 'Paused flow run');
     expect(shown).toHaveLength(2);
@@ -57,7 +57,7 @@ describe('the needs-you screen', () => {
   it('lists the held parcels and held follows apart, with their levers as text and no act', async () => {
     fakeDaemon(routes([pausedView()], [heldParcelView(), heldFollowView()]));
 
-    page = await openPage('/portal/#code=c0de');
+    page = await openScreen('/portal/#code=c0de', 'Needs you');
 
     const parcel = entries(page.container, 'Held parcel')[0];
     const follow = entries(page.container, 'Held follow')[0];
@@ -82,7 +82,7 @@ describe('the needs-you screen', () => {
         return { status: 200, body: {} };
       },
     });
-    page = await openPage('/portal/#code=c0de');
+    page = await openScreen('/portal/#code=c0de', 'Needs you');
     const entry = entries(page.container, 'Paused flow run')[0] as HTMLElement;
 
     await type(field(entry, 'Note for the record (optional)'), '  Looked at it.  ');
@@ -98,7 +98,7 @@ describe('the needs-you screen', () => {
 
   it('leaves a blank note and a blank answer out of the resume', async () => {
     const daemon = fakeDaemon({ ...routes([pausedView()]), [`POST /flow-runs/${First}/resume`]: answer(200, {}) });
-    page = await openPage('/portal/#code=c0de');
+    page = await openScreen('/portal/#code=c0de', 'Needs you');
     const entry = entries(page.container, 'Paused flow run')[0] as HTMLElement;
 
     await type(field(entry, 'Note for the record (optional)'), '   ');
@@ -109,7 +109,7 @@ describe('the needs-you screen', () => {
 
   it('asks for a reason to stop, refuses an empty one, and sends the reason it is given', async () => {
     const daemon = fakeDaemon({ ...routes([pausedView()]), [`POST /flow-runs/${First}/stop`]: answer(200, {}) });
-    page = await openPage('/portal/#code=c0de');
+    page = await openScreen('/portal/#code=c0de', 'Needs you');
     const entry = entries(page.container, 'Paused flow run')[0] as HTMLElement;
 
     await click(button(entry, 'Stop'));
@@ -128,7 +128,7 @@ describe('the needs-you screen', () => {
       ...routes([pausedView()]),
       [`POST /flow-runs/${First}/resume`]: answer(422, { error: 'An answer is accepted only at a <b>wait-for-human</b> step.' }),
     });
-    page = await openPage('/portal/#code=c0de');
+    page = await openScreen('/portal/#code=c0de', 'Needs you');
     const entry = entries(page.container, 'Paused flow run')[0] as HTMLElement;
 
     await type(field(entry, 'Answer for the step it resumes at (optional)'), 'Yes.');
@@ -144,7 +144,7 @@ describe('the needs-you screen', () => {
 
   it('draws every value from the daemon inside a labelled region, with the acts outside it', async () => {
     fakeDaemon(routes([pausedView()], [heldParcelView(), heldFollowView()]));
-    page = await openPage('/portal/#code=c0de');
+    page = await openScreen('/portal/#code=c0de', 'Needs you');
 
     const regions = [...page.container.querySelectorAll('[data-authored]')];
     expect(regions.length).toBe(3);
@@ -167,7 +167,10 @@ describe('the needs-you screen', () => {
   it('polls the two attention routes every five seconds while visible and stops while hidden', async () => {
     const daemon = fakeDaemon(routes([pausedView()]));
     page = await openPage('/portal/#code=c0de');
-    const polls = () => daemon.calls.filter((call) => call.path === '/attention').length;
+    const start = daemon.calls.length;
+    await click(tab(page.container, 'Needs you'));
+    const since = () => daemon.calls.slice(start);
+    const polls = () => since().filter((call) => call.path === '/attention').length;
 
     expect(polls()).toBe(1);
     await wait(4999);
@@ -185,13 +188,13 @@ describe('the needs-you screen', () => {
     expect(polls()).toBe(4);
     await wait(5000);
     expect(polls()).toBe(5);
-    expect(new Set(daemon.calls.map((call) => `${call.method} ${call.path}`))).toEqual(new Set(['POST /portal-sessions', 'GET /attention', 'GET /attention/held']));
+    expect(new Set(since().map((call) => `${call.method} ${call.path}`))).toEqual(new Set(['GET /attention', 'GET /attention/held']));
   });
 
   it('stops polling and says to open the portal again when a poll answers 401', async () => {
     const table = routes([pausedView()]);
     const daemon = fakeDaemon(table);
-    page = await openPage('/portal/#code=c0de');
+    page = await openScreen('/portal/#code=c0de', 'Needs you');
 
     table['GET /attention/held'] = answer(401, { error: 'The call carried no valid daemon token.' });
     await wait(5000);
@@ -205,7 +208,7 @@ describe('the needs-you screen', () => {
 
   it('stops polling and says to open the portal again when an act answers 401', async () => {
     const daemon = fakeDaemon({ ...routes([pausedView()]), [`POST /flow-runs/${First}/resume`]: answer(401, { error: 'Ended.' }) });
-    page = await openPage('/portal/#code=c0de');
+    page = await openScreen('/portal/#code=c0de', 'Needs you');
 
     await click(button(page.container, 'Resume'));
     const made = daemon.calls.length;

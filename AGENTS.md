@@ -109,8 +109,9 @@ code, and `decisions.md` in its worktree carries the binding rules.
 - `tests/Coanda.Tests`: unit tests. No test creates a branch or touches GitHub.
 - `portal/`: the portal's page, a React and TypeScript package with its own `package-lock.json` and an `.npmrc`
   that keeps install scripts off, saves exact versions, and names the public registry. `src/api/daemon.ts` is the
-  only module that calls `fetch`, with one function per daemon route the page calls; `src/ui/` holds the needs-you
-  screen, which draws every string from a daemon answer as plain text inside a labelled region (`Authored.tsx`)
-  kept apart from the act buttons. `scripts/lint.mjs` is the package's own lint, read over the TypeScript compiler's
+  only module that calls `fetch`, with one function per daemon route the page calls; `src/ui/` holds the fleet home
+  the page lands on, a project's screen with its flow runs and each flow run's view (drawn from the list answer), and
+  the needs-you screen, all of which draw every string from a daemon answer as plain text inside a labelled region
+  (`Authored.tsx`) kept apart from the act buttons. `scripts/lint.mjs` is the package's own lint, read over the TypeScript compiler's
   syntax tree, with the supply-chain checks beside it; `scripts/check-dist.mjs` checks the built bundle after
   `vite build`. The three Red Hat font families and their licence are files under `public/fonts/`.

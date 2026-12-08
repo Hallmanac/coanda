@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { answer, fakeDaemon } from '../test/fakeDaemon';
-import { resumeFlowRun, stopFlowRun } from './daemon';
+import { pauseFlowRun, projectPath, resumeFlowRun, showProject, stopFlowRun } from './daemon';
 
 const Guid = '0193a5b2-0000-7000-8000-00000000000F';
 
@@ -10,13 +10,15 @@ describe('an act on a flow run', () => {
   });
 
   it.each(['.', '..', '', '../attention', `${Guid}/..`, ` ${Guid}`, '0193a5b2000070008000000000000001'])(
-    'is refused without a call to the daemon for the id %j, on resume and on stop',
+    'is refused without a call to the daemon for the id %j, on pause, resume, and stop',
     async (flowRunId) => {
       const daemon = fakeDaemon({});
 
+      const paused = await pauseFlowRun({ project: 'coanda', flowRunId }, 'Hold on.');
       const resumed = await resumeFlowRun({ project: 'coanda', flowRunId }, { note: 'Looked at it.' });
       const stopped = await stopFlowRun({ project: 'coanda', flowRunId }, 'Not needed any more.');
 
+      expect(paused.kind).toBe('refused');
       expect(resumed.kind).toBe('refused');
       expect(stopped.kind).toBe('refused');
       expect(daemon.calls).toEqual([]);
@@ -25,15 +27,46 @@ describe('an act on a flow run', () => {
 
   it('reaches its route when the id is a GUID', async () => {
     const daemon = fakeDaemon({
+      [`POST /flow-runs/${Guid}/pause`]: answer(200, {}),
       [`POST /flow-runs/${Guid}/resume`]: answer(200, {}),
       [`POST /flow-runs/${Guid}/stop`]: answer(200, {}),
     });
 
+    expect(await pauseFlowRun({ project: 'coanda', flowRunId: Guid }, 'Hold on.')).toEqual({ kind: 'ok', value: null });
     expect(await resumeFlowRun({ project: 'coanda', flowRunId: Guid }, {})).toEqual({ kind: 'ok', value: null });
     expect(await stopFlowRun({ project: 'coanda', flowRunId: Guid }, 'Not needed any more.')).toEqual({ kind: 'ok', value: null });
     expect(daemon.calls.map((call) => `${call.method} ${call.path}`)).toEqual([
+      `POST /flow-runs/${Guid}/pause`,
       `POST /flow-runs/${Guid}/resume`,
       `POST /flow-runs/${Guid}/stop`,
     ]);
   });
+});
+
+describe('a project\'s path', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['coanda', '/projects/coanda'],
+    ['team a/50% web', '/projects/team%20a/50%25%20web'],
+    ['a/b/c', '/projects/a/b/c'],
+    ["it's (mine)!*", '/projects/it%27s%20%28mine%29%21%2A'],
+    ['dots.in.name', '/projects/dots.in.name'],
+    ['q?x#y', '/projects/q%3Fx%23y'],
+  ])('is written for %j as the daemon writes it: %s', (name, path) => {
+    expect(projectPath(name)).toBe(path);
+  });
+
+  it.each(['', '.', '..', '../status', 'a/../b', 'a//b', '/a', 'a/', 'a/.'])(
+    'is refused for %j, and its read never reaches the daemon',
+    async (name) => {
+      const daemon = fakeDaemon({});
+
+      expect(projectPath(name)).toBeNull();
+      expect((await showProject(name, new AbortController().signal)).kind).toBe('refused');
+      expect(daemon.calls).toEqual([]);
+    },
+  );
 });
