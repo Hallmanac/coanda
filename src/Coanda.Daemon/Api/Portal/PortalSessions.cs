@@ -111,15 +111,25 @@ public sealed class PortalSessions(TimeProvider clock, ILogger<PortalSessions> l
         }
     }
 
-    /// <summary>Ends every live session and gives how many there were.</summary>
-    public int CloseAll()
+    /// <summary>
+    /// Ends every live session and removes every code not yet presented, so none can still be exchanged, and gives how
+    /// many live sessions it ended and how many of the codes it removed were still within their minute. A code already
+    /// presented is kept, so a second presentation of it is still told apart and logged.
+    /// </summary>
+    public PortalClosed CloseAll()
     {
         DateTimeOffset now = clock.GetUtcNow();
         lock (gate)
         {
             int live = sessions.Values.Count(exchangedAt => now - exchangedAt < SessionLifetime);
             sessions.Clear();
-            return live;
+            List<KeyValuePair<string, MintedCode>> pending = [.. codes.Where(c => !c.Value.Presented)];
+            foreach (KeyValuePair<string, MintedCode> code in pending)
+            {
+                codes.Remove(code.Key);
+            }
+
+            return new PortalClosed(live, pending.Count(c => now - c.Value.MintedAt < CodeLifetime));
         }
     }
 
@@ -144,6 +154,9 @@ public sealed class PortalSessions(TimeProvider clock, ILogger<PortalSessions> l
 
     private sealed record MintedCode(DateTimeOffset MintedAt, bool Presented);
 }
+
+/// <summary>What a close ended: the live sessions, and the codes not yet presented that were still within their minute.</summary>
+public sealed record PortalClosed(int Sessions, int Codes);
 
 /// <summary>A portal session as the exchange answers it: the value the page sends in its header, and when it stops being accepted.</summary>
 public sealed record PortalSession(string Session, DateTimeOffset ExpiresAt);

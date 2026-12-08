@@ -20,6 +20,9 @@ public sealed class PortalFiles(string? root)
         ? StringComparison.OrdinalIgnoreCase
         : StringComparison.Ordinal;
 
+    /// <summary>True when the portal's directory is set and exists; the code mint refuses while it is false.</summary>
+    public bool Installed => root is not null && Directory.Exists(root);
+
     public IResult Answer(HttpContext context)
     {
         // The route matches without regard to case and with or without the trailing slash, so only the length is relied on.

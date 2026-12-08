@@ -41,7 +41,7 @@ public sealed class PortalRequestCheckTests
     public async Task A_foreign_or_null_origin_and_any_preflight_are_refused_and_no_answer_carries_a_cross_origin_header()
     {
         using var temp = new TemporaryHome();
-        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, None);
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { PortalPath = PortalCalls.Fixture }, None);
         string own = $"http://127.0.0.1:{daemon.Info.Port}";
 
         foreach (string origin in new[] { "https://attacker.example", "null", $"http://localhost:{daemon.Info.Port}", $"https://127.0.0.1:{daemon.Info.Port}", $"{own}/" })

@@ -11,7 +11,8 @@ namespace Coanda.Cli.Commands;
 /// <summary>
 /// <c>coa portal open</c>: asks the daemon, with the daemon token itself, for a one-time code and opens the default browser
 /// at the portal with the code in the address's fragment, which a browser never sends to any server. The code is printed
-/// nowhere; when the browser does not open, the command is run again.
+/// nowhere; when the browser does not open, the command is run again. When the daemon serves no portal directory, the mint
+/// is refused with the sentence saying the portal is not installed, and no browser is opened.
 /// </summary>
 public sealed class PortalOpenCommand : AsyncCommand
 {
@@ -37,7 +38,10 @@ public sealed class PortalOpenCommand : AsyncCommand
     }
 }
 
-/// <summary><c>coa portal close</c>: ends every live portal session, so each is refused on its next call.</summary>
+/// <summary>
+/// <c>coa portal close</c>: ends every live portal session, so each is refused on its next call, and removes every code not
+/// yet presented, so none can still be exchanged.
+/// </summary>
 public sealed class PortalCloseCommand : AsyncCommand
 {
     protected override async Task<int> ExecuteAsync(CommandContext context, CancellationToken cancellationToken)
@@ -49,12 +53,23 @@ public sealed class PortalCloseCommand : AsyncCommand
     }
 
     public static string Describe(PortalCloseView closed) =>
-        closed.Closed switch
+        (closed.Closed, closed.Withdrawn) switch
         {
-            0 => "No portal session was live; nothing was ended.",
-            1 => "Ended the one live portal session.",
-            int count => $"Ended {count} live portal sessions.",
+            (0, 0) => "No portal session was live and no code was waiting to be exchanged; nothing was ended.",
+            (0, int codes) => $"No portal session was live; removed {Codes(codes)}.",
+            (int sessions, 0) => $"{Sessions(sessions)}.",
+            (int sessions, int codes) => $"{Sessions(sessions)}, and removed {Codes(codes)}.",
         };
+
+    private static string Sessions(int count) =>
+        count == 1
+            ? "Ended the one live portal session"
+            : $"Ended {count} live portal sessions";
+
+    private static string Codes(int count) =>
+        count == 1
+            ? "the one code not yet exchanged, which can no longer open the portal"
+            : $"{count} codes not yet exchanged, none of which can open the portal now";
 }
 
 /// <summary>What opens an address in the owner's default browser; a test substitutes one that records the address.</summary>
