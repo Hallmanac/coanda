@@ -103,7 +103,15 @@ app.Configure(config =>
     config.AddBranch("agent", agent =>
     {
         agent.SetDescription("Agents are configured AI workers that the daemon spawns in an agent step; the modules a project switches on bring them.");
-        agent.AddCommand<AgentListCommand>("list").WithDescription("List the agents that govern a project.").WithExample("agent", "list");
+        agent.AddCommand<AgentListCommand>("list").WithDescription("List the agents that govern a project, with any model overlay this node holds for them.").WithExample("agent", "list");
+        agent.AddBranch("overlay", overlay =>
+        {
+            overlay.SetDescription("A node-local overlay runs one published agent of a project on another model and effort of its vendor on this node alone; it changes no definition and no other node.");
+            overlay.AddCommand<AgentOverlaySetCommand>("set").WithDescription("Run a published agent on another model and effort of its vendor on this node alone.")
+                .WithExample("agent", "overlay", "set", "<agent>", "--model", "<model>", "--effort", "<effort>");
+            overlay.AddCommand<AgentOverlayClearCommand>("clear").WithDescription("Clear this node's overlay of an agent, so its next launch here runs with its published model spec.")
+                .WithExample("agent", "overlay", "clear", "<agent>");
+        });
     });
 
     config.AddBranch("type", type =>

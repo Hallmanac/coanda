@@ -1,7 +1,10 @@
 using Coanda.Core;
+using Coanda.Core.Agents;
+using Coanda.Core.Definitions;
 using Coanda.Core.FlowRuns;
 using Coanda.Core.Flows;
 using Coanda.Core.Registry;
+using Coanda.Daemon.Definitions;
 using Coanda.Daemon.FlowRuns;
 using Coanda.Daemon.SystemSteps;
 using Coanda.Sdk.Contract;
@@ -29,12 +32,29 @@ public static class FlowRunEndpoints
             })
             .Produces<List<FlowRunView>>();
 
-        group.MapGet("/{id:guid}", async (HttpContext context, FlowRunService flowRuns, FlowRunWorkers workers, NodeHome home, Guid id, string project, CancellationToken cancellationToken) =>
+        // The show alone carries, for each agent step launch, the model spec of the agent definition its recorded hash
+        // resolves to on this node, so a launch that ran on another model spec, through a node-local overlay, reads as one.
+        group.MapGet("/{id:guid}", async (HttpContext context, FlowRunService flowRuns, DefinitionService definitions, FlowRunWorkers workers, NodeHome home, Guid id, string project, CancellationToken cancellationToken) =>
             {
-                FlowRun? flowRun = await flowRuns.ShowAsync(RequestPrincipal.PrincipalOf(context), project, id, cancellationToken);
-                return flowRun is null
-                    ? Results.NotFound(new ErrorView($"No flow run {Ids.Short(id)} in project '{project}'."))
-                    : Results.Ok(FlowRunView.From(project.Trim(), flowRun, workers, home));
+                Principal principal = RequestPrincipal.PrincipalOf(context);
+                FlowRun? flowRun = await flowRuns.ShowAsync(principal, project, id, cancellationToken);
+                if (flowRun is null)
+                {
+                    return Results.NotFound(new ErrorView($"No flow run {Ids.Short(id)} in project '{project}'."));
+                }
+
+                Dictionary<string, PublishedModelView> published = new(StringComparer.Ordinal);
+                foreach (string hash in flowRun.Steps.Select(s => s.AgentHash).OfType<string>().Distinct(StringComparer.Ordinal))
+                {
+                    Definition? agent = await definitions.ResolveAgentByHashAsync(principal, project, hash, cancellationToken);
+                    published[hash] = new PublishedModelView(agent is null ? null : AgentDefinition.FromJson(agent.Content).Model);
+                }
+
+                FlowRunView view = FlowRunView.From(project.Trim(), flowRun, workers, home);
+                return Results.Ok(view with
+                {
+                    Steps = [.. view.Steps.Select(s => s.AgentHash is { } hash ? s with { Published = published[hash] } : s)],
+                });
             })
             .Produces<FlowRunView>()
             .Produces<ErrorView>(StatusCodes.Status404NotFound);

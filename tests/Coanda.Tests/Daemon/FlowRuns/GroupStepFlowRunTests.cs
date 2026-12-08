@@ -133,8 +133,9 @@ public sealed class GroupStepFlowRunTests
         Assert.True(group > 0, string.Join('\n', shown));
         Assert.StartsWith($"    {Adversarial}  agent-step reviewer-adversarial  verdict=clean", shown[group + 1], StringComparison.Ordinal);
         Assert.EndsWith("member cost $0.50", shown[group + 1], StringComparison.Ordinal);
-        Assert.StartsWith($"    {Conformance}  agent-step reviewer-conformance  verdict=not-clean", shown[group + 2], StringComparison.Ordinal);
-        Assert.EndsWith("member cost $0.75", shown[group + 2], StringComparison.Ordinal);
+        Assert.Equal($"    model {SoftwareAgents.ReviewerAdversarial.Model}", shown[group + 2]);
+        Assert.StartsWith($"    {Conformance}  agent-step reviewer-conformance  verdict=not-clean", shown[group + 3], StringComparison.Ordinal);
+        Assert.EndsWith("member cost $0.75", shown[group + 3], StringComparison.Ordinal);
 
         await daemon.StopAsync(None);
     }
