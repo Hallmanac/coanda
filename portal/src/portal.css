@@ -1,0 +1,451 @@
+/*
+  The portal's look: the Slipstream pack of prototype v10, its three Red Hat families and its colour tokens, light
+  (Fog) by default and dark (Jet) when the system asks for it. Every font is a file of this package; nothing is loaded
+  from another origin.
+*/
+
+@font-face {
+  font-family: "Red Hat Display";
+  src: url("/fonts/RedHatDisplay-VF.woff2") format("woff2");
+  font-weight: 300 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Red Hat Text";
+  src: url("/fonts/RedHatText-VF.woff2") format("woff2");
+  font-weight: 300 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Red Hat Mono";
+  src: url("/fonts/RedHatMono-VF.woff2") format("woff2");
+  font-weight: 300 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --font-display: "Red Hat Display", system-ui, sans-serif;
+  --font-reading: "Red Hat Text", system-ui, sans-serif;
+  --font-ui: "Red Hat Text", system-ui, sans-serif;
+  --font-mono: "Red Hat Mono", ui-monospace, monospace;
+  --title-weight: 800;
+  --title-tracking: -.02em;
+  --size-ui: 15px;
+  --size-reading: 15.5px;
+  --radius-xs: 6px;
+  --radius-ctl: 12px;
+  --radius-box: 16px;
+  --radius-pill: 999px;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+
+  /* light, Fog */
+  color-scheme: light;
+  --floor-rail: #dfe5e9;
+  --floor-left: #f6f8f9;
+  --floor-ground: #e9edf0;
+  --floor-right: #f6f8f9;
+  --floor-raised: #f6f8f9;
+  --floor-sunk: #e1e7eb;
+  --ink: #102027;
+  --ink-mute: #556770;
+  --line: #d4dce1;
+  --needs: #e8481f;
+  --running: #0f8a6a;
+  --closed: #4f7d6a;
+  --danger: #c22f1f;
+  --accent: #e8481f;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* dark, Jet */
+    color-scheme: dark;
+    --floor-rail: #0a1012;
+    --floor-left: #152024;
+    --floor-ground: #0d1416;
+    --floor-right: #152024;
+    --floor-raised: #1a272c;
+    --floor-sunk: #111b1e;
+    --ink: #e3efee;
+    --ink-mute: #8aa3a3;
+    --line: #22323a;
+    --needs: #ff6b45;
+    --running: #3fd6a8;
+    --closed: #7dbfa4;
+    --danger: #ff7d6b;
+    --accent: #ff6b45;
+  }
+}
+
+/* ===== components: semantic tokens only from here on ===== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--floor-ground);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--size-ui);
+  line-height: 1.45;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  letter-spacing: var(--title-tracking);
+  margin: 0;
+}
+
+.icon {
+  width: 1.1em;
+  height: 1.1em;
+  flex: none;
+  vertical-align: -0.18em;
+}
+
+.page {
+  min-height: 100vh;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 24px;
+  background: var(--floor-rail);
+  border-bottom: 1px solid var(--line);
+}
+
+.bar-mark {
+  color: var(--accent);
+  width: 22px;
+  height: 22px;
+}
+
+.bar-name {
+  font-family: var(--font-display);
+  font-weight: var(--title-weight);
+  letter-spacing: var(--title-tracking);
+  font-size: 18px;
+}
+
+.bar-place {
+  color: var(--ink-mute);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+
+.screen {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 28px 24px 64px;
+}
+
+.screen-head h1 {
+  font-size: 30px;
+  font-weight: var(--title-weight);
+}
+
+.screen-lede {
+  color: var(--ink-mute);
+  font-family: var(--font-reading);
+  font-size: var(--size-reading);
+  margin: 6px 0 0;
+  max-width: 62ch;
+}
+
+.sentence {
+  font-family: var(--font-reading);
+  font-size: 18px;
+  max-width: 56ch;
+  padding: 20px 22px;
+  background: var(--floor-raised);
+  border-radius: var(--radius-box);
+  border-left: 4px solid var(--needs);
+}
+
+.notice {
+  margin: 20px 0 0;
+  padding: 14px 16px;
+  border-radius: var(--radius-ctl);
+  background: var(--floor-raised);
+  border: 1px solid var(--line);
+}
+
+.notice p {
+  margin: 0 0 8px;
+}
+
+.notice-problem {
+  border-color: var(--danger);
+}
+
+.group {
+  margin-top: 32px;
+}
+
+.group h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 19px;
+  font-weight: 750;
+  margin-bottom: 12px;
+}
+
+.count {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--floor-sunk);
+  color: var(--ink-mute);
+}
+
+.empty {
+  color: var(--ink-mute);
+  margin: 0;
+}
+
+.entries {
+  display: grid;
+  gap: 14px;
+}
+
+.entry {
+  background: var(--floor-raised);
+  border-radius: var(--radius-box);
+  padding: 16px 18px 18px;
+  border: 1px solid var(--line);
+}
+
+.entry-paused {
+  border-left: 4px solid var(--needs);
+}
+
+.entry-held {
+  border-left: 4px solid var(--ink-mute);
+}
+
+.entry-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.entry-head h3 {
+  font-size: 16px;
+  font-weight: 750;
+}
+
+.entry-paused .entry-mark {
+  color: var(--needs);
+}
+
+.entry-held .entry-mark {
+  color: var(--ink-mute);
+}
+
+/* The bounded region every string another author wrote is drawn in. */
+.authored {
+  border: 1.5px dashed var(--ink-mute);
+  border-radius: var(--radius-ctl);
+  background: var(--floor-sunk);
+  padding: 10px 14px 12px;
+}
+
+.authored-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  color: var(--ink-mute);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.authored-message {
+  margin: 0;
+  font-family: var(--font-reading);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 0;
+}
+
+.fact {
+  display: contents;
+}
+
+.fact dt {
+  color: var(--ink-mute);
+  font-size: 13px;
+  padding-top: 1px;
+}
+
+.fact dd {
+  margin: 0;
+  font-family: var(--font-reading);
+  font-size: var(--size-reading);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.fact dd.mono {
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+}
+
+.missing {
+  color: var(--ink-mute);
+  font-style: italic;
+}
+
+.acts {
+  display: grid;
+  grid-template-columns: 1fr minmax(220px, 0.7fr);
+  gap: 18px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 720px) {
+  .acts {
+    grid-template-columns: 1fr;
+  }
+}
+
+.act {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.act label {
+  font-size: 13px;
+  color: var(--ink-mute);
+}
+
+.act input,
+.act textarea {
+  width: 100%;
+  font: inherit;
+  color: var(--ink);
+  background: var(--floor-left);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  padding: 7px 10px;
+}
+
+.act input:focus-visible,
+.act textarea:focus-visible,
+.button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.act-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.act-problem {
+  margin: 0;
+  color: var(--danger);
+  font-size: 13.5px;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font: inherit;
+  font-weight: 650;
+  padding: 8px 16px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: filter 160ms var(--ease);
+  margin-top: 4px;
+}
+
+.button:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+.button:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.button-go {
+  background: var(--running);
+  color: var(--floor-raised);
+}
+
+.button-danger {
+  background: var(--danger);
+  color: var(--floor-raised);
+}
+
+.button-danger-quiet {
+  background: transparent;
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.button-quiet {
+  background: transparent;
+  color: var(--ink-mute);
+  border-color: var(--line);
+}
+
+.entry-status {
+  margin: 12px 0 0;
+  font-size: 14px;
+  color: var(--ink-mute);
+}
+
+.entry-done {
+  color: var(--running);
+}
+
+.entry-problem {
+  color: var(--danger);
+}
+
+.entry-refusal .authored {
+  margin-top: 8px;
+}
+
+.entry-note {
+  margin: 12px 0 0;
+  font-size: 13.5px;
+  color: var(--ink-mute);
+}
