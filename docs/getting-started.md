@@ -190,7 +190,7 @@ and the merge is still merged onto.
 
 A rebase that stops on a conflict is aborted, the branch and the remote are left as they were, and
 the merge pauses naming the files that conflict. Resolving a conflict is a code change, so it goes
-through build, whose gates and both reviews run on it. Stop the merge flow run. Add a worktree of
+through build, whose gates and three reviews run on it. Stop the merge flow run. Add a worktree of
 `coanda/<short id>` from the node's clone, which the pause names, at a path of your own outside the
 daemon's work paths; the clone is bare, so this is where you work. There, fetch the primary branch
 and rebase the branch onto it, resolving the conflicts, without pushing. Remove that worktree, and
