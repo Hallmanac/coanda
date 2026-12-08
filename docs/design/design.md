@@ -1580,15 +1580,21 @@ field is required to leave any stage, or names an owning module, is refused, as 
 second field or a field of another kind. The software module's idea and task types each declare a marked
 text field named `brief` (the brief by hand build).
 
-Three rules the core applies to a marked field (designed and not built; the phase 6 row's brief mark
+Four rules the core applies to a marked field (designed and not built; the phase 6 row's brief mark
 build). No required-fields gate requires it: the draft rule above keeps it out of every stage's required
 list, so no parcel waits on a summarizer to leave a stage. The origin, derived, and type sources (section
 9), which render every field a listed parcel holds, leave it out of what they render, so a brief reaches
 another parcel's step through none of them. A step's own `Fields` renders it only when the step's agent is
 confined; for any other agent, the context carries one line in the daemon's words, outside every fence,
-saying the parcel's brief was withheld because the step's agent is not confined. A brief summarizes text
-other authors wrote, and these rules keep it from becoming a path that carries such text into a step with
-write power. They cover what the core can see of a field. It cannot see a summarizing step's recorded
+saying the parcel's brief was withheld because the step's agent is not confined. The parcel record
+(`parcel.md`, section 9), which the daemon writes into every agent step's session and which renders every
+field the parcel's type declares, follows the same rule: it renders the brief only when the step's agent is
+confined, and for any other agent its heading carries, in place of the value and outside every fence, the
+daemon's words saying the brief was withheld because the step's agent is not confined. A brief summarizes text
+other authors wrote, and these rules keep the daemon from putting a brief into the context and the parcel
+record of a step with write power. They do not close the limit section 10 states: a session holding a shell
+and a session token can still ask `coa` for the parcel, brief included, and these rules leave that open.
+They cover what the core can see of a field. It cannot see a summarizing step's recorded
 answer read through a source, so the shipped flows close that path themselves: no shipped step whose agent
 holds any tool other than read and search, or is not confined, names the summarizing step through a step
 source, a named flow step source, or a session source.
@@ -1859,7 +1865,8 @@ holds those copies and nothing else, and it is removed without following a link 
 owner-only, before every spawn. Every read stays inside the step's project. Once the brief mark of section 8
 (parcel content) is built (designed and not built; the phase 6 row of `prototype-plan.md` section 3 builds
 it in its brief mark build), the type, origin, and derived sources leave a field its type marks as the brief
-out of what they render, and a step's own `Fields` renders it only for a confined agent. No source kind reads
+out of what they render, and a step's own `Fields`, like the parcel record (`parcel.md`), renders it only for a
+confined agent. No source kind reads
 a parcel's journal: the journal source is parked (section 8, no step reads the journal). A source that names only a step writes
 and hashes as it did before the other kinds existed. The daemon fences every value it renders into a
 session's files (a parcel's title, each field value, and each earlier step's answer, in prompt.md and
