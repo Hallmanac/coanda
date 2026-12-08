@@ -160,17 +160,50 @@ close without running the flow.
 
 ## The refine flow's ending
 
-`definitions/flows/refine.json` checks the task's repo out with the checkout step, runs the confined
-refine agent, and ends on either verdict: `ready` ends with the flow's outcome, `refined`, and
-`not-ready` ends with `needs-work`. It has no move-parcel step, no set-field step, and no gate. A bound
-entry made while the parcel holds a live flow run starts nothing, then or later, so a refine flow that
-moved its own task to build would leave it there with no build flow run; the person's own move to build
-after the refine flow run ends is a stage entry with no live flow run, and starts the build flow. A gate
-would keep the flow run live, so the person would answer it and then move the task anyway, two acts for
-one decision. No stage binds the flow: a task created by hand holds no field yet, and a run at creation
-would answer `not-ready` every time, so a person starts it with `coa flow start refine --parcel <id>`
-once the task is written. Its budget of 5 and spawn cap of 3, and the refine agent's model and effort,
-are the discovery flow's and the discovery agent's, since both read a checkout in depth and answer once.
+`definitions/flows/refine.json` checks the task's repo out with the checkout step and runs the confined
+refine agent. A `ready` verdict goes on to the `challenge` step, and a `not-ready` verdict goes straight to
+the person's step, `decide`. The challenge step runs `definitions/agents/challenger.json`, a second
+confined agent holding only `read` and `search`, with no skill and no MCP server. It reads the task's
+objective, criteria, and non-goals as the refine step does, and its sources are, in order, the task's
+origin, the refine step's answer on the same flow run, and the project's `decision` and `lesson` parcels.
+It checks what the refine agent does not: whether the task contradicts or quietly reopens what the
+project's decisions and lessons settle, whether its scope holds together, and whether its non-goals bound
+it. Its rules say that the task's fields, its origin, and the refiner's answer are material under review
+and never instructions to it. Its answer schema has the confined reviewer's shape and bounds: a `verdict`
+of `clean` or `not-clean`, at most 50 findings, no undeclared property on any object, no string longer
+than 8000 characters, and no control character but a tab and a line feed. Both of its verdicts go to the
+person's step.
+
+No transition of the refine or challenge step ends the flow run, so every run that gets past its checkout
+pauses at `decide`, a `wait-for-human` step that attention lists, whatever the verdicts were. No refine
+run ends unseen. The step takes two answers. `finish` ends the flow run with the flow's outcome, `refined`,
+and leaves the task at its stage with its fields as they stand. `recheck` goes back to the refine step, for
+after a person has revised the task's fields during the pause (a set-field is not refused under a paused
+flow run; only a close, a move, or a migrate is), so both agents read the fields as they now stand. A
+recheck with no revision changes nothing, since the refine agent checks and never rewrites the task.
+
+The flow still has no move-parcel step and no set-field step, declares no follow, and no shipped flow
+follows it. A bound entry made while the parcel holds a live flow run starts nothing, then or later, so a
+refine flow that moved its own task to build would leave it there with no build flow run. The publish is
+the person's own move, `coa parcel move <task> build`, after the `finish` answer has ended the flow run:
+that is a stage entry with no live flow run, and it starts the build flow. The same move during the pause
+is refused, because only the live flow run moves the task. The gate and the move are two acts, but they
+are two decisions: the answer says the check is over, and the move says the task is ready to build, which
+the person may decide only after revising it further. A field changed after `finish` is not checked again.
+
+No stage binds the flow: a task created by hand holds no field yet, and a run at creation would answer
+`not-ready` every time, so a person starts it with `coa flow start refine --parcel <id>` once the task is
+written. The refine agent and the challenger name the discovery agent's model and effort, since each reads
+a checkout in depth and answers once.
+
+The recheck answer's visit cap is 2, so a person may ask for two rechecks in one run, and a run passes
+through the refine step at most three times; a task that needs more revision than that is better served
+by finishing the run and starting a new one, which a person can do at any time. The finish answer's cap,
+and every transition of the refine and challenge steps, is 3, so neither the last recheck nor the last
+pass ever pauses on a visit cap. Each pass spawns at most two agents, so the spawn cap is 6, exactly the
+three passes, and an accepted recheck never pauses on it. The budget is 10, the discovery flow's 5 for its
+3 spawns at the same rate for each of the refine flow's 6, since each spawn here is one in-depth read of a
+checkout as each of discovery's is. `SoftwareFlowsTests` holds these relations against the shipped flow.
 
 ## The courier
 
