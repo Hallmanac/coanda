@@ -2,6 +2,7 @@ using System.Text.Json;
 using Coanda.Core.Agents;
 using Coanda.Core.Definitions;
 using Coanda.Core.Parcels;
+using Coanda.Daemon.Executors;
 using Coanda.Daemon.Executors.ClaudeCode;
 using Coanda.Daemon.SystemSteps;
 
@@ -127,6 +128,25 @@ public sealed class SoftwareAgentsTests
     public void The_challenger_names_the_model_and_effort_the_refine_agent_names()
     {
         Assert.Equal(SoftwareAgents.Refine.Model, SoftwareAgents.Challenger.Model);
+    }
+
+    [Fact]
+    public void The_challenger_answers_not_clean_and_names_the_cut_on_a_context_its_cap_cut()
+    {
+        string rules = SoftwareAgents.Challenger.Persona.Rules;
+
+        Assert.Contains(
+            "When your context ends with a line beginning \"Cut:\", the line the context assembler writes for a context its cap cut, name the cut in your summary and answer \"not-clean\", because the cap keeps the start of the context and the project's decisions and lessons are listed last",
+            rules,
+            StringComparison.Ordinal);
+
+        // the label the sentence quotes is the one the closing line of a cut context begins with
+        Assert.StartsWith("Cut:", ContextAssembler.CutLine(1, 1), StringComparison.Ordinal);
+        Assert.Equal("Cut", ContextAssembler.CutLabel);
+
+        // as main first shipped it, before its rules named a cut context
+        Assert.Equal("d17159abe907f76d", PreviousAgents.ChallengerBeforeCut.Hash);
+        Assert.DoesNotContain("Cut:", PreviousAgents.ChallengerBeforeCut.Persona.Rules, StringComparison.Ordinal);
     }
 
     [Fact]

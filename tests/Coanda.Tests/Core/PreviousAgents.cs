@@ -254,4 +254,26 @@ public static class PreviousAgents
             };
         }
     }
+
+    /// <summary>The sentence the challenger's rules gained, before the project record, for a context the cap cut.</summary>
+    public const string ChallengerCutRule =
+        "When your context ends with a line beginning \"Cut:\", the line the context assembler writes for a context its cap cut, name the cut in your summary and answer \"not-clean\", because the cap keeps the start of the context and the project's decisions and lessons are listed last, so a decision or lesson the task contradicts may be among what was left out. ";
+
+    /// <summary>The challenger as main first shipped it, before its rules said what a context the cap cut asks of it.</summary>
+    public static AgentDefinition ChallengerBeforeCut
+    {
+        get
+        {
+            AgentDefinition shipped = SoftwareAgents.Challenger;
+            if (!shipped.Persona.Rules.Contains(ChallengerCutRule, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("The challenger's rules do not say what a cut context asks of it.");
+            }
+
+            return shipped with
+            {
+                Persona = shipped.Persona with { Rules = shipped.Persona.Rules.Replace(ChallengerCutRule, string.Empty, StringComparison.Ordinal) },
+            };
+        }
+    }
 }
