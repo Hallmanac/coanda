@@ -12,13 +12,11 @@ public sealed class PortalEndToEndTests
 {
     private static readonly CancellationToken None = CancellationToken.None;
 
-    private static string Fixture => Path.Combine(AppContext.BaseDirectory, "Daemon", "Portal", "Fixture");
-
     [Fact]
     public async Task Coa_portal_open_hands_the_browser_the_page_with_a_code_in_the_fragment_alone()
     {
         using var temp = new TemporaryHome();
-        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { PortalPath = Fixture }, None);
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { PortalPath = PortalCalls.Fixture }, None);
         using var client = new DaemonClient(temp.Home, sessionToken: null);
         var browser = new RecordingBrowser();
 
@@ -44,12 +42,12 @@ public sealed class PortalEndToEndTests
     public async Task A_browser_fetches_the_fixture_page_exchanges_the_code_coa_mints_reads_attention_and_is_refused_status()
     {
         using var temp = new TemporaryHome();
-        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { PortalPath = Fixture }, None);
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { PortalPath = PortalCalls.Fixture }, None);
         string own = $"http://127.0.0.1:{daemon.Info.Port}";
 
         using HttpResponseMessage page = await PortalCalls.SendAsync(daemon, HttpMethod.Get, "/portal/", null);
         Assert.Equal(HttpStatusCode.OK, page.StatusCode);
-        Assert.Equal(await File.ReadAllTextAsync(Path.Combine(Fixture, "index.html"), None), await page.Content.ReadAsStringAsync(None));
+        Assert.Equal(await File.ReadAllTextAsync(Path.Combine(PortalCalls.Fixture, "index.html"), None), await page.Content.ReadAsStringAsync(None));
         PortalFilesTests.AssertPortalHeaders(page);
 
         using HttpResponseMessage style = await PortalCalls.SendAsync(daemon, HttpMethod.Get, "/portal/style.css", null);

@@ -17,6 +17,9 @@ internal static partial class PortalCalls
 {
     private static readonly CancellationToken None = CancellationToken.None;
 
+    /// <summary>The portal directory a test serves, since the daemon mints no code while it serves none.</summary>
+    public static string Fixture => Path.Combine(AppContext.BaseDirectory, "Daemon", "Portal", "Fixture");
+
     public static HttpClient Http(RunningDaemon daemon) => new() { BaseAddress = new Uri(daemon.Info.BaseAddress) };
 
     /// <summary>Sends <paramref name="method"/> to <paramref name="path"/> presenting <paramref name="token"/> in the token header, or no credential when it is null.</summary>

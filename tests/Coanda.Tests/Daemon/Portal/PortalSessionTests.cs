@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Coanda.Cli;
+using Coanda.Cli.Commands;
 using Coanda.Core;
 using Coanda.Core.FlowRuns.Events;
 using Coanda.Core.Flows;
@@ -36,7 +37,7 @@ public sealed partial class PortalSessionTests
         using var temp = new TemporaryHome();
         var clock = new PortalClock();
         var log = new RecordingLogger();
-        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { PortalClock = clock, LoggerProvider = log }, None);
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { PortalPath = PortalCalls.Fixture, PortalClock = clock, LoggerProvider = log }, None);
 
         string code = await PortalCalls.MintAsync(daemon);
         Assert.Matches("^[0-9a-f]{32}$", code);
@@ -88,7 +89,7 @@ public sealed partial class PortalSessionTests
     {
         using var temp = new TemporaryHome();
         var clock = new PortalClock();
-        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { PortalClock = clock }, None);
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { PortalPath = PortalCalls.Fixture, PortalClock = clock }, None);
         string session = await PortalCalls.SessionAsync(daemon);
 
         foreach (TimeSpan step in new[] { TimeSpan.FromHours(6), TimeSpan.FromHours(5), TimeSpan.FromMinutes(59) })
@@ -108,14 +109,14 @@ public sealed partial class PortalSessionTests
     {
         using var temp = new TemporaryHome();
         string before;
-        await using (RunningDaemon first = await Daemons.StartAsync(temp.Home, None))
+        await using (RunningDaemon first = await Daemons.StartAsync(temp.Home, new DaemonOptions { PortalPath = PortalCalls.Fixture }, None))
         {
             before = await PortalCalls.SessionAsync(first);
             Assert.Equal(HttpStatusCode.OK, await StatusAsync(first, before, HttpMethod.Get, "/attention"));
             await first.StopAsync(None);
         }
 
-        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, None);
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { PortalPath = PortalCalls.Fixture }, None);
         Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(daemon, before, HttpMethod.Get, "/attention"));
 
         string one = await PortalCalls.SessionAsync(daemon);
@@ -136,11 +137,129 @@ public sealed partial class PortalSessionTests
     }
 
     [Fact]
-    public async Task The_mint_and_the_close_answer_only_the_daemon_token_itself_never_an_agent_session_a_module_or_a_portal_session()
+    public async Task Close_removes_every_code_not_yet_presented_so_its_exchange_is_refused_and_keeps_a_presented_one()
+    {
+        using var temp = new TemporaryHome();
+        var log = new RecordingLogger();
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { PortalPath = PortalCalls.Fixture, LoggerProvider = log }, None);
+        using var client = new DaemonClient(temp.Home, sessionToken: null);
+
+        // A code minted and never presented is removed by the close, and the close says so.
+        string pending = await PortalCalls.MintAsync(daemon);
+        PortalCloseView closed = await client.PostAsync<PortalCloseView>(PortalEndpoints.ClosePath, new { }, None);
+        Assert.Equal(new PortalCloseView(0, 1), closed);
+        Assert.Equal(
+            "No portal session was live; removed the one code not yet exchanged, which can no longer open the portal.",
+            PortalCloseCommand.Describe(closed));
+
+        using (HttpResponseMessage refused = await PortalCalls.ExchangeAsync(daemon, pending))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+            ErrorView? error = await refused.Content.ReadFromJsonAsync<ErrorView>(None);
+            Assert.Equal(PortalEndpoints.ExchangeRefused, error?.Error);
+            Assert.Contains("coa portal close", error?.Error, StringComparison.Ordinal);
+        }
+
+        Assert.DoesNotContain(log.Entries, e => e.Message.Contains("second time", StringComparison.Ordinal));
+
+        // A code already presented is kept, so presenting it again after the close is still told apart and logged.
+        string presented = await PortalCalls.MintAsync(daemon);
+        using (HttpResponseMessage exchanged = await PortalCalls.ExchangeAsync(daemon, presented))
+        {
+            Assert.Equal(HttpStatusCode.OK, exchanged.StatusCode);
+        }
+
+        string waiting = await PortalCalls.MintAsync(daemon);
+        closed = await client.PostAsync<PortalCloseView>(PortalEndpoints.ClosePath, new { }, None);
+        Assert.Equal(new PortalCloseView(1, 1), closed);
+        Assert.Equal(
+            "Ended the one live portal session, and removed the one code not yet exchanged, which can no longer open the portal.",
+            PortalCloseCommand.Describe(closed));
+
+        using (HttpResponseMessage again = await PortalCalls.ExchangeAsync(daemon, presented))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, again.StatusCode);
+        }
+
+        Assert.Single(log.Entries, e => e.Message.Contains("second time", StringComparison.Ordinal));
+        using (HttpResponseMessage removed = await PortalCalls.ExchangeAsync(daemon, waiting))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, removed.StatusCode);
+        }
+
+        Assert.Single(log.Entries, e => e.Message.Contains("second time", StringComparison.Ordinal));
+        Assert.Equal(new PortalCloseView(0, 0), await client.PostAsync<PortalCloseView>(PortalEndpoints.ClosePath, new { }, None));
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public void Close_says_what_it_ended_and_what_it_removed()
+    {
+        Assert.Equal("No portal session was live and no code was waiting to be exchanged; nothing was ended.", PortalCloseCommand.Describe(new PortalCloseView(0, 0)));
+        Assert.Equal("Ended 2 live portal sessions.", PortalCloseCommand.Describe(new PortalCloseView(2, 0)));
+        Assert.Equal("No portal session was live; removed 3 codes not yet exchanged, none of which can open the portal now.", PortalCloseCommand.Describe(new PortalCloseView(0, 3)));
+        Assert.Equal("Ended 2 live portal sessions, and removed 3 codes not yet exchanged, none of which can open the portal now.", PortalCloseCommand.Describe(new PortalCloseView(2, 3)));
+    }
+
+    [Fact]
+    public async Task With_no_portal_directory_the_mint_refuses_after_the_token_check_and_coa_portal_open_launches_no_browser()
     {
         using var temp = new TemporaryHome();
         var executor = new GatedExecutor(new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>> { ["build"] = [Scripts.Answer("done", 1)] }));
         await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
+        string agentSession = await AgentSessionTokenAsync(daemon, temp.Home, executor);
+        string module = await daemon.Services.GetRequiredService<ModuleTokens>().MintAsync(SoftwareSteps.Module, None);
+
+        // The token check comes first: a caller without the daemon token is refused as before, and learns nothing of the install.
+        foreach (string token in new[] { agentSession, module })
+        {
+            using HttpResponseMessage refused = await PortalCalls.SendAsync(daemon, HttpMethod.Post, PortalEndpoints.CodePath, token, new { });
+            Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+            Assert.DoesNotContain(PortalFiles.NotInstalled, await refused.Content.ReadAsStringAsync(None), StringComparison.Ordinal);
+        }
+
+        using (HttpResponseMessage minted = await PortalCalls.SendAsync(daemon, HttpMethod.Post, PortalEndpoints.CodePath, daemon.Info.Token, new { }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, minted.StatusCode);
+            string body = await minted.Content.ReadAsStringAsync(None);
+            Assert.Equal(PortalFiles.NotInstalled, JsonSerializer.Deserialize<ErrorView>(body, JsonSerializerOptions.Web)?.Error);
+            Assert.DoesNotContain("\"code\"", body, StringComparison.Ordinal);
+        }
+
+        using var client = new DaemonClient(temp.Home, sessionToken: null);
+        var browser = new RecordingBrowser();
+        DomainException refusal = await Assert.ThrowsAsync<DomainException>(() => PortalOpenCommand.OpenAsync(client, browser, None));
+        Assert.Equal(PortalFiles.NotInstalled, refusal.Message);
+        Assert.Empty(browser.Opened);
+
+        // Nothing was minted, so a close finds no code to remove.
+        Assert.Equal(new PortalCloseView(0, 0), await client.PostAsync<PortalCloseView>(PortalEndpoints.ClosePath, new { }, None));
+        executor.Open();
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task With_a_portal_directory_that_does_not_exist_coa_portal_open_is_refused_and_launches_no_browser()
+    {
+        using var temp = new TemporaryHome();
+        string missing = Path.Combine(temp.Home.Path, "no-portal-here");
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { PortalPath = missing }, None);
+        using var client = new DaemonClient(temp.Home, sessionToken: null);
+        var browser = new RecordingBrowser();
+
+        DomainException refusal = await Assert.ThrowsAsync<DomainException>(() => PortalOpenCommand.OpenAsync(client, browser, None));
+
+        Assert.Equal(PortalFiles.NotInstalled, refusal.Message);
+        Assert.Empty(browser.Opened);
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task The_mint_and_the_close_answer_only_the_daemon_token_itself_never_an_agent_session_a_module_or_a_portal_session()
+    {
+        using var temp = new TemporaryHome();
+        var executor = new GatedExecutor(new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>> { ["build"] = [Scripts.Answer("done", 1)] }));
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { PortalPath = PortalCalls.Fixture, Executor = executor }, None);
         string agentSession = await AgentSessionTokenAsync(daemon, temp.Home, executor);
         string module = await daemon.Services.GetRequiredService<ModuleTokens>().MintAsync(SoftwareSteps.Module, None);
         string portal = await PortalCalls.SessionAsync(daemon);
@@ -170,7 +289,7 @@ public sealed partial class PortalSessionTests
     public async Task A_session_is_read_only_from_the_token_header_never_a_query_a_cookie_or_a_body_and_no_answer_sets_a_cookie()
     {
         using var temp = new TemporaryHome();
-        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { PortalPath = Path.Combine(AppContext.BaseDirectory, "Daemon", "Portal", "Fixture") }, None);
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { PortalPath = PortalCalls.Fixture }, None);
         string session = await PortalCalls.SessionAsync(daemon);
         string header = Uri.EscapeDataString(DaemonHost.TokenHeader);
 
@@ -202,7 +321,7 @@ public sealed partial class PortalSessionTests
     public async Task A_session_reaches_only_its_allowlist_and_every_answer_to_it_is_never_cached()
     {
         using var temp = new TemporaryHome();
-        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, None);
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { PortalPath = PortalCalls.Fixture }, None);
         await RegisteredProjects.AddAsync(daemon, Project, None);
         string session = await PortalCalls.SessionAsync(daemon);
         Guid id = Ids.New();
@@ -258,7 +377,7 @@ public sealed partial class PortalSessionTests
     {
         using var temp = new TemporaryHome();
         var log = new RecordingLogger();
-        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { LoggerProvider = log }, None);
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { PortalPath = PortalCalls.Fixture, LoggerProvider = log }, None);
         await RegisteredProjects.AddAsync(daemon, Project, None);
         string ownerId = daemon.Services.GetRequiredService<NodeOwner>().Id;
         using var shell = new DaemonClient(temp.Home, sessionToken: null);
@@ -317,7 +436,7 @@ public sealed partial class PortalSessionTests
         using var temp = new TemporaryHome();
         var log = new RecordingLogger();
         List<string> secrets = [];
-        await using (RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { LoggerProvider = log }, None))
+        await using (RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { PortalPath = PortalCalls.Fixture, LoggerProvider = log }, None))
         {
             await RegisteredProjects.AddAsync(daemon, Project, None);
             string code = await PortalCalls.MintAsync(daemon);
