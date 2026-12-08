@@ -9,6 +9,7 @@ using Coanda.Daemon.Attention;
 using Coanda.Daemon.Executors;
 using Coanda.Daemon.FlowRuns;
 using Coanda.Daemon.Parcels;
+using Coanda.Daemon.Projects;
 using Coanda.Daemon.SystemSteps;
 using Coanda.Daemon.Windows;
 using Coanda.Modules.Software;
@@ -49,6 +50,7 @@ public sealed class FlowSystemStepsTests : IAsyncLifetime
         core = new FlowSystemSteps(FlowSystemSteps.Core(
             parcels,
             new FlowRunService(node.Store, clock),
+            node.Services.GetRequiredService<ProjectService>(),
             new WindowService(node.Store, clock),
             new AttentionService(node.Store),
             new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>()),

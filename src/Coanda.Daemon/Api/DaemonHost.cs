@@ -186,6 +186,7 @@ public sealed class DaemonHost
                     // The registered flow run service takes the advancer, which takes these steps, so the
                     // derive-parcels step reads flow runs through one of its own with no advancer.
                     new FlowRunService(services.GetRequiredService<IDocumentStore>(), services.GetRequiredService<TimeProvider>()),
+                    services.GetRequiredService<ProjectService>(),
                     services.GetRequiredService<WindowService>(),
                     services.GetRequiredService<AttentionService>(),
                     services.GetRequiredService<IAgentExecutor>(),

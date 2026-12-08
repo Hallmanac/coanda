@@ -13,6 +13,7 @@ using Coanda.Daemon.Api.Endpoints;
 using Coanda.Daemon.Executors;
 using Coanda.Daemon.FlowRuns;
 using Coanda.Daemon.Parcels;
+using Coanda.Daemon.Projects;
 using Coanda.Daemon.SystemSteps;
 using Coanda.Daemon.Triggers;
 using Fisher;
@@ -299,6 +300,164 @@ public sealed class DeriveParcelsFlowRunTests
         Assert.Single(CourierParcels.Without(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None)));
 
         await daemon.StopAsync(None);
+    }
+
+    /// <summary>The remotes of a project holding two repositories, named <c>api</c> and <c>web</c>.</summary>
+    private static readonly string[] TwoRepos = ["https://github.com/example/api.git", "https://github.com/example/web.git"];
+
+    /// <summary>A type the flow runs on that may derive the software module's task, whose tag field is <c>repos</c>.</summary>
+    private static readonly ParcelType Carrier = Source with { Name = "carrier", Derives = ["task"] };
+
+    [Fact]
+    public async Task A_derived_task_holds_the_repository_its_entry_names_set_by_the_derive_principal_in_the_save_that_creates_it()
+    {
+        const string brief = """ "fields":{"objective":{"text":"Do the work."}}""";
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await StartAsync(
+            temp,
+            Listing(
+                $$"""{"type":"task","title":"Api",{{brief}},"repos":["api"]}""",
+                $$"""{"type":"task","title":"Web","repos":["web"],"blockedBy":[1]}""",
+                $$"""{"type":"task","title":"Unnamed",{{brief}}}""",
+                $$"""{"type":"task","title":"Empty","repos":[]}"""),
+            remotes: TwoRepos);
+        using var client = new DaemonClient(temp.Home);
+        await Publishing.TypeAsync(daemon, Project, Carrier);
+        Flow flow = Split(Flow.End) with { Accepts = [Carrier.Name] };
+        (ParcelView source, Guid flowRunId) = await StartedAsync(daemon, client, flow, Carrier);
+
+        FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
+
+        IReadOnlyList<Guid> ids = ParcelIdsOf(ended.Steps[^1].Result);
+        ParcelService parcels = daemon.Services.GetRequiredService<ParcelService>();
+        IReadOnlyList<Parcel> derived = await ShowAllAsync(parcels, ids);
+        Assert.Equal(["api"], derived[0].Fields["repos"].Items);
+        Assert.Equal(["web"], derived[1].Fields["repos"].Items);
+        // an entry naming no repository derives a task naming none, in a project with several repositories too
+        Assert.False(derived[2].Fields.ContainsKey("repos"));
+        Assert.False(derived[3].Fields.ContainsKey("repos"));
+        Assert.Empty(derived[3].Fields);
+
+        // The creation, the derived-from relation, any blocked-by, any other value, and then the repository start each stream, in one save.
+        IReadOnlyList<long> versions = await StreamVersionsAsync(daemon, ids);
+        Assert.Equal([4L, 4L, 3L, 2L], versions);
+        string deriver = DeriveParcelsSystemStep.PrincipalFor(flowRunId).Id;
+        await using (IQuerySession session = daemon.Services.GetRequiredService<IDocumentStore>().QuerySession(Project))
+        {
+            IReadOnlyList<IEvent> api = await session.Events.FetchStreamAsync(ids[0], token: None);
+            Assert.Equal(
+                [typeof(ParcelCreated), typeof(ParcelRelationRecorded), typeof(ParcelFieldSet), typeof(ParcelFieldSet)],
+                api.Select(e => e.EventType));
+            Assert.Single(api.Select(e => e.Timestamp).Distinct());
+            var tagged = (ParcelFieldSet)api[3].Data;
+            Assert.Equal("repos", tagged.Field);
+            Assert.Equal(["api"], tagged.Value.Items);
+            Assert.Equal(deriver, tagged.SetBy);
+            Assert.Equal("objective", ((ParcelFieldSet)api[2].Data).Field);
+
+            IReadOnlyList<IEvent> web = await session.Events.FetchStreamAsync(ids[1], token: None);
+            Assert.Equal(
+                [typeof(ParcelCreated), typeof(ParcelRelationRecorded), typeof(ParcelRelationRecorded), typeof(ParcelFieldSet)],
+                web.Select(e => e.EventType));
+            Assert.Equal(deriver, ((ParcelFieldSet)web[3].Data).SetBy);
+        }
+
+        // Nothing of the answer enters the principal's id or an origin, the repository names included.
+        Assert.All(derived, parcel => Assert.Equal(deriver, parcel.CreatedBy));
+        Assert.Equal([.. Enumerable.Range(1, 4).Select(n => DeriveParcelsSystemStep.OriginOf(flowRunId, "plan", 1, n))], derived.Select(p => p.Origin));
+
+        // The same dispatch sent again, as a daemon restart sends it, reuses the parcels and sets no repository again.
+        FlowRun flowRun = await FlowRunsOf(daemon).ShowAsync(Principal.LocalOwner, Project, flowRunId, None) ?? throw new InvalidOperationException("No flow run.");
+        SystemStepAnswer redone = await DeriveAgainAsync(daemon, temp, flow, source.Id, flowRunId, flowRun.Steps[^1].DispatchId ?? throw new InvalidOperationException("No dispatch id."));
+        Assert.Equal(ids, ParcelIdsOf(Assert.IsType<SystemStepAnswer.Done>(redone).Result));
+        Assert.Equal(versions, await StreamVersionsAsync(daemon, ids));
+
+        await daemon.StopAsync(None);
+    }
+
+    /// <summary>The reason's closing words naming the two-repository project's repositories.</summary>
+    private const string HoldsTwo = "project 'alpha' holds the repositories 'api', 'web'.";
+
+    /// <summary>Every <c>repos</c> member the derive step refuses in the two-repository project, on the second entry, and why.</summary>
+    public static TheoryData<string, string> RefusedRepos() => new()
+    {
+        { "null", $"has a 'repos' member that is not an array of repository names; {HoldsTwo}" },
+        { "\"api\"", $"has a 'repos' member that is not an array of repository names; {HoldsTwo}" },
+        { "{\"items\":[\"api\"]}", $"has a 'repos' member that is not an array of repository names; {HoldsTwo}" },
+        { "[1]", $"has a 'repos' member that is not an array of repository names; {HoldsTwo}" },
+        { "[\"api\",null]", $"has a 'repos' member that is not an array of repository names; {HoldsTwo}" },
+        { "[\"API\"]", $"names 'API' in its 'repos', which is not exactly the name of one of the project's repositories; {HoldsTwo}" },
+        { "[\" api\"]", $"names ' api' in its 'repos', which is not exactly the name of one of the project's repositories; {HoldsTwo}" },
+        { "[\"api \"]", $"names 'api ' in its 'repos', which is not exactly the name of one of the project's repositories; {HoldsTwo}" },
+        { "[\"example/api\"]", $"names 'example/api' in its 'repos', which is not exactly the name of one of the project's repositories; {HoldsTwo}" },
+        { "[\"../api\"]", $"names '../api' in its 'repos', which is not exactly the name of one of the project's repositories; {HoldsTwo}" },
+        { "[\"\"]", $"names '' in its 'repos', which is not exactly the name of one of the project's repositories; {HoldsTwo}" },
+        { "[\"mobile\"]", $"names 'mobile' in its 'repos', which is not exactly the name of one of the project's repositories; {HoldsTwo}" },
+        { "[\"web\",\"web\"]", $"names the repository 'web' more than once in its 'repos'; {HoldsTwo}" },
+    };
+
+    [Theory]
+    [MemberData(nameof(RefusedRepos))]
+    public async Task A_list_whose_entry_names_its_repositories_wrongly_answers_failed_naming_the_entry_and_the_projects_repositories_and_creates_nothing(
+        string repos, string refusal)
+    {
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await StartAsync(
+            temp,
+            Listing("""{"type":"task","title":"Fine","repos":["api"]}""", $$"""{"type":"task","title":"Wrong","repos":{{repos}}}"""),
+            remotes: TwoRepos);
+        using var client = new DaemonClient(temp.Home);
+        await Publishing.TypeAsync(daemon, Project, Carrier);
+
+        await AssertFailsAsync(daemon, client, Carrier, $"entry 2 of the answer of step 'plan' {refusal}");
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task An_entry_naming_a_repository_in_a_project_that_holds_none_answers_failed_saying_it_holds_none_and_creates_nothing()
+    {
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await StartAsync(temp, Listing("""{"type":"task","title":"Nowhere","repos":["repo"]}"""), remotes: []);
+        using var client = new DaemonClient(temp.Home);
+        await Publishing.TypeAsync(daemon, Project, Carrier);
+
+        await AssertFailsAsync(
+            daemon, client, Carrier,
+            "entry 1 of the answer of step 'plan' names 'repo' in its 'repos', which is not exactly the name of one of the project's repositories; project 'alpha' holds no repository.");
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task An_entry_naming_a_repository_for_a_type_that_marks_no_tag_field_answers_failed_and_creates_nothing()
+    {
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await StartAsync(temp, Listing("""{"type":"piece","title":"Untagged","repos":["repo"]}"""));
+        using var client = new DaemonClient(temp.Home);
+
+        await AssertFailsAsync(
+            daemon, client, Source,
+            "entry 1 of the answer of step 'plan' names a repository in its 'repos', and its type 'piece' marks no tag field to hold one; project 'alpha' holds the repositories 'repo'.");
+
+        await daemon.StopAsync(None);
+    }
+
+    /// <summary>
+    /// Starts a flow routing <c>failed</c> on a parcel of <paramref name="type"/> and asserts the derive step answered failed with
+    /// <paramref name="refusal"/> as its reason, leaving the flow run's parcel the only one in the project.
+    /// </summary>
+    private static async Task AssertFailsAsync(RunningDaemon daemon, DaemonClient client, ParcelType type, string refusal)
+    {
+        (_, Guid flowRunId) = await StartedAsync(daemon, client, RoutingFailed(Split(Flow.End)) with { Accepts = [type.Name] }, type);
+
+        FlowRunView paused = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "paused");
+
+        Assert.Equal(["plan", "derive"], paused.Steps.Select(s => s.Step));
+        JsonElement result = paused.Steps[^1].Result ?? throw new InvalidOperationException("The derive step recorded no result.");
+        Assert.Equal(SystemStepAnswer.FailedVerdict, result.GetProperty(SystemStepAnswer.Verdict).GetString());
+        Assert.Equal($"Step 'derive' could not derive parcels: {refusal}", result.GetProperty("reason").GetString());
+        Assert.Single(CourierParcels.Without(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None)));
     }
 
     [Fact]
@@ -854,14 +1013,26 @@ public sealed class DeriveParcelsFlowRunTests
     }
 
     /// <summary>A daemon whose 'build' agent answers <paramref name="answer"/> on each of its first <paramref name="spawns"/> spawns.</summary>
-    private static async Task<RunningDaemon> StartAsync(TemporaryHome temp, string? answer = null, int spawns = 1)
+    /// <remarks>
+    /// The project is registered with <paramref name="remotes"/> when they are given, and with the one repository
+    /// <see cref="RegisteredProjects.Repo"/> otherwise.
+    /// </remarks>
+    private static async Task<RunningDaemon> StartAsync(TemporaryHome temp, string? answer = null, int spawns = 1, IReadOnlyList<string>? remotes = null)
     {
         var executor = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
         {
             ["build"] = [.. Enumerable.Range(1, spawns).Select(n => new ScriptEntry(answer ?? PlanAnswer, $"/transcripts/{n}.jsonl", Scripts.Usage(1)))],
         });
         RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
-        await RegisteredProjects.AddAsync(daemon, Project, None);
+        if (remotes is null)
+        {
+            await RegisteredProjects.AddAsync(daemon, Project, None);
+        }
+        else
+        {
+            await daemon.Services.GetRequiredService<ProjectService>().AddAsync(Principal.LocalOwner, Project, remotes, [], None);
+        }
+
         await Publishing.TypeAsync(daemon, Project, Piece);
         await Publishing.TypeAsync(daemon, Project, Source);
         await Publishing.TypeAsync(daemon, Project, Haunted);

@@ -58,14 +58,33 @@ public sealed class ParcelService(IDocumentStore store, TimeProvider clock, Gate
     /// (<see cref="ParcelDecider.RequireMaySetField"/>, <see cref="ParcelDecider.SetField"/>); a relation or a value
     /// refused creates no parcel.
     /// </summary>
+    public Task<Parcel> AddAsync(
+        Principal principal, string project, string typeName, string title, string? stage, string? origin, DerivedFrom? derivedFrom,
+        IReadOnlyList<(string Field, FieldValue Value)> fields, IReadOnlyList<Guid> blockedBy, CancellationToken cancellationToken) =>
+        AddAsync(principal, project, typeName, title, stage, origin, derivedFrom, fields, blockedBy, repos: [], cancellationToken);
+
+    /// <summary>
+    /// Creates a parcel as <see cref="AddAsync(Principal, string, string, string, string?, string?, DerivedFrom?, IReadOnlyList{ValueTuple{string, FieldValue}}, IReadOnlyList{Guid}, CancellationToken)"/>
+    /// does, and, when <paramref name="repos"/> names any repository, one more field-set after the other values, setting the
+    /// type's tag field (<see cref="ParcelType.TagField"/>) to those names, in the same save. This is the derive-parcels
+    /// step's path for a derived task's repository, and the one way past the set-field rule's refusal of a field a module
+    /// owns (<see cref="ParcelDecider.RequireMaySetField"/>), which <paramref name="fields"/> stays held to: the tag is
+    /// set by <paramref name="principal"/> whoever owns it, but only to names that are each exactly one of the project's
+    /// repository names, compared ordinally, and none named twice, on a type that marks a tag field. The value is
+    /// otherwise held to the rules any value is (<see cref="ParcelDecider.SetField"/>). A name refused creates no parcel.
+    /// </summary>
     public async Task<Parcel> AddAsync(
         Principal principal, string project, string typeName, string title, string? stage, string? origin, DerivedFrom? derivedFrom,
-        IReadOnlyList<(string Field, FieldValue Value)> fields, IReadOnlyList<Guid> blockedBy, CancellationToken cancellationToken)
+        IReadOnlyList<(string Field, FieldValue Value)> fields, IReadOnlyList<Guid> blockedBy, IReadOnlyList<string> repos,
+        CancellationToken cancellationToken)
     {
         CommandRegistry.Require("parcel.add", principal);
         string tenant = Tenants.RequireProject(project);
-        await RequireRegisteredAsync(tenant, cancellationToken);
+        Project registered = await RequireRegisteredAsync(tenant, cancellationToken);
         ParcelType type = await RequireTypeAsync(tenant, typeName, cancellationToken);
+        FieldDeclaration? tag = repos.Count == 0
+            ? null
+            : RequireTag(type, registered, repos);
         DateTimeOffset now = clock.GetUtcNow();
         ParcelCreated created = ParcelDecider.Create(type, gates, tenant, title, stage, principal.Id, now, origin);
         Parcel parcel = Parcel.Create(created);
@@ -93,6 +112,13 @@ public sealed class ParcelService(IDocumentStore store, TimeProvider clock, Gate
         {
             ParcelDecider.RequireMaySetField(type, field, principal, underDispatch: false);
             ParcelFieldSet set = ParcelDecider.SetField(type, parcel, field, value, principal.Id, now);
+            parcel.Apply(set);
+            events.Add(set);
+        }
+
+        if (tag is not null)
+        {
+            ParcelFieldSet set = ParcelDecider.SetField(type, parcel, tag.Name, FieldValue.OfItems([.. repos]), principal.Id, now);
             parcel.Apply(set);
             events.Add(set);
         }
@@ -357,12 +383,33 @@ public sealed class ParcelService(IDocumentStore store, TimeProvider clock, Gate
     /// check does not prevent: a software step that acts on a repo pauses when it finds none, and the checkout
     /// step answers done without a checkout for a parcel whose type names no repo.
     /// </summary>
-    private async Task RequireRegisteredAsync(string project, CancellationToken cancellationToken)
+    private async Task<Project> RequireRegisteredAsync(string project, CancellationToken cancellationToken) =>
+        await ProjectService.FindAsync(store, project, cancellationToken)
+            ?? throw new DomainException(ProjectService.Unregistered(project));
+
+    /// <summary>
+    /// The tag field of <paramref name="type"/> that <paramref name="repos"/> is set in, or a <see cref="DomainException"/>
+    /// when the type marks none, or when a name is not exactly one of <paramref name="project"/>'s repository names,
+    /// compared ordinally, or is named twice.
+    /// </summary>
+    private static FieldDeclaration RequireTag(ParcelType type, Project project, IReadOnlyList<string> repos)
     {
-        if (await ProjectService.FindAsync(store, project, cancellationToken) is null)
+        FieldDeclaration tag = type.TagField
+            ?? throw new DomainException($"Parcel type '{type.Name}' marks no tag field, so a parcel of it is created naming no repository.");
+        foreach ((string name, int index) in repos.Select((name, index) => (name, index)))
         {
-            throw new DomainException(ProjectService.Unregistered(project));
+            if (!project.Repos.Any(repo => string.Equals(repo.Name, name, StringComparison.Ordinal)))
+            {
+                throw new DomainException($"The name '{name}' is not exactly the name of one of the project's repositories; {RepoNames.Describe(project)}");
+            }
+
+            if (repos.Take(index).Contains(name, StringComparer.Ordinal))
+            {
+                throw new DomainException($"The repository '{name}' is named more than once for one parcel.");
+            }
         }
+
+        return tag;
     }
 
     private async Task<ParcelType> RequireTypeAsync(string project, string name, CancellationToken cancellationToken)

@@ -62,8 +62,8 @@ public sealed class FlowSystemSteps
 
     /// <summary>
     /// The core's system steps, with the move-parcel step writing through <paramref name="parcels"/>, the
-    /// derive-parcels step reading the flow run's answers through <paramref name="flowRuns"/> and creating
-    /// parcels through <paramref name="parcels"/>, the wait-for-derived-parcels step reading the flow run and the parcels
+    /// derive-parcels step reading the flow run's answers through <paramref name="flowRuns"/>, the project's repositories
+    /// through <paramref name="projects"/>, and creating parcels through <paramref name="parcels"/>, the wait-for-derived-parcels step reading the flow run and the parcels
     /// it derived through the same two, the set-field step reading the flow run's answers through
     /// <paramref name="flowRuns"/> and writing a field through <paramref name="parcels"/>, the timer reading <paramref name="clock"/>, and the
     /// deliver-to-window step reading a project's window through <paramref name="windows"/> and its attention
@@ -72,6 +72,7 @@ public sealed class FlowSystemSteps
     public static IReadOnlyList<IFlowSystemStep> Core(
         ParcelService parcels,
         FlowRunService flowRuns,
+        ProjectService projects,
         WindowService windows,
         AttentionService attention,
         IAgentExecutor executor,
@@ -82,7 +83,7 @@ public sealed class FlowSystemSteps
         new WaitForHumanSystemStep(),
         new WaitForExternalEventSystemStep(),
         new EmitOutcomeSystemStep(),
-        new DeriveParcelsSystemStep(parcels, flowRuns),
+        new DeriveParcelsSystemStep(parcels, flowRuns, projects),
         new DeliverToWindowSystemStep(windows, attention, executor),
         new WaitForDerivedParcelsSystemStep(parcels, flowRuns),
         new SetFieldSystemStep(parcels, flowRuns),
