@@ -60,14 +60,17 @@ code, and `decisions.md` in its worktree carries the binding rules.
   too, and `RepoLayout`, the one rule placing a repo's clone under the node home.
 - `src/Coanda.Modules.Software`: the software engineering module: the worktree, gates, review-diff,
   open-pr, gated-merge, and rebase steps, the checkout step (a read-only checkout of the primary branch,
-  a detached worktree with no branch, for a flow run that only reads the code, as discovery does), the
+  a detached worktree with no branch, for a flow run that only reads the code, as discovery does; for a
+  parcel naming no repo in a project with several repos, one such checkout of each repo in a folder of the
+  work path named exactly as the repo), the
   pull-request-diff step (a detached checkout of the head of the pull request a parcel names, refused
   when that head is in another repository, with the pull request's diff and commit log written beside it
   under `.coanda/` for a reviewer that cannot run git), the GitHub client, and the worktrees they act on, which it cuts from
-  the core's clones at the work path each dispatch carries; it makes no clone. It removes a flow run's
-  worktree, at the work path the core's flow run view shows, when the module feed delivers that flow
-  run's end or stop, and at its start repairs every linked worktree of every clone (the core runs no
-  worktree command, even when it moves a clone) before it sweeps what is left. It references the SDK and no other Coanda project, and the daemon hosts
+  the core's clones at the work path each dispatch carries; it makes no clone. It removes every worktree
+  of a flow run that any of the project's clones lists at the work path the core's flow run view shows or
+  directly under it, and none anywhere else, when the module feed delivers that flow run's end or stop,
+  and at its start repairs every linked worktree of every clone (the core runs no worktree command, even
+  when it moves a clone) before it sweeps what is left the same way. It references the SDK and no other Coanda project, and the daemon hosts
   it in process until phase 6.
   Its `module.json` and its `definitions` folder (one JSON file per type, flow, and agent) are copied
   to `modules/software/` beside `coa`, from where the daemon imports the definitions in module scope at start.
