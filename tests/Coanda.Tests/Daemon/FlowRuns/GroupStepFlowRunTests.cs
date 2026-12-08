@@ -258,6 +258,105 @@ public sealed class GroupStepFlowRunTests
     }
 
     [Fact]
+    public async Task A_resume_of_a_persons_pause_between_the_last_answer_and_the_join_joins_the_recorded_answers_and_launches_no_member()
+    {
+        using var temp = new TemporaryHome();
+        var executor = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
+        {
+            ["build"] = [Scripts.Answer("done", 1)],
+            ["reviewer-adversarial"] = [Review("clean", 2)],
+            ["reviewer-conformance"] = [Review("clean", 3)],
+        });
+        using var person = new DaemonClient(temp.Home);
+        int joins = 0;
+        await using RunningDaemon daemon = await StartAsync(temp, new DaemonOptions
+        {
+            Executor = executor,
+            // a person pauses the flow run once every member has answered and before the first join is recorded
+            FlowRunJoining = async (flowRunId, _) =>
+            {
+                if (Interlocked.Increment(ref joins) == 1)
+                {
+                    await FlowRunDriver.PauseAsync(person, Project, flowRunId, "A person pauses it.");
+                }
+            },
+        });
+        Guid flowRunId = await StartAsync(daemon, person, Reviewing());
+
+        // the pass whose join the pause refused has finished with it before the resume, so the refusal cannot pause the resumed run
+        FlowRunView paused = await PausedAndIdleAsync(person, flowRunId);
+        Assert.Equal("A person pauses it.", paused.PauseReason);
+        Assert.Null(paused.Steps[1].Result);
+        Assert.All(paused.Steps.Where(s => s.Group is not null), member => Assert.NotNull(member.Answer));
+
+        await AssertJoinedOnResumeAsync(person, executor, flowRunId);
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_resume_of_the_daemons_pause_after_the_join_failed_to_record_twice_joins_the_recorded_answers_and_launches_no_member()
+    {
+        using var temp = new TemporaryHome();
+        var executor = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>
+        {
+            ["build"] = [Scripts.Answer("done", 1)],
+            ["reviewer-adversarial"] = [Review("clean", 2)],
+            ["reviewer-conformance"] = [Review("clean", 3)],
+        });
+        int joins = 0;
+        await using RunningDaemon daemon = await StartAsync(temp, new DaemonOptions
+        {
+            Executor = executor,
+            FlowRunCheckInterval = TimeSpan.FromMilliseconds(200),
+            // the join fails to record as a store failure would, on the first pass and on the check's pass after it
+            FlowRunJoining = (_, _) => Interlocked.Increment(ref joins) <= 2
+                ? throw new IOException("the store failed")
+                : Task.CompletedTask,
+        });
+        using var client = new DaemonClient(temp.Home);
+        Guid flowRunId = await StartAsync(daemon, client, Reviewing());
+
+        FlowRunView paused = await PausedAndIdleAsync(client, flowRunId);
+        Assert.Contains("the store failed", paused.PauseReason, StringComparison.Ordinal);
+        Assert.Equal(2, Volatile.Read(ref joins));
+        Assert.Null(paused.Steps[1].Result);
+
+        await AssertJoinedOnResumeAsync(client, executor, flowRunId);
+
+        await daemon.StopAsync(None);
+    }
+
+    /// <summary>Waits until the flow run is paused and no worker is still advancing it, and returns it as it then reads.</summary>
+    private static async Task<FlowRunView> PausedAndIdleAsync(DaemonClient client, Guid flowRunId)
+    {
+        FlowRunView? read = null;
+        await FlowRunDriver.UntilAsync(
+            async () => (read = await FlowRunDriver.ShowAsync(client, Project, flowRunId)) is { Status: "paused", Working: false },
+            "the flow run is paused and its worker has finished");
+        return read ?? throw new InvalidOperationException("No flow run.");
+    }
+
+    /// <summary>
+    /// Resumes the flow run paused at the group of <see cref="Reviewing"/> with both members answered clean and no join
+    /// recorded, and asserts the resume joined those answers on the same visit and routed on the join to the end, with
+    /// no member launched again.
+    /// </summary>
+    private static async Task AssertJoinedOnResumeAsync(DaemonClient client, ScriptedExecutor executor, Guid flowRunId)
+    {
+        int launched = executor.Spawns.Count;
+        await FlowRunDriver.ResumeAsync(client, Project, flowRunId, null);
+        FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
+
+        Assert.Equal("reviewed", ended.Outcome);
+        Assert.Equal(["build", "reviews", Adversarial, Conformance], ended.Steps.Select(s => s.Step));
+        Assert.Equal("alike", ended.Steps[1].Result?.GetProperty("settled").GetString());
+        Assert.Equal("clean", ended.Steps[1].Result?.GetProperty("verdict").GetString());
+        Assert.Equal(launched, executor.Spawns.Count);
+        Assert.Equal(3, ended.Spawns);
+    }
+
+    [Fact]
     public async Task A_member_whose_launched_agent_holds_the_edit_tool_pauses_before_its_launch_naming_the_member_and_the_agent()
     {
         using var temp = new TemporaryHome();
@@ -589,9 +688,12 @@ public sealed class GroupStepFlowRunTests
         Assert.True(refused > 0, "The flow run recorded nothing for a group.");
     }
 
-    private static async Task<RunningDaemon> StartAsync(TemporaryHome temp, IAgentExecutor executor)
+    private static Task<RunningDaemon> StartAsync(TemporaryHome temp, IAgentExecutor executor) =>
+        StartAsync(temp, new DaemonOptions { Executor = executor });
+
+    private static async Task<RunningDaemon> StartAsync(TemporaryHome temp, DaemonOptions options)
     {
-        RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
+        RunningDaemon daemon = await Daemons.StartAsync(temp.Home, options, None);
         await RegisteredProjects.AddAsync(daemon, Project, None);
         await Publishing.TypeAsync(daemon, Project, Source);
         return daemon;

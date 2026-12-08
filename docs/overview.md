@@ -174,7 +174,8 @@ on a follower still waiting to start. A closing follower also waits behind every
 waiting on the parcel, whichever end that follow came from, while a follower that does not close is
 not held back by follows of an earlier end.
 `coa flow-run pause <id> --reason <why>` pauses a running flow run without freeing the parcel, and a resume
-then performs the step it was paused at again.
+then performs the step it was paused at again. At a group whose members have all answered and which has not
+joined, the resume joins those answers instead, and enters the group again only if the join refuses.
 
 The record lives at `~/.coanda/coanda.db`. Do not edit it by hand. `coa record export` writes a full
 export of it, in current shapes, to an owner-only file under the node home, and

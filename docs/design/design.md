@@ -1118,7 +1118,10 @@ visit. A person's pause or stop ends every running member the same way.
 When every member has answered, the group joins on its join field. Each member's answer must hold that field
 as a string, a number, or a boolean; a member whose answer lacks it or holds something else pauses the flow run
 naming the member, since the group routes nowhere, and a resume at that pause enters the group again as a new
-visit. The joined result is a document recorded on the group's visit: `settled` is `alike` when every member
+visit. A resume at a group whose members have all answered and which has not joined (a person paused it between the
+last answer and the join, say, or the join failed to record) joins those recorded answers under the flow the flow run
+started under and routes on the result, launching no member, and enters the group again as a new visit only when the
+join refuses. The joined result is a document recorded on the group's visit: `settled` is `alike` when every member
 gave the same value and `mixed` otherwise; the join field carries the shared value only when `settled` is
 `alike`; and each member's value sits under that member's step name. The group's transitions route on the
 joined result like any other, so a flow sends a clean, alike review on and a mixed one to a fix. A step source
