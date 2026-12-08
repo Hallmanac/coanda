@@ -24,7 +24,7 @@
           "Field": "verdict",
           "Value": "unscorable",
           "VisitCap": 2,
-          "Target": "reopen"
+          "Target": "hold-at-open"
         }
       ],
       "Fields": [
@@ -103,7 +103,7 @@
       "Sources": []
     },
     {
-      "Name": "reopen",
+      "Name": "hold-at-open",
       "Agent": null,
       "AnswerSchema": null,
       "SystemStep": "move-parcel",
