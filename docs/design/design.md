@@ -620,7 +620,8 @@ a default:
 
 - No chain, because they are recorded in the node's own tenant, which no export reads:
   `project_profile_set` (the credential profile a project names), `module_profile_selected` (a module's
-  credential profile selection in a project), and `definition_drafted`, `definition_published`, and
+  credential profile selection in a project), `agent_overlay_set` and `agent_overlay_cleared` (the
+  node-local overlay of a project's agent, section 9), and `definition_drafted`, `definition_published`, and
   `definition_retired` of a module-scope or owner-scope definition, each in its own stream.
 - The team chain: the identity events `owner_root_recorded`, `node_vouched`, `node_revoked`,
   `member_added`, `member_removed`, `successor_named`, `root_rotated`, and `successor_revoked`, in the
@@ -1531,6 +1532,32 @@ no web tool, and its file tools reach only its work directory and its own conver
 as `docs/node-configuration.md` describes. The hash covers the member when the agent declares it;
 an agent that does not declare it leaves it out of its content, so it hashes as it did before the
 member existed. Drafting or importing a confined agent that holds the shell or web tool is refused.
+
+A launch's model spec may differ from its agent's published one, through a node-local overlay. The owner
+of a node may set, for one named agent of a project, a model and an effort of the published agent's
+vendor that the agent's launches on that node run with in place of its own (`coa agent overlay set`), and
+clear it again (`coa agent overlay clear`). The overlay changes no definition: the agent's content and
+content hash stay as published, and every other node launches the agent with its published model spec. It
+is a node-tenant record, an `agent_overlay_set` or `agent_overlay_cleared` event in the overlay's own
+stream and its `AgentOverlay` document beside it, set and cleared by owner-only registry commands, so no
+other role, not a step session and not the daemon's own Member-role system principals, can change it, and
+the portal's allowlist refuses both commands, and the list of overlays, to a portal session. A set is
+refused for a model or an effort that is empty, holds white space, begins with a hyphen, or is not a plain
+token (letters, digits, dots, hyphens, underscores, and square brackets), whatever the published agent's
+vendor, for the window agent, which no overlay covers, and for an agent resolution does not return as a
+published agent of the project. An overlay names its agent by the rule resolution uses, in any case, and
+records the published agent's own name. The overlay records the vendor it was set against and never
+changes the vendor: when a launch finds the published agent now names another vendor, its step pauses before
+any session starts, naming the mismatch and the overlay commands as the lever. A flow's budget, which no
+overlay touches, still bounds what the flow run spends. `coa agent list` shows each overlay beside the
+published model spec, and lists after the agents each overlay whose agent resolution no longer returns, as
+not applied; a clear succeeds for such an overlay. A build that predates the overlay has no type for its
+events and no table it reads for its document: the store's stream reads skip an event whose type the build
+cannot resolve, and nothing that build reads touches the node tenant's events but the module watches, which
+read events by the type names they know, so it ignores the rows and launches every agent with its published
+model spec. Its record export carries the rows as the record holds them (the document table as a table it
+writes as stored), and its rebuild writes them back, so a later return to a build that has the overlay finds
+it as it was.
 Per-parcel context (criteria, journal, notes, code) is assembled by the daemon per step from
 declared sources and never folded into the agent. An agent step's source names one of six kinds:
 a step of its own flow (`{"Step": "<step>"}`), whose latest recording on the same flow run it reads;
@@ -1678,6 +1705,17 @@ Claude Code a profile is a config directory (subscription login, via `CLAUDE_CON
 spawned process, documented for multiple accounts) or an API key helper. Subscription profiles
 cannot use bare mode; the Agent SDK may not use subscription logins at all, which confirms the CLI
 adapter as primary.
+
+A launch's model spec is the one it ran with, which a node-local overlay (section 9) may have made differ
+from its agent's published one: the advancer applies the overlay before it records the launch, so the
+launch record and the answer record carry that model spec beside the published agent's unchanged content
+hash, and the adapter's flags are rendered from it. A session's arguments, the model and effort among them,
+are fixed at its spawn and kept in the executor's record of the session, so every later process of the
+session, a retry after a daemon restart and a group member's included, runs on the model spec its launch
+recorded, however the overlay was changed or cleared since. `coa flow-run show` prints each launch's model
+spec and marks one that differs from the model spec of the agent definition its recorded hash resolves to on
+this node; a launch whose hash resolves to no definition this node holds, such as an owner-scope agent
+another node launched, is printed with its spec and a note that its published spec is not held here.
 
 Measurement on every spawn, recorded on the parcel's flow run, in the agent step's answer event and in
 the pause event:
