@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { FetchWrapper, check } from './lint-rules.mjs';
+import { plain } from '../src/plain.ts';
+import { FetchWrapper, check, isHidden } from './lint-rules.mjs';
 
 const fails = (text, fileName = 'src/ui/Example.tsx') => check(fileName, text).length > 0;
 
@@ -59,7 +60,7 @@ describe('the lint rules', () => {
   });
 
   it('refuses a hidden character written raw and passes its escape', () => {
-    for (const point of [0x061c, 0x200b, 0x200e, 0x200f, 0x202a, 0x202e, 0x2060, 0x2066, 0x2069, 0xfeff, 0xe0000, 0xe007f]) {
+    for (const point of [0x0000, 0x000b, 0x007f, 0x009f, 0x00ad, 0x061c, 0x200b, 0x200e, 0x200f, 0x2028, 0x202a, 0x202e, 0x2060, 0x2066, 0x2069, 0xfe00, 0xfeff, 0xfff9, 0xe0000, 0xe007f, 0xe0100]) {
       const raw = `const Hidden = /[${String.fromCodePoint(point)}]/u;`;
       const named = point.toString(16).toUpperCase().padStart(4, '0');
       expect(check('src/plain.ts', raw)).toEqual([`src/plain.ts:1:18: U+${named} is written raw, where no reader can see it; write it as an escape.`]);
@@ -69,6 +70,29 @@ describe('the lint rules', () => {
     }
 
     expect(check('src/x.ts', `const joined = "a${String.fromCodePoint(0x200d)}b";`)).toEqual([]);
+  });
+
+  it('passes a file with CRLF line endings and refuses a carriage return no line feed follows', () => {
+    expect(check('src/x.ts', 'export const a = 1;\r\nexport const b = 2;\r\n')).toEqual([]);
+    expect(check('src/x.ts', 'export const a = 1;\r\nexport const b = 2;\rexport const c = 3;\r\n')).toEqual([
+      'src/x.ts:2:20: U+000D is written raw, where no reader can see it; write it as an escape.',
+    ]);
+  });
+
+  it('refuses exactly the characters plain() marks', () => {
+    const differ = [];
+    for (let point = 0; point <= 0x10ffff; point += 1) {
+      if (point >= 0xd800 && point <= 0xdfff) {
+        continue;
+      }
+
+      const character = String.fromCodePoint(point);
+      if (isHidden(point) !== (plain(character) !== character)) {
+        differ.push(point.toString(16));
+      }
+    }
+
+    expect(differ).toEqual([]);
   });
 
   it('names where each problem is', () => {

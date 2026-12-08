@@ -11,8 +11,9 @@
 // - No inline style: no style attribute, and no style or script element.
 // - One module calls the network: only the fetch wrapper names fetch, XMLHttpRequest, WebSocket, EventSource,
 //   sendBeacon, or importScripts, and no module imports code at run time with import().
-// - No character plain() marks is written raw: a bidirectional control, zero-width character, or tag character in the
-//   source reads as nothing, or reorders what a reviewer sees, so each is written as an escape.
+// - No character plain() marks is written raw: a character that draws nothing or acts as a control reads as nothing in
+//   the source, or reorders what a reviewer sees, so each is written as an escape. A carriage return before a line feed
+//   is a line ending and passes.
 
 import ts from 'typescript';
 
@@ -139,15 +140,20 @@ export function check(fileName, text) {
 
   visit(source);
 
-  text.split('\n').forEach((line, index) => {
-    let column = 0;
-    for (const character of line) {
-      const point = character.codePointAt(0) ?? 0;
-      if (isHidden(point)) {
-        const named = point.toString(16).toUpperCase().padStart(4, '0');
-        problems.push(`${fileName}:${index + 1}:${column + 1}: U+${named} is written raw, where no reader can see it; write it as an escape.`);
-      }
+  let line = 1;
+  let column = 1;
+  const characters = [...text];
+  characters.forEach((character, index) => {
+    const point = character.codePointAt(0) ?? 0;
+    if (isHidden(point) && !(point === 0x0d && characters[index + 1] === '\n')) {
+      const named = point.toString(16).toUpperCase().padStart(4, '0');
+      problems.push(`${fileName}:${line}:${column}: U+${named} is written raw, where no reader can see it; write it as an escape.`);
+    }
 
+    if (character === '\n') {
+      line += 1;
+      column = 1;
+    } else {
       column += character.length;
     }
   });
@@ -155,17 +161,41 @@ export function check(fileName, text) {
   return problems;
 }
 
+/** The ranges of code points isHidden() answers true for, first and last each included. */
+const HiddenRanges = [
+  [0x0000, 0x0008],
+  [0x000b, 0x001f],
+  [0x007f, 0x009f],
+  [0x00ad, 0x00ad],
+  [0x034f, 0x034f],
+  [0x061c, 0x061c],
+  [0x115f, 0x1160],
+  [0x17b4, 0x17b5],
+  [0x180b, 0x180f],
+  [0x200b, 0x200b],
+  [0x200e, 0x200f],
+  [0x2028, 0x202e],
+  [0x2060, 0x206f],
+  [0x3164, 0x3164],
+  [0xfe00, 0xfe0d],
+  [0xfeff, 0xfeff],
+  [0xffa0, 0xffa0],
+  [0xfff0, 0xfffb],
+  [0x1bca0, 0x1bca3],
+  [0x1d173, 0x1d17a],
+  [0xe0000, 0xe0fff],
+];
+
 /**
- * Whether a code point is one plain() marks: a bidirectional control (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066
- * to U+2069), the zero-width space, word joiner, or byte order mark (U+200B, U+2060, U+FEFF), or a tag character
- * (U+E0000 to U+E007F). The list is in numbers rather than escapes so that no tool that turns escapes into characters
- * can write the characters it guards against into this file.
+ * Whether a code point is one plain() marks, wherever it stands: every Default_Ignorable_Code_Point but U+200C, U+200D,
+ * U+FE0E, and U+FE0F, the interlinear annotation characters (U+FFF9 to U+FFFB), the line and paragraph separators
+ * (U+2028, U+2029), and the C0 and C1 controls but tab and line feed. plain() and check() leave a carriage return that a
+ * line feed directly follows alone, since that is an ordinary line ending; this answers true for a carriage return. The
+ * list is in numbers rather than escapes so that no tool that turns escapes into characters can write the characters it
+ * guards against into this file, and a test fails when it differs from the one plain() reads.
  */
-function isHidden(point) {
-  return [0x061c, 0x200b, 0x200e, 0x200f, 0x2060, 0xfeff].includes(point)
-    || (point >= 0x202a && point <= 0x202e)
-    || (point >= 0x2066 && point <= 0x2069)
-    || (point >= 0xe0000 && point <= 0xe007f);
+export function isHidden(point) {
+  return HiddenRanges.some(([first, last]) => point >= first && point <= last);
 }
 
 /** The text an identifier, a private name, or a string in a member's place names, or null for any other node. */

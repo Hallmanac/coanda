@@ -2017,11 +2017,21 @@ in a cookie or web storage. One module of the package calls `fetch`, with a func
 reaches and none for any other. Every string from a daemon answer (project names, parcel titles, flow and step
 names, reasons, levers, failures, retry sentences, and the daemon's own error messages) is drawn as text inside
 a bounded region labelled as written by someone else, with the act buttons outside it, so a reason an agent
-wrote cannot pass for the portal's own wording; a bidirectional control in such a string is replaced by a
-visible mark naming it. The open screen reads its routes every five seconds while its tab is visible and not
+wrote cannot pass for the portal's own wording. In such a string every character that draws nothing or acts
+as a control is replaced by a visible mark naming its code point, such as `[U+00AD]`: every Unicode
+Default_Ignorable_Code_Point (the bidirectional controls, the zero-width characters, the Hangul fillers, the
+variation selectors, and the tag characters among them), the interlinear annotation characters U+FFF9 to U+FFFB,
+the line and paragraph separators U+2028 and U+2029, and the C0 and C1 controls other than tab and line feed.
+Marking rather than stripping keeps two different stored strings drawing differently and names what was found.
+The filter leaves exactly five things alone. The zero-width non-joiner and joiner (U+200C, U+200D) and the text
+and emoji presentation selectors (U+FE0E, U+FE0F) stay, because scripts and most emoji sequences need them, and
+a carriage return that a line feed directly follows stays, because that is an ordinary line ending. The filter
+is written for a person reading the page, since no portal text is fed to an agent, and so it does not mark
+confusable letters, such as a Cyrillic letter that looks like a Latin one; they draw as what they are. The open screen reads its routes every five seconds while its tab is visible and not
 while it is hidden, and a 401 on any call stops it with one sentence telling the owner to run `coa portal open`
 again. The package's own lint refuses markup written from strings, code run from strings, an address attribute
-that is not a literal or a file of the package, and a network call outside that one module. Its runtime
+that is not a literal or a file of the package, a network call outside that one module, and any character the
+filter marks written raw in the package's source, where a test holds its list to the filter's. Its runtime
 dependencies are `react` and `react-dom` alone, at exact versions from the public registry, and Node runs only
 in its own CI job. Install scripts are off, but the build, the lint, and the tests run dependency code, so the
 exact versions, the lockfile's integrity hashes, and the short list are what protect a machine that runs them.
