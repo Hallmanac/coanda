@@ -110,6 +110,24 @@ public sealed class JudgeFlowTests
     }
 
     [Fact]
+    public async Task Judging_a_scored_evaluation_again_with_an_unscorable_answer_moves_it_back_to_open_with_the_new_rationale()
+    {
+        const string Scored = "The step wrote the note it was asked for and kept to the format its prompt set.";
+        const string Unscorable = "The kept transcript did not match its recorded hash, so the step could not be judged.";
+        await using Judged judged = await Judged.StartAsync(
+            [Answer($$"""{"verdict":"scored","score":"4","rationale":"{{Scored}}"}""", 2), Answer($$"""{"verdict":"unscorable","rationale":"{{Unscorable}}"}""", 3)]);
+        Assert.Equal(("ended", "scored"), ((await judged.JudgeAsync()).Status, (await judged.EvaluationAsync()).Stage));
+
+        FlowRunView again = await judged.JudgeAgainAsync();
+
+        Assert.Equal(("ended", "not-scored"), (again.Status, again.Outcome));
+        ParcelView evaluation = await judged.EvaluationAsync();
+        Assert.Equal("open", evaluation.Stage);
+        Assert.Null(evaluation.Resolution);
+        Assert.Equal(Unscorable, TextOf(evaluation, "rationale"));
+    }
+
+    [Fact]
     public async Task A_scored_answer_with_no_score_is_sent_back_once_and_pauses_the_flow_run_when_refused_again_with_no_field_written()
     {
         const string NoScore = """{"verdict":"scored","rationale":"The step did what was asked."}""";
@@ -224,7 +242,16 @@ public sealed class JudgeFlowTests
             EvaluationId = added.Id;
             await Client.PostAsync<ParcelView>("/parcels/set-field", new ParcelSetFieldRequest(On, added.Id, "flow-run", FieldValue.OfText(Worked.ToString())), None);
             await Client.PostAsync<ParcelView>("/parcels/set-field", new ParcelSetFieldRequest(On, added.Id, "step", FieldValue.OfText("act")), None);
-            FlowRunView started = await Client.PostAsync<FlowRunView>("/flow-runs", new FlowRunStartRequest(On, added.Id, Judge), None);
+            return await JudgeAgainAsync();
+        }
+
+        /// <summary>
+        /// Starts the <c>judge</c> flow on the evaluation <see cref="JudgeAsync"/> added, through the call
+        /// <c>coa flow start</c> makes, and waits for the flow run to reach the state the test expects.
+        /// </summary>
+        public async Task<FlowRunView> JudgeAgainAsync()
+        {
+            FlowRunView started = await Client.PostAsync<FlowRunView>("/flow-runs", new FlowRunStartRequest(On, EvaluationId, Judge), None);
             return await FlowRunDriver.UntilAsync(Client, On, started.Id, until);
         }
 

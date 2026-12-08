@@ -107,8 +107,8 @@ public sealed class ModuleImportTests
 
     public static TheoryData<DefinitionKind, string, string> EvalsHashes() => new()
     {
-        { DefinitionKind.ParcelType, "evaluation", "6c135858807159b8" },
-        { DefinitionKind.Flow, "judge", "928fa5237ad23801" },
+        { DefinitionKind.ParcelType, "evaluation", "22806cd936b6d519" },
+        { DefinitionKind.Flow, "judge", "eca433a6dc94b89f" },
         { DefinitionKind.Agent, "judge", "6bc1f11d2cfe2914" },
     };
 

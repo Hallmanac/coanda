@@ -24,7 +24,7 @@
           "Field": "verdict",
           "Value": "unscorable",
           "VisitCap": 2,
-          "Target": "keep-reason"
+          "Target": "reopen"
         }
       ],
       "Fields": [
@@ -97,6 +97,25 @@
           "VisitCap": 2,
           "Target": "end",
           "Outcome": "scored"
+        }
+      ],
+      "Fields": [],
+      "Sources": []
+    },
+    {
+      "Name": "reopen",
+      "Agent": null,
+      "AnswerSchema": null,
+      "SystemStep": "move-parcel",
+      "Arguments": {
+        "stage": "open"
+      },
+      "Transitions": [
+        {
+          "Field": "verdict",
+          "Value": "done",
+          "VisitCap": 2,
+          "Target": "keep-reason"
         }
       ],
       "Fields": [],
