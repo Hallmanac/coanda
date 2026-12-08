@@ -56,7 +56,8 @@ private scope row of `prototype-plan.md` section 3), a private parcel's events r
 person's own nodes alone. Owner-scope and module-scope definitions are held in the node tenant
 only, and fleet replication of owner scope to the owner's other nodes is not built (sections 6 and 9).
 Kept in the software engineering module rather than the kernel (section 14.10): worktree per build,
-two-lens fresh-context review as the build flow's two reviewer agents, and the gated merge with the head-commit guard, which runs after a person's go. Decisions and lessons
+two-lens fresh-context review as the build flow's adversarial and conformance reviewer agents (beside
+which the build flow's review group now also runs a security reviewer), and the gated merge with the head-commit guard, which runs after a person's go. Decisions and lessons
 are kept too, but not as kernel behaviour: each is a parcel of its own type, the decision type and
 the lesson type, which the bundled record module ships, and recording, superseding, and distilling
 them are flows (decision 833d8902).
@@ -1747,9 +1748,9 @@ Rendered files (parcel.md, prompt.md) are projections written at spawn, never tr
 Decisions and lessons are not rendered files: they are parcels of their own types (section 3), and
 they reach an agent through a context source in the agent step's context, which reads the open
 parcels of their type. The shipped discovery flow's discover step and the build flow's build,
-conformance-review, and fix steps each declare a type source for `decision`, listing up to the ceiling
-of 100, and then one for `lesson`, after every other source they declare, so a context the total cap
-cuts loses the record before a step's own findings. Their agents' personas say that only a decision
+conformance-review, security-review, and fix steps each declare a type source for `decision`, listing
+up to the ceiling of 100, and then one for `lesson`, after every other source they declare, so a
+context the total cap cuts loses the record before a step's own findings. Their agents' personas say that only a decision
 or lesson at stage `recorded` binds, and that a type the project does not have, as where the record
 module is off, means the project keeps no such record in Coanda rather than an empty one.
 
@@ -1946,7 +1947,7 @@ generic" is how a thing that belongs in a module gets into the engine.
 - **Mechanism in the engine, policy as data.** When a domain needs something only the engine can
   enforce, the engine gets the mechanism in a form with no domain noun in it, and the module or the
   definition declares the policy as data. The engine enforces a confined tool set, and an agent
-  definition declares it; the software module's discovery, refine, reviewer-assigned, and challenger
+  definition declares it; the software module's discovery, refine, reviewer-assigned, reviewer-security, and challenger
   agents are the shipped agents that are confined. The engine caps the parcels a trigger
   creates in an hour; the trigger says the number.
 - **The engine never names a module.** The engine learns what a module brings from its describe
@@ -2462,9 +2463,10 @@ now JSON in `definitions/`, one file per type, flow, and agent, beside a sixth a
 no agent step runs and which `coa window launch` starts a project's window from (section 11); the GitHub client, in `GitHub/` (before the move,
 `src/Coanda.Daemon/GitHub/`); and the worktree handling, in `Repositories/`: `WorktreeListing`,
 `ProjectClones`, and `FlowRunEnds`, through which the module removes a flow run's worktree when the
-module feed delivers that flow run's end or stop. The shipped build flow's two reviews run as one group
-step, `reviews` (section 7), whose joined verdict routes to `open-pr` when both reviewers answer clean
-and to `fix` otherwise. The discovery flow's agent works in a read-only checkout of the primary branch
+module feed delivers that flow run's end or stop. The shipped build flow's three reviews run as one group
+step, `reviews` (section 7), whose joined verdict routes to `open-pr` when all three reviewers answer clean
+and to `fix` otherwise. The third reviewer, `reviewer-security`, is confined, holds only read and
+search, and reads only the review diff, as the change under review, for security defects. The discovery flow's agent works in a read-only checkout of the primary branch
 that the flow's checkout step makes. In a project with one repository the work path is itself that
 checkout. In a project with several, the work path holds one folder per repository, named exactly as the
 repository, beside its `.coanda` folder, each a read-only checkout of that repository's primary branch
@@ -2515,8 +2517,8 @@ the primary branch has moved ahead of, while it holds a watch for that kind. Its
 that asks the account the project's GitHub token acts as to review it, while it holds a watch for that
 kind; the event names no parcel, and no shipped trigger starts a flow on it yet. So at this commit the
 module ships four parcel types (idea, task, window-delivery, and review), seven flows (build, merge, discovery,
-review-on-assignment, rebase, refine, and courier), nine agents (build, reviewer-adversarial,
-reviewer-conformance, fix, discovery, refine, reviewer-assigned, challenger, and window), two triggers (`rebase-on-base-moved` and
+review-on-assignment, rebase, refine, and courier), ten agents (build, reviewer-adversarial,
+reviewer-conformance, reviewer-security, fix, discovery, refine, reviewer-assigned, challenger, and window), two triggers (`rebase-on-base-moved` and
 `courier-on-attention`), two event kinds (`software/base-moved` and `software/review-requested`), and
 eight steps (worktree, gates, review-diff, open-pr, gated-merge, rebase, checkout, and pull-request-diff);
 review-on-assignment is the one shipped flow that uses the pull-request-diff step.
