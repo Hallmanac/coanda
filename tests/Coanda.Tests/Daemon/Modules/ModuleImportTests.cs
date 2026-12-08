@@ -43,7 +43,7 @@ public sealed class ModuleImportTests
     /// <summary>
     /// Each definition the software module brings, with the content hash its C# definition had on main at
     /// e86428f, but for the task type, which has since gained the repos field the module owns and marked
-    /// it as the type's tag field, the five agents, which have since come to carry their answer
+    /// it as the type's tag field, and bound the refine flow at refine, the five agents, which have since come to carry their answer
     /// schema as content, and whose two reviewers have since been told to read the review diff (the
     /// hashes they had before are pinned in <see cref="Coanda.Tests.Core.SoftwareAgentsTests"/>), the
     /// build flow, which has since gained its review diff step, come to run its two reviews as one group step, and added a security reviewer to that group, the merge flow, which has since come to
@@ -52,7 +52,7 @@ public sealed class ModuleImportTests
     /// since come to derive tasks: the idea type declares the task type in its derive list, the discovery
     /// flow's derive-parcels step names the step it derives from and waits behind a gate where a person
     /// answers pursue or stop, and whose carry-forward and stop transitions name the outcomes
-    /// carried-forward and stopped, so its three endings record three outcomes, and which now checks the primary branch out read-only before its agent step, and the discovery agent, which is now confined, holds only the read and search tools, and is told of the checkout it reads, and whose answer lists the parcels it derives, each with the objective, criteria, and non-goals of its task, and whose discover step, like the build flow's build, conformance-review, and fix steps, reads the project's decisions and lessons, which the personas of the agents those steps run are told how to read (the hashes
+    /// carried-forward and stopped, so its three endings record three outcomes, and which now checks the primary branch out read-only before its agent step, and the discovery agent, which is now confined, holds only the read and search tools, and is told of the checkout it reads, and whose answer lists the parcels it derives, each with the objective, criteria, and non-goals of its task, and whose discover step, like the build flow's build, conformance-review, and fix steps, reads the project's decisions and lessons, which the personas of the agents those steps run are told how to read, and whose gate's lever says a pursue starts a refine flow run on each derived task (the hashes
     /// they had before are pinned in
     /// <see cref="Coanda.Tests.Core.ParcelTypeFieldTests"/>, <see cref="Coanda.Tests.Core.SoftwareFlowsTests"/>,
     /// and <see cref="Coanda.Tests.Core.SoftwareAgentsTests"/>). The rebase flow, which main did not
@@ -69,12 +69,12 @@ public sealed class ModuleImportTests
     {
         { DefinitionKind.ParcelType, "idea", "ba8ba31be0a921be" },
         { DefinitionKind.ParcelType, "review", "be27e48b6741c3c1" },
-        { DefinitionKind.ParcelType, "task", "2a4ba0903f0321be" },
+        { DefinitionKind.ParcelType, "task", "49dcf001fe68dc79" },
         { DefinitionKind.ParcelType, "window-delivery", "d12a452ded141b5b" },
         { DefinitionKind.Flow, "build", "c6dd9bb5e57de3cd" },
         { DefinitionKind.Flow, "merge", "daf95e36659622d6" },
         { DefinitionKind.Flow, "rebase", "fcea4a4c035a0144" },
-        { DefinitionKind.Flow, "discovery", "46c7a4f9dd04e1ca" },
+        { DefinitionKind.Flow, "discovery", "4be87533509f5488" },
         { DefinitionKind.Flow, "review-on-assignment", "632359b350bf4f4e" },
         { DefinitionKind.Flow, "refine", Coanda.Tests.Core.SoftwareFlowsTests.RefineHash },
         { DefinitionKind.Flow, "courier", "f2c6797c8d7b1dcb" },
@@ -100,7 +100,7 @@ public sealed class ModuleImportTests
     };
 
     private static async Task StartAndStopAsync(NodeHome home, DaemonOptions? options = null) =>
-        await StartAndStopAsync(home, options ?? new DaemonOptions(), new SoftwareHosting());
+        await StartAndStopAsync(home, options ?? new DaemonOptions(), new SoftwareHosting { ModulePath = SoftwareModules.Shipped });
 
     private static async Task StartAndStopAsync(NodeHome home, SoftwareHosting software) =>
         await StartAndStopAsync(home, new DaemonOptions(), software);

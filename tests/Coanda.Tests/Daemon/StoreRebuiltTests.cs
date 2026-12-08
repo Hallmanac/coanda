@@ -74,11 +74,18 @@ public sealed class StoreRebuiltTests
 
     private static readonly Guid GatedFlowRun = Guid.Parse("01a1ad6c-bc0b-727b-a228-9e5042800011");
 
-    /// <summary>Restores the rebuilt home and starts the daemon on it with a scripted command runner and a fake GitHub, so nothing touches a remote.</summary>
+    /// <summary>
+    /// Restores the rebuilt home and starts the daemon on it, hosting the software module as it ships, with a scripted
+    /// command runner and a fake GitHub, so nothing touches a remote.
+    /// </summary>
     private static async Task<RunningDaemon> StartAsync(TemporaryHome temp)
     {
         RecordHomes.Restore(temp.Home, RecordHomes.RebuiltByEe75e50);
-        return await Daemons.StartAsync(temp.Home, new DaemonOptions { CommandRunner = new ScriptedCommandRunner() }, new SoftwareHosting { GitHubHandler = new FakeGitHub().Handler }, None);
+        return await Daemons.StartAsync(
+            temp.Home,
+            new DaemonOptions { CommandRunner = new ScriptedCommandRunner() },
+            new SoftwareHosting { GitHubHandler = new FakeGitHub().Handler, ModulePath = SoftwareModules.Shipped },
+            None);
     }
 
     private static List<(DefinitionKind Kind, string Name, string Hash)> Expected(Flow build, params Flow[] more) =>
@@ -143,7 +150,7 @@ public sealed class StoreRebuiltTests
         Assert.Equal(Expected(SoftwareFlows.Build), await ResolvedAsync(store, "beta"));
 
         // The fixture's fifteen definitions, and these that a start imports beside them:
-        // - the task type as its next version, since it has gained the repos field since main wrote the home;
+        // - the task type as its next version, since it has gained the repos field and the refine binding since main wrote the home;
         // - the five agents as their next versions, since they have come to carry their answer schema
         //   content (the discovery agent's listing the parcels it derives), and the discovery agent has
         //   also come to be confined to the read and search tools;

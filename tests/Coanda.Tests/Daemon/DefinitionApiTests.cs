@@ -228,7 +228,7 @@ public sealed class DefinitionApiTests
     public async Task The_list_shows_every_definition_that_can_govern_the_project_of_every_status_and_scope_and_no_other_projects()
     {
         using var temp = new TemporaryHome();
-        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, None);
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions(), new SoftwareHosting { ModulePath = SoftwareModules.Shipped }, None);
         await RegisteredProjects.AddAsync(daemon, Project, None);
         await RegisteredProjects.AddAsync(daemon, Other, None);
         using var client = new DaemonClient(temp.Home);

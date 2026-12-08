@@ -10,8 +10,10 @@ namespace Coanda.Tests.Daemon;
 /// The one way a test starts the daemon host: on a free port, composed as <c>coa daemon run</c> composes
 /// it (<see cref="ModuleComposition"/>), with a scripted command runner unless the options already carry
 /// one, so no test starts a process through the worktree, gates, or open-pr system steps or a worktree's
-/// removal, and with a <see cref="FakeGitHub"/> unless the software module's hosting already carries a
-/// GitHub handler, so no test reaches GitHub.
+/// removal, with a <see cref="FakeGitHub"/> unless the software module's hosting already carries a
+/// GitHub handler, so no test reaches GitHub, and with the software module read from
+/// <see cref="SoftwareModules.WithoutRefineBinding"/> unless the hosting names a directory, so a task a test creates
+/// starts no refine flow run unless the test hosts <see cref="SoftwareModules.Shipped"/>.
 /// </summary>
 /// <remarks>
 /// A home that exists and holds no record is first given a copy of the <see cref="StoreTemplate"/>, a record
@@ -40,12 +42,16 @@ public static class Daemons
     public static Task<RunningDaemon> StartOnNewHomeAsync(NodeHome home, CancellationToken cancellationToken) =>
         StartOnNewHomeAsync(home, new DaemonOptions(), new SoftwareHosting(), cancellationToken);
 
-    private static Task<RunningDaemon> StartOnNewHomeAsync(NodeHome home, DaemonOptions options, SoftwareHosting software, CancellationToken cancellationToken) =>
+    internal static Task<RunningDaemon> StartOnNewHomeAsync(NodeHome home, DaemonOptions options, SoftwareHosting software, CancellationToken cancellationToken) =>
         DaemonHost.StartAsync(
             home,
             0,
             ModuleComposition.Compose(
                 options with { CommandRunner = options.CommandRunner ?? new ScriptedCommandRunner() },
-                software with { GitHubHandler = software.GitHubHandler ?? new FakeGitHub().Handler }),
+                software with
+                {
+                    GitHubHandler = software.GitHubHandler ?? new FakeGitHub().Handler,
+                    ModulePath = software.ModulePath ?? SoftwareModules.WithoutRefineBinding,
+                }),
             cancellationToken);
 }

@@ -34,7 +34,7 @@ public sealed class ParcelTypeReleaseTests
         ParcelType two = none with { ReleasingResolutions = ["completed", "superseded"] };
 
         Assert.Equal("3e16509d2543dbb9", none.Hash);
-        Assert.Equal(SoftwareTypes.Task.Hash, completed.Hash);
+        Assert.Equal(PreviousTypes.TaskBeforeRefineBinding.Hash, completed.Hash);
         Assert.Distinct((string[])[none.Hash, completed.Hash, two.Hash]);
         two.Validate(Gates);
     }
@@ -46,7 +46,7 @@ public sealed class ParcelTypeReleaseTests
         Assert.Equal(["completed"], read.ReleasingResolutions);
         Assert.Equal(SoftwareTypes.Task.Hash, read.Hash);
 
-        JsonNode node = JsonNode.Parse(ParcelType.CanonicalJson(SoftwareTypes.Task)) ?? throw new InvalidOperationException("No content.");
+        JsonNode node = JsonNode.Parse(ParcelType.CanonicalJson(PreviousTypes.TaskBeforeRefineBinding)) ?? throw new InvalidOperationException("No content.");
         Assert.True(node.AsObject().Remove("ReleasingResolutions"));
         ParcelType earlier = ParcelType.FromJson(node.ToJsonString());
         Assert.Empty(earlier.ReleasingResolutions);

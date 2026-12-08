@@ -31,6 +31,10 @@
   },
   "FlowBindings": [
     {
+      "Stage": "refine",
+      "Flow": "refine"
+    },
+    {
       "Stage": "build",
       "Flow": "build"
     }

@@ -195,7 +195,8 @@ public sealed class DiscoveryFlowRunTests
             Assert.Equal(["Write the parser", "Wire the parser in"], listed.Select(p => p.Title));
             Assert.All(listed, task =>
             {
-                Assert.Equal((SoftwareTypes.Task.Name, SoftwareTypes.Task.Hash, SoftwareTypes.Task.EntryStages[0]), (task.TypeName, task.TypeHash, task.Stage));
+                // created under the task type the test daemon hosts, the shipped one without its refine binding
+                Assert.Equal((SoftwareTypes.Task.Name, PreviousTypes.TaskBeforeRefineBinding.Hash, SoftwareTypes.Task.EntryStages[0]), (task.TypeName, task.TypeHash, task.Stage));
                 ParcelRelation relation = Assert.Single(task.Relations);
                 Assert.Equal((RelationKinds.DerivedFrom, idea.Id, (Guid?)flowRunId), (relation.Kind, relation.RelatedParcelId, relation.FlowRunId));
             });
