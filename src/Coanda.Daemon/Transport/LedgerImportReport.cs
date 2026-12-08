@@ -43,8 +43,10 @@ public enum ImportFaultKind
     LaterShape,
 
     /// <summary>
-    /// The line's event is in this build's current shape and drafts a definition in a scope a project's record
-    /// never holds: module or owner, which only this node's own module and owner definitions hold.
+    /// The line's event is in this build's current shape and is what a project's record never holds: a definition
+    /// drafted in module or owner scope, which only this node's own module and owner definitions hold, or an event of
+    /// a type recorded only in the node's own tenant (<see cref="Store.NodeTenantEvents"/>): <c>project_profile_set</c>,
+    /// <c>module_profile_selected</c>, <c>agent_overlay_set</c>, or <c>agent_overlay_cleared</c>.
     /// </summary>
     NodeScope,
 
