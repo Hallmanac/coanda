@@ -1,8 +1,10 @@
 # The record module's definitions
 
-The record module ships the `decision` and `lesson` parcel types as JSON in `definitions/`, one file
-per type, and nothing else: no flow, agent, trigger, or skill, and no code of its own. Its one C# file is the
-import script under `scripts/`, which the module does not compile (see the last section). JSON carries no
+The record module ships the `decision` and `lesson` parcel types as JSON in `definitions/`, one file per
+definition, and the four definitions of the distill flow beside them: the `distillation` parcel type, the
+`distill` flow, the `distill` agent, and the `distill-on-build-end` trigger. It ships no skill and no code of its
+own. Its one C# file is the import script under `scripts/`, which the module does not compile (see the last
+section). JSON carries no
 comments, so this file holds the reasoning behind the values that a reader cannot recover from the
 values alone. It sits beside `module.json` rather than inside `definitions/`, because the module
 importer reads every file in a kind folder as a definition and refuses any other file there, and the
@@ -27,6 +29,32 @@ stage whose move is not bound to the required-fields gate. A decision carries it
 `origin-incident` that prompted it, and its `provenance`; a lesson carries its `lesson` text and its
 `provenance`. Both carry `original-id` and `original-date`, which a parcel migrated from an earlier
 record fills with the id and date it had there.
+
+## Distilling lessons from a build
+
+While the module is on for a project, a distill flow run starts by itself at the end of every build flow run on
+a task. The `distill-on-build-end` trigger creates a `distillation` parcel titled with the task's title, derived
+from the task and from that build flow run, and starts the `distill` flow on it. The flow's one agent step reads
+the task's fields and the build flow run's latest recording of each step through the origin source, and answers
+either with up to five proposed lessons or with none. Proposing none ends the flow run with the outcome
+`nothing-to-distill`. A proposal pauses it for a person, whose `pursue` records each proposed lesson as a
+`lesson` parcel at `recorded`, derived from the distillation, and whose `stop` records none. Every end closes the
+distillation as `distilled`; a person who declines answers `stop`, since stopping the flow run with
+`coa flow-run stop` leaves the distillation open.
+
+Each distill flow run spends one agent session, on the model and effort the software module's `fix` agent
+names. The trigger creates at most 4 distillations an hour in a project; a build flow run that ends past that cap
+is not distilled, then or later. The flow's budget caps each flow run at 2 US dollars and 2 agent spawns. A task
+whose build flow run ends again after rework is distilled again, and that is wanted: rework is where a lesson
+usually is. Switching the module off for the project stops it, since a module's trigger fires only in a project
+the module is on for; there is no separate setting that turns distillation off while the module stays on.
+
+The trigger fires on the build flow's end, not the merge flow's, because the origin source reads only the one
+flow run the derived-from relation names, and a build flow run's recordings (the build agent's answer, the
+gates, the reviewers' verdicts, and the latest fix when there was one) are where a lesson comes from. The flow runs on a parcel of
+the module's own type, rather than on the task, so that no software module definition names a record module
+type: the `distillation` type, not the `task` type, lists `lesson` among the types it may derive. A list the
+derive step refuses pauses the flow run rather than going back to the agent.
 
 ## The start line
 

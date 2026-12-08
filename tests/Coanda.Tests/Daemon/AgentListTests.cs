@@ -60,19 +60,20 @@ public sealed class AgentListTests
     }
 
     [Fact]
-    public async Task A_fresh_node_home_holds_the_seven_shipped_agents_published_and_a_second_start_appends_nothing()
+    public async Task A_fresh_node_home_holds_the_shipped_agents_of_the_software_and_record_modules_published_and_a_second_start_appends_nothing()
     {
         using var temp = new TemporaryHome();
+        AgentDefinition[] shipped = [.. SoftwareAgents.All, RecordDefinitions.DistillAgent];
 
         await RunAndStopAsync(temp.Home, _ => Task.CompletedTask, newHome: true);
 
         List<Definition> held = await AgentsInStoreAsync(temp.Home);
-        Assert.Equal(SoftwareAgents.All.Count, held.Count);
+        Assert.Equal(shipped.Length, held.Count);
         Assert.All(held, d => Assert.True(d.Scope == DefinitionScope.Module && d.Status == DefinitionStatus.Published && d.VersionNumber == 1));
-        Assert.Equal(SoftwareAgents.All.OrderBy(a => a.Name, StringComparer.Ordinal).Select(a => (a.Name, a.Hash)), held.OrderBy(d => d.Name, StringComparer.Ordinal).Select(d => (d.Name, d.ContentHash)));
+        Assert.Equal(shipped.OrderBy(a => a.Name, StringComparer.Ordinal).Select(a => (a.Name, a.Hash)), held.OrderBy(d => d.Name, StringComparer.Ordinal).Select(d => (d.Name, d.ContentHash)));
         Assert.All(held, d => Assert.True(AgentDefinition.FromJson(d.Content).Hash == d.ContentHash));
         int events = await AgentEventCountAsync(temp.Home);
-        Assert.Equal(2 * SoftwareAgents.All.Count, events);
+        Assert.Equal(2 * shipped.Length, events);
 
         await RunAndStopAsync(temp.Home, _ => Task.CompletedTask);
 

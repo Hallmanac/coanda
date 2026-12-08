@@ -168,9 +168,10 @@ public sealed class StoreRebuiltTests
         //   confined reviewer on a review parcel, and the review type and that reviewer, which main never shipped, as their first versions;
         // - the confined security reviewer the build flow's review group runs, which main never shipped, as its first version;
         // - the trigger that starts review-on-assignment on an admitted review request, which main never shipped, as its first version;
-        // - and the record module's decision and lesson types, which main never shipped, as their first versions.
+        // - and the record module's decision, lesson, and distillation types, its distill flow and agent, and its trigger,
+        //   which main never shipped, as their first versions.
         List<Definition> held = await HeldAsync(store);
-        Assert.Equal(41, held.Count);
+        Assert.Equal(45, held.Count);
         Definition task = held.Where(d => d.Kind == DefinitionKind.ParcelType && d.Name == "task").MaxBy(d => d.VersionNumber)
             ?? throw new InvalidOperationException("No task type.");
         Assert.Equal((DefinitionScope.Module, SoftwareTypes.Task.Hash, DefinitionStatus.Published), (task.Scope, task.ContentHash, task.Status));

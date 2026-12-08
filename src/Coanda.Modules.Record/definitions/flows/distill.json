@@ -1,0 +1,85 @@
+{
+  "Name": "distill",
+  "Accepts": [
+    "distillation"
+  ],
+  "Outcome": "lessons-derived",
+  "Budget": 2,
+  "SpawnCap": 2,
+  "Closes": "distilled",
+  "Steps": [
+    {
+      "Name": "distill",
+      "Agent": "distill",
+      "AnswerSchema": "distill",
+      "SystemStep": null,
+      "Arguments": {},
+      "Transitions": [
+        {
+          "Field": "verdict",
+          "Value": "propose",
+          "VisitCap": 3,
+          "Target": "gate"
+        },
+        {
+          "Field": "verdict",
+          "Value": "none",
+          "VisitCap": 3,
+          "Target": "end",
+          "Outcome": "nothing-to-distill"
+        }
+      ],
+      "Fields": [],
+      "Sources": [
+        {
+          "Origin": true
+        }
+      ]
+    },
+    {
+      "Name": "gate",
+      "Agent": null,
+      "AnswerSchema": null,
+      "SystemStep": "wait-for-human",
+      "Arguments": {
+        "lever": "Read the lessons the distill step proposes with coa flow-run show first: each entry of its parcels list is one lesson, with its title, its lesson text, and its provenance. Then run coa flow-run resume with --answer pursue to record every proposed lesson as a lesson parcel at recorded, where it is in force at once, or with --answer stop to record none. Either answer ends the flow run and closes this distillation as distilled. To decline, answer stop rather than stopping the flow run, since only its end closes the distillation."
+      },
+      "Transitions": [
+        {
+          "Field": "answer",
+          "Value": "pursue",
+          "VisitCap": 3,
+          "Target": "derive-parcels"
+        },
+        {
+          "Field": "answer",
+          "Value": "stop",
+          "VisitCap": 3,
+          "Target": "end",
+          "Outcome": "stopped"
+        }
+      ],
+      "Fields": [],
+      "Sources": []
+    },
+    {
+      "Name": "derive-parcels",
+      "Agent": null,
+      "AnswerSchema": null,
+      "SystemStep": "derive-parcels",
+      "Arguments": {
+        "from": "distill"
+      },
+      "Transitions": [
+        {
+          "Field": "verdict",
+          "Value": "done",
+          "VisitCap": 3,
+          "Target": "end"
+        }
+      ],
+      "Fields": [],
+      "Sources": []
+    }
+  ]
+}

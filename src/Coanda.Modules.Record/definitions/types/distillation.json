@@ -1,0 +1,23 @@
+{
+  "Name": "distillation",
+  "Stages": [
+    "distilling",
+    "paused",
+    "closed"
+  ],
+  "EntryStages": [
+    "distilling"
+  ],
+  "TerminalStage": "closed",
+  "Resolutions": [
+    "distilled"
+  ],
+  "PausedStage": "paused",
+  "Moves": {},
+  "FlowBindings": [],
+  "GateBindings": [],
+  "Fields": [],
+  "Derives": [
+    "lesson"
+  ]
+}

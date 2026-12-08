@@ -134,7 +134,7 @@ public sealed class DaemonSeedingTests
         {
             await using IQuerySession session = store.QuerySession(Tenants.Node);
             IReadOnlyList<Definition> all = await session.Query<Definition>().ToListAsync(CancellationToken.None);
-            List<Definition> flows = [.. all.Where(d => d.Kind == DefinitionKind.Flow)];
+            List<Definition> flows = [.. all.Where(d => d.Kind == DefinitionKind.Flow && d.Module == SoftwareSteps.Module)];
             Assert.Equivalent(SoftwareFlows.All.Select(f => (f.Name, f.Hash)), flows.Select(d => (d.Name, d.ContentHash)), strict: true);
             Assert.All(flows, d => Assert.True(d.Scope == DefinitionScope.Module && d.Status == DefinitionStatus.Published && d.VersionNumber == 1));
             Assert.All(flows, d => Assert.True(Flow.FromJson(d.Content).Hash == d.ContentHash));
@@ -206,7 +206,7 @@ public sealed class DaemonSeedingTests
 
         await using IQuerySession session = store.QuerySession(Tenants.Node);
         IReadOnlyList<Definition> all = await session.Query<Definition>().ToListAsync(CancellationToken.None);
-        List<Definition> flows = [.. all.Where(d => d.Kind == DefinitionKind.Flow)];
+        List<Definition> flows = [.. all.Where(d => d.Kind == DefinitionKind.Flow && d.Module == SoftwareSteps.Module)];
         // the merge flow is published as its first version and the others are left as they were
         Assert.Equivalent(SoftwareFlows.All.Select(c => (c.Name, 1, c.Hash)), flows.Select(d => (d.Name, d.VersionNumber, d.ContentHash)), strict: true);
         Assert.All(flows, d => Assert.True(d.Status == DefinitionStatus.Published && d.Scope == DefinitionScope.Module));
@@ -298,7 +298,7 @@ public sealed class DaemonSeedingTests
 
         await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
         await using IQuerySession session = store.QuerySession(Tenants.Node);
-        List<Definition> flows = [.. (await session.Query<Definition>().ToListAsync(CancellationToken.None)).Where(d => d.Kind == DefinitionKind.Flow)];
+        List<Definition> flows = [.. (await session.Query<Definition>().ToListAsync(CancellationToken.None)).Where(d => d.Kind == DefinitionKind.Flow && d.Module == SoftwareSteps.Module)];
         Assert.Equal(
             [
                 (1, "3ea9bf7b75a6e9f4", DefinitionStatus.Published),
@@ -337,7 +337,7 @@ public sealed class DaemonSeedingTests
 
         await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
         await using IQuerySession session = store.QuerySession(Tenants.Node);
-        List<Definition> flows = [.. (await session.Query<Definition>().ToListAsync(CancellationToken.None)).Where(d => d.Kind == DefinitionKind.Flow)];
+        List<Definition> flows = [.. (await session.Query<Definition>().ToListAsync(CancellationToken.None)).Where(d => d.Kind == DefinitionKind.Flow && d.Module == SoftwareSteps.Module)];
         Assert.Equal(
             [
                 (1, "234c40c4476b19d7", DefinitionStatus.Published),
@@ -376,7 +376,7 @@ public sealed class DaemonSeedingTests
 
         await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
         await using IQuerySession session = store.QuerySession(Tenants.Node);
-        List<Definition> flows = [.. (await session.Query<Definition>().ToListAsync(CancellationToken.None)).Where(d => d.Kind == DefinitionKind.Flow)];
+        List<Definition> flows = [.. (await session.Query<Definition>().ToListAsync(CancellationToken.None)).Where(d => d.Kind == DefinitionKind.Flow && d.Module == SoftwareSteps.Module)];
         Assert.Equal(
             [
                 (1, "fabaabb2eb82ff10", DefinitionStatus.Published),
@@ -418,7 +418,7 @@ public sealed class DaemonSeedingTests
 
         await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
         await using IQuerySession session = store.QuerySession(Tenants.Node);
-        List<Definition> flows = [.. (await session.Query<Definition>().ToListAsync(CancellationToken.None)).Where(d => d.Kind == DefinitionKind.Flow)];
+        List<Definition> flows = [.. (await session.Query<Definition>().ToListAsync(CancellationToken.None)).Where(d => d.Kind == DefinitionKind.Flow && d.Module == SoftwareSteps.Module)];
         Assert.Equal(
             [
                 (1, PreviousFlows.DiscoveryBeforeDerive.Hash, DefinitionStatus.Published),
@@ -463,7 +463,7 @@ public sealed class DaemonSeedingTests
 
         await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
         await using IQuerySession session = store.QuerySession(Tenants.Node);
-        List<Definition> flows = [.. (await session.Query<Definition>().ToListAsync(CancellationToken.None)).Where(d => d.Kind == DefinitionKind.Flow)];
+        List<Definition> flows = [.. (await session.Query<Definition>().ToListAsync(CancellationToken.None)).Where(d => d.Kind == DefinitionKind.Flow && d.Module == SoftwareSteps.Module)];
         Assert.Equal(
             [
                 (1, PreviousFlows.DiscoveryBeforeDerive.Hash, DefinitionStatus.Published),
@@ -498,7 +498,7 @@ public sealed class DaemonSeedingTests
 
         await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
         await using IQuerySession session = store.QuerySession(Tenants.Node);
-        List<Definition> flows = [.. (await session.Query<Definition>().ToListAsync(CancellationToken.None)).Where(d => d.Kind == DefinitionKind.Flow)];
+        List<Definition> flows = [.. (await session.Query<Definition>().ToListAsync(CancellationToken.None)).Where(d => d.Kind == DefinitionKind.Flow && d.Module == SoftwareSteps.Module)];
         Assert.Equal(
             [
                 (1, PreviousFlows.DiscoveryBeforeDerive.Hash, DefinitionStatus.Published),
@@ -527,7 +527,7 @@ public sealed class DaemonSeedingTests
 
         await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
         await using IQuerySession session = store.QuerySession(Tenants.Node);
-        List<Definition> flows = [.. (await session.Query<Definition>().ToListAsync(CancellationToken.None)).Where(d => d.Kind == DefinitionKind.Flow)];
+        List<Definition> flows = [.. (await session.Query<Definition>().ToListAsync(CancellationToken.None)).Where(d => d.Kind == DefinitionKind.Flow && d.Module == SoftwareSteps.Module)];
         Assert.Equal(
             [
                 (1, "99394fe8fe3dc80e", DefinitionStatus.Published),

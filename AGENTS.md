@@ -93,10 +93,13 @@ code, and `decisions.md` in its worktree carries the binding rules.
   Its `module.json` and its `definitions` folder (one JSON file per type, flow, and agent) are copied
   to `modules/software/` beside `coa`, from where the daemon imports the definitions in module scope at start.
 - `src/Coanda.Modules.Record`: the record module, which has no code of its own: a `module.json` named
-  `record` and a `definitions` folder holding the `decision` and `lesson` parcel types and no flow, agent,
-  or trigger, copied to `modules/record/` beside `coa`. The executable composes it as the SDK's stock
-  module (`StockModule`), and it stays off for a project until an owner switches it on. Its `README.md`
-  says why a recorded decision or lesson sits in a stage that is not terminal. Its `scripts/import-hall9k.cs`
+  `record` and a `definitions` folder holding the `decision` and `lesson` parcel types and the distill
+  definitions: the `distillation` parcel type, which may derive lessons, the `distill` flow and the confined
+  `distill` agent it runs, and the `distill-on-build-end` trigger, which creates a distillation and starts the
+  `distill` flow on it at the end of each build flow run on a task. All of it is copied to `modules/record/`
+  beside `coa`. The executable composes it as the SDK's stock module (`StockModule`), and it stays off for a
+  project until an owner switches it on. Its `README.md` says why a recorded decision or lesson sits in a stage
+  that is not terminal, and what the distill flow costs a project it is on for. Its `scripts/import-hall9k.cs`
   is a file-based app a person runs with `dotnet run --file` to import a project's rendered hall9k decisions
   and lessons through `coa`; the project file keeps it out of the module's compilation and output, and
   `tests/Coanda.Tests/Modules/RecordModule/ImportScriptTests.cs` runs it.
