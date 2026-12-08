@@ -167,7 +167,12 @@ function isAssignment(kind) {
   return kind >= ts.SyntaxKind.FirstAssignment && kind <= ts.SyntaxKind.LastAssignment;
 }
 
-/** The names a file binds by a default import of a relative path, which can only be one of the package's own files. */
+// A default import of one of these asset files gives the address the bundler chose for it. A query or a fragment can
+// ask the bundler for something other than that address (?raw gives the file's text, ?inline a data: address), and a
+// module of the package can export any string as its default, so neither counts as a file of the package.
+const OwnAssetFile = /^\.{1,2}\/[^?#]*\.(?:svg|png|jpg|jpeg|gif|webp|avif|ico|woff2)$/u;
+
+/** The names a file binds by a default import of an asset file of the package, whose value is that file's address. */
 function ownFileImports(source) {
   const names = new Set();
   for (const statement of source.statements) {
@@ -177,7 +182,7 @@ function ownFileImports(source) {
 
     const from = statement.moduleSpecifier.text;
     const imported = statement.importClause?.name;
-    if ((from.startsWith('./') || from.startsWith('../')) && imported !== undefined && !statement.importClause.isTypeOnly) {
+    if (OwnAssetFile.test(from) && imported !== undefined && !statement.importClause.isTypeOnly) {
       names.add(imported.text);
     }
   }
