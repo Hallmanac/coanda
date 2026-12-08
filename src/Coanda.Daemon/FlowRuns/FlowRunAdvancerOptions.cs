@@ -42,4 +42,10 @@ public sealed record FlowRunAdvancerOptions(TimeSpan AgentStepLimit, TimeSpan Ch
     /// name; null awaits nothing. Only a test supplies it, to fail that recording as a store failure would.
     /// </summary>
     internal Func<Guid, string, CancellationToken, Task>? RecordingAnswer { get; init; }
+
+    /// <summary>
+    /// What the runner awaits just before it records a group visit's joined result, given the flow run's id; null
+    /// awaits nothing. Only a test supplies it, to fail that recording or to pause the flow run before it.
+    /// </summary>
+    internal Func<Guid, CancellationToken, Task>? Joining { get; init; }
 }

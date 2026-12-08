@@ -107,6 +107,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
     private readonly Func<Guid, CancellationToken, Task>? preparingLaunches;
     private readonly Func<Guid, CancellationToken, Task>? readingMembers;
     private readonly Func<Guid, string, CancellationToken, Task>? recordingAnswer;
+    private readonly Func<Guid, CancellationToken, Task>? joining;
     private readonly ILogger<FlowRunAdvancer> logger;
     private readonly CancellationTokenSource stopping = new();
     private readonly Lock gate = new();
@@ -174,6 +175,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
         preparingLaunches = options.PreparingLaunches;
         readingMembers = options.ReadingMembers;
         recordingAnswer = options.RecordingAnswer;
+        joining = options.Joining;
         this.flowRunWorkers = flowRunWorkers;
         this.logger = logger;
     }
@@ -840,8 +842,10 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
     /// status between members, leaves its siblings to run to their own ends before the pass fails. A pause or failure
     /// before any member runs ends the sessions of the members it would have reattached the same way. Every recording
     /// the members make goes through the flow run's one worker, one at a time (<see cref="RecordAsync"/>). A resume of
-    /// a pause before every member answered runs only the members with no answer on the same visit; a resume once every
-    /// member answered (the join paused) enters the group again as a new visit.
+    /// a pause before every member answered runs only the members with no answer on the same visit. A resume once
+    /// every member answered and before the join was recorded joins the recorded answers again under the flow the flow
+    /// run started under, recording the join and routing on it with no member run; only when that join refuses does it
+    /// enter the group again as a new visit.
     /// </summary>
     private async Task<bool> GroupAsync(
         Principal principal, string project, FlowRun flowRun, Flow flow, FlowStep group, FlowRunStepEntry visit, CancellationToken cancellationToken)
@@ -849,6 +853,13 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
         IReadOnlyList<FlowRunStepEntry> entered = flowRun.OpenMembers;
         if (entered.Count > 0 && entered.All(member => member.IsRecorded) && visit.ResumedAt is not null)
         {
+            // The join is a function of the recorded answers and the flow, so a resume before it was recorded (a pause
+            // between the last answer and the join, or a failed recording of the join) joins them now, running no member.
+            if (Interpreter.Join(flow, group, AnswersOf(entered)).Result is JsonElement rejoined)
+            {
+                return await JoinAsync(principal, project, flowRun, flow, group, rejoined, cancellationToken);
+            }
+
             int visits = flowRun.Position.VisitsTo(group.Name);
             if (!Interpreter.CanFireAtNextVisit(group, visits))
             {
@@ -959,8 +970,7 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
             return false;
         }
 
-        GroupJoin join = Interpreter.Join(
-            flow, group, members.ToDictionary(member => member.Step, member => member.Answer.GetValueOrDefault(), StringComparer.Ordinal));
+        GroupJoin join = Interpreter.Join(flow, group, AnswersOf(members));
         if (join.Result is not JsonElement result)
         {
             await PauseAsync(
@@ -969,6 +979,22 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
                 FlowRunLevers.PerformAgain(group.Name),
                 cancellationToken);
             return false;
+        }
+
+        return await JoinAsync(principal, project, flowRun, flow, group, result, cancellationToken);
+    }
+
+    /// <summary>The answers <paramref name="members"/> recorded, by member name, as the join reads them.</summary>
+    private static Dictionary<string, JsonElement> AnswersOf(IReadOnlyList<FlowRunStepEntry> members) =>
+        members.ToDictionary(member => member.Step, member => member.Answer.GetValueOrDefault(), StringComparer.Ordinal);
+
+    /// <summary>Records <paramref name="result"/> as the group visit's joined result and routes on it; true when the flow run entered another step and is still running.</summary>
+    private async Task<bool> JoinAsync(
+        Principal principal, string project, FlowRun flowRun, Flow flow, FlowStep group, JsonElement result, CancellationToken cancellationToken)
+    {
+        if (joining is { } join)
+        {
+            await join(flowRun.Id, cancellationToken);
         }
 
         FlowRun joined = await RecordAsync(flowRun.Id, () => flowRuns.JoinAsync(principal, project, flowRun.Id, cancellationToken), cancellationToken);
