@@ -4,13 +4,16 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Coanda.Core;
 using Coanda.Core.Agents;
+using Coanda.Core.Agents.Events;
 using Coanda.Core.Definitions;
 using Coanda.Core.Definitions.Events;
 using Coanda.Core.FlowRuns;
 using Coanda.Core.FlowRuns.Events;
 using Coanda.Core.Identity.Events;
+using Coanda.Core.Modules.Events;
 using Coanda.Core.Parcels.Events;
 using Coanda.Core.Projects;
+using Coanda.Core.Projects.Events;
 using Coanda.Core.Parcels;
 using Coanda.Core.Registry;
 using Coanda.Core.Triggers;
@@ -509,6 +512,44 @@ public sealed class LedgerImportTests
 
         AssertStopped(again, peer, ImportFaultKind.NodeScope, at: 2, stored: 0, held: 1);
         Assert.DoesNotContain(await peers.Node.EventsAsync(Alpha), e => e.StreamId == definition);
+    }
+
+    [Theory]
+    [InlineData("project_profile_set")]
+    [InlineData("module_profile_selected")]
+    [InlineData("agent_overlay_set")]
+    [InlineData("agent_overlay_cleared")]
+    public async Task An_event_of_a_type_only_the_node_tenant_records_stops_its_origin_every_round(string type)
+    {
+        await using Peers peers = await Peers.StartAsync();
+        PeerChain peer = peers.Vouched();
+        Fill(peer, 1);
+        Guid stream = Ids.New();
+        object nodeOnly = type switch
+        {
+            "project_profile_set" => new ProjectProfileSet(stream, Alpha, "work", "peer", At),
+            "module_profile_selected" => new ModuleProfileSelected(stream, Alpha, "software", "work", "peer", At),
+            "agent_overlay_set" => new AgentOverlaySet(stream, Alpha, "builder", "claude", "claude-opus-5-5", "high", "peer", At),
+            "agent_overlay_cleared" => new AgentOverlayCleared(stream, Alpha, "builder", "peer", At),
+            _ => throw new ArgumentOutOfRangeException(nameof(type), type, "No node-tenant event of that type."),
+        };
+        Assert.Equal(type, peer.Stored(nodeOnly).Type);
+        peer.Add(nodeOnly, stream);
+        Fill(peer, 1);
+        await peers.PushAsync(peers.Root, peer);
+
+        LedgerImportReport report = await peers.Node.Import.ImportAsync(Alpha, None);
+
+        AssertStopped(report, peer, ImportFaultKind.NodeScope, at: 2, stored: 1);
+        Assert.Equal(
+            $"Line 2 is a '{type}', a type only a node's own tenant records: a project's record never carries one, and import refuses it.",
+            Of(report, peer).Fault?.Reason);
+        Assert.DoesNotContain(await peers.Node.EventsAsync(Alpha), e => e.StreamId == stream);
+
+        LedgerImportReport again = await peers.Node.Import.ImportAsync(Alpha, None);
+
+        AssertStopped(again, peer, ImportFaultKind.NodeScope, at: 2, stored: 0, held: 1);
+        Assert.DoesNotContain(await peers.Node.EventsAsync(Alpha), e => e.StreamId == stream);
     }
 
     [Fact]
