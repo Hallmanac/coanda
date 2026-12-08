@@ -108,7 +108,7 @@ public sealed class ModuleCompositionTests
     }
 
     [Fact]
-    public async Task A_daemon_started_through_the_composition_hosts_the_evals_module_as_a_stock_module_and_imports_its_three_definitions_in_module_scope()
+    public async Task A_daemon_started_through_the_composition_hosts_the_evals_module_as_a_stock_module_and_imports_its_four_definitions_in_module_scope()
     {
         using var temp = new TemporaryHome();
         DaemonOptions options = ModuleComposition.Compose(

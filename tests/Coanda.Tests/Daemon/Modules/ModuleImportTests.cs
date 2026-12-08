@@ -110,6 +110,7 @@ public sealed class ModuleImportTests
         { DefinitionKind.ParcelType, "evaluation", "6c135858807159b8" },
         { DefinitionKind.Flow, "judge", "c10bad5b8ed7ff96" },
         { DefinitionKind.Agent, "judge", "79ea31495e252f86" },
+        { DefinitionKind.Trigger, "judge-on-end", "ccd804385279a3d1" },
     };
 
     private static async Task StartAndStopAsync(NodeHome home, DaemonOptions? options = null) =>
@@ -163,7 +164,7 @@ public sealed class ModuleImportTests
     }
 
     [Fact]
-    public async Task The_software_module_brings_exactly_the_twenty_four_definitions_the_record_module_its_six_the_evals_module_its_three_and_nothing_else_is_imported()
+    public async Task The_software_module_brings_exactly_the_twenty_four_definitions_the_record_module_its_six_the_evals_module_its_four_and_nothing_else_is_imported()
     {
         using var temp = new TemporaryHome();
         await StartAndStopAsync(temp.Home);
