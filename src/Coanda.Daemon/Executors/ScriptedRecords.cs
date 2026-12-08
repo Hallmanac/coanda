@@ -1,3 +1,5 @@
+using Coanda.Core.Agents;
+
 namespace Coanda.Daemon.Executors;
 
 /// <summary>A spawn the <see cref="ScriptedExecutor"/> received, with every value it was given, the names of the skills it was given among them.</summary>
@@ -16,6 +18,9 @@ public sealed record ScriptedSpawn(
 
     /// <summary>The folder under the work directory the spawn's session files were to go into.</summary>
     public SessionFolder Folder { get; init; } = SessionFolder.Root;
+
+    /// <summary>The model spec the agent was spawned with, which a node-local overlay may have made differ from its published one; null on a spawn built without it.</summary>
+    public ModelSpec? Model { get; init; }
 }
 
 /// <summary>A resume or send message the <see cref="ScriptedExecutor"/> received.</summary>

@@ -20,6 +20,14 @@ public static class FlowRunLevers
     public static string EditToolHeld(string member, string agent) =>
         $"Publish a version of agent '{agent}' without the edit tool and resume the flow run to perform member '{member}' again, or stop the flow run.";
 
+    /// <summary>
+    /// Names what a person acts on when this node's overlay of a step's agent was set against another vendor than the
+    /// published agent's: the overlay, set again against the published agent or cleared by <paramref name="commands"/>,
+    /// before a resume performs the step again.
+    /// </summary>
+    public static string OverlayVendorChanged(string step, string commands) =>
+        $"Set this node's overlay of the agent again or clear it ({commands}), then resume the flow run to perform step '{step}' again.";
+
     /// <summary>Names the way out of a flow run that has spawned as many agents as its flow allows: a resume cannot spawn another.</summary>
     public static string SpawnCapReached(string flow) =>
         $"Stop the flow run; flow '{flow}' allows no more spawns, so a resume cannot perform another agent step.";
