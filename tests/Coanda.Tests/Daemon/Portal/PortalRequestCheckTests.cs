@@ -129,30 +129,34 @@ public sealed class PortalRequestCheckTests
         string[] mapped = [.. endpoints.SelectMany(e => PortalCalls.MethodsOf(e).Select(m => PortalAllowlist.KeyOf(m, e.RoutePattern.RawText)))];
         Assert.Empty(PortalAllowlist.Reaches.Keys.Except(mapped));
 
-        // A portal session reaches exactly the needs-you routes, the fleet home's, and a project's flow runs and their pause.
+        // A portal session reaches exactly the needs-you routes, the fleet home's, a project's flow runs and their pause,
+        // and a project's types and parcel list.
         Assert.Equal(
             [
                 "GET /attention",
                 "GET /attention/held",
                 "GET /flow-runs",
                 "GET /node",
+                "GET /parcels",
                 "GET /projects",
                 "GET /projects/{**name}",
                 "GET /status",
+                "GET /types",
                 "POST /flow-runs/{id:guid}/pause",
                 "POST /flow-runs/{id:guid}/resume",
                 "POST /flow-runs/{id:guid}/stop",
             ],
             PortalAllowlist.Reaches.Where(d => d.Value == PortalReach.Allowed).Select(d => d.Key).Order(StringComparer.Ordinal));
 
-        // Every route the foundation refused that this table does not open by name stays refused, the single flow run among them.
+        // Every route the foundation refused that this table does not open by name stays refused: the single flow run,
+        // the single parcel, and every act on a parcel among them.
         string[] stillRefused =
         [
-            "POST /stop", "GET /types", "GET /flows", "GET /agents", "GET /definitions", "GET /definitions/{id:guid}", "POST /definitions",
+            "POST /stop", "GET /flows", "GET /agents", "GET /definitions", "GET /definitions/{id:guid}", "POST /definitions",
             "POST /definitions/publish", "POST /definitions/retire", "GET /flow-runs/{id:guid}", "POST /flow-runs",
             "POST /flow-runs/{id:guid}/outcome", "GET /window", "GET /window/recipe", "POST /window/attach", "POST /projects",
             "POST /projects/profile", "GET /project-modules", "POST /project-modules/settings", "POST /project-modules/profile",
-            "POST /project-modules/on", "POST /project-modules/off", "GET /parcels", "GET /parcels/{id:guid}", "POST /parcels",
+            "POST /project-modules/on", "POST /project-modules/off", "GET /parcels/{id:guid}", "POST /parcels",
             "POST /parcels/move", "POST /parcels/close", "POST /parcels/migrate", "POST /parcels/claim", "POST /parcels/set-field",
             "POST /parcels/relate", "POST /events", "POST /node/vouch", "POST /join", "GET /openapi/{documentName}.json",
             $"POST {PortalEndpoints.CodePath}", $"POST {PortalEndpoints.ClosePath}",

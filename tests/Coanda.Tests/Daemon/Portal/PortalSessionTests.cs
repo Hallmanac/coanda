@@ -339,7 +339,6 @@ public sealed partial class PortalSessionTests
             (HttpMethod.Get, "/openapi/v1.json"),
             (HttpMethod.Post, PortalEndpoints.CodePath),
             (HttpMethod.Post, PortalEndpoints.ClosePath),
-            (HttpMethod.Get, $"/parcels?project={Project}"),
             (HttpMethod.Get, $"/parcels/{id}?project={Project}"),
             (HttpMethod.Get, $"/flow-runs/{id}?project={Project}"),
             (HttpMethod.Post, "/flow-runs"),
@@ -347,7 +346,13 @@ public sealed partial class PortalSessionTests
             (HttpMethod.Post, "/projects"),
             (HttpMethod.Post, "/projects/profile"),
             (HttpMethod.Get, $"/project-modules?project={Project}"),
-            (HttpMethod.Get, "/types"),
+            (HttpMethod.Post, "/parcels"),
+            (HttpMethod.Post, "/parcels/move"),
+            (HttpMethod.Post, "/parcels/close"),
+            (HttpMethod.Post, "/parcels/set-field"),
+            (HttpMethod.Post, "/parcels/relate"),
+            (HttpMethod.Post, "/parcels/migrate"),
+            (HttpMethod.Post, "/parcels/claim"),
             (HttpMethod.Get, "/window"),
             (HttpMethod.Get, "/no-such-route"),
             (HttpMethod.Delete, "/attention"),
@@ -361,7 +366,7 @@ public sealed partial class PortalSessionTests
         }
 
         // Still running: the refused stop did not stop the daemon.
-        foreach (string path in new[] { "/attention", "/attention/held", $"/attention?project={Project}", "/status", "/node", "/projects", ProjectEndpoints.PathOf(Project), $"/flow-runs?project={Project}" })
+        foreach (string path in new[] { "/attention", "/attention/held", $"/attention?project={Project}", "/status", "/node", "/projects", ProjectEndpoints.PathOf(Project), $"/flow-runs?project={Project}", $"/types?project={Project}", $"/parcels?project={Project}" })
         {
             using HttpResponseMessage answer = await PortalCalls.SendAsync(daemon, HttpMethod.Get, path, session);
             Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
@@ -375,6 +380,44 @@ public sealed partial class PortalSessionTests
             Assert.Equal(HttpStatusCode.UnprocessableEntity, answer.StatusCode);
             Assert.Equal("no-store", answer.Headers.CacheControl?.ToString());
         }
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task A_session_reads_a_projects_types_and_parcels_and_is_refused_a_move_which_leaves_the_parcel_where_it_was()
+    {
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { PortalPath = PortalCalls.Fixture }, None);
+        await RegisteredProjects.AddAsync(daemon, Project, None);
+        using var shell = new DaemonClient(temp.Home, sessionToken: null);
+        ParcelView added = await shell.PostAsync<ParcelView>("/parcels", new ParcelAddRequest(Project, "task", "Read from the portal", null), None);
+        TypeView task = (await shell.GetAsync<List<TypeView>>($"/types?project={Project}", None)).Single(t => t.Name == "task");
+        string session = await PortalCalls.SessionAsync(daemon);
+
+        using (HttpResponseMessage types = await PortalCalls.SendAsync(daemon, HttpMethod.Get, $"/types?project={Project}", session))
+        {
+            Assert.Equal(HttpStatusCode.OK, types.StatusCode);
+            List<TypeView>? read = await types.Content.ReadFromJsonAsync<List<TypeView>>(None);
+            Assert.Equal(task.Stages, Assert.Single(read ?? [], t => t.Name == "task").Stages);
+        }
+
+        using (HttpResponseMessage parcels = await PortalCalls.SendAsync(daemon, HttpMethod.Get, $"/parcels?project={Project}", session))
+        {
+            Assert.Equal(HttpStatusCode.OK, parcels.StatusCode);
+            List<ParcelView>? read = await parcels.Content.ReadFromJsonAsync<List<ParcelView>>(None);
+            ParcelView shown = Assert.Single(read ?? [], p => p.Id == added.Id);
+            Assert.Equal(("Read from the portal", added.Stage), (shown.Title, shown.Stage));
+        }
+
+        string to = task.Stages.First(s => s != added.Stage);
+        using (HttpResponseMessage move = await PortalCalls.SendAsync(daemon, HttpMethod.Post, "/parcels/move", session, new ParcelMoveRequest(Project, added.Id, to)))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, move.StatusCode);
+            Assert.Equal("""{"error":"A portal session may not call this route."}""", await move.Content.ReadAsStringAsync(None));
+        }
+
+        Assert.Equal(added.Stage, (await shell.GetAsync<ParcelView>($"/parcels/{added.Id}?project={Project}", None)).Stage);
 
         await daemon.StopAsync(None);
     }
