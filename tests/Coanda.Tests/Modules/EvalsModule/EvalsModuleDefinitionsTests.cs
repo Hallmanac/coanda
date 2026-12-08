@@ -244,10 +244,11 @@ public sealed class EvalsModuleDefinitionsTests
         // An unscorable answer first holds the parcel at open: an evaluation judged for the first time is
         // already there, and the type allows no move from scored back to open, so judging a scored evaluation
         // again pauses the flow run here and leaves its score and the rationale that earned it together.
-        string reopen = Next("judge", "unscorable").Target;
-        Assert.Equal(CoreSystemSteps.MoveParcel, steps[reopen].SystemStep);
-        Assert.Equal("open", steps[reopen].Arguments["stage"].GetString());
-        string unscorable = Next(reopen, "done").Target;
+        string holdAtOpen = Next("judge", "unscorable").Target;
+        Assert.Equal("hold-at-open", holdAtOpen);
+        Assert.Equal(CoreSystemSteps.MoveParcel, steps[holdAtOpen].SystemStep);
+        Assert.Equal("open", steps[holdAtOpen].Arguments["stage"].GetString());
+        string unscorable = Next(holdAtOpen, "done").Target;
         Assert.Equal(("judge", "rationale", "rationale"), Writes(unscorable));
         Assert.Equal((Flow.End, "not-scored"), Next(unscorable, "done"));
 
