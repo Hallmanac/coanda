@@ -481,6 +481,9 @@ h3 {
 }
 
 .screen-back {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
   margin-bottom: 12px;
 }
 
@@ -596,4 +599,96 @@ h3 {
 .button-hold {
   background: var(--needs);
   color: var(--floor-raised);
+}
+
+/* The parcels screen: one row of stage columns per type, scrolling sideways when the stages do not fit. */
+.screen-wide {
+  max-width: 1280px;
+}
+
+.type-board {
+  display: grid;
+  gap: 12px;
+}
+
+.board {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(230px, 1fr);
+  gap: 12px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+
+.stage-column {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: 10px;
+  border-radius: var(--radius-box);
+  background: var(--floor-left);
+  border: 1px solid var(--line);
+}
+
+.stage-count {
+  margin: 0;
+  color: var(--ink-mute);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.stage-parcels {
+  display: grid;
+  gap: 10px;
+}
+
+.parcel-card {
+  padding: 10px 12px 12px;
+  border-left: 4px solid var(--accent);
+}
+
+.parcel-card .facts {
+  grid-template-columns: 1fr;
+  gap: 2px;
+}
+
+.apart .entries {
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+}
+
+.apart .parcel-card {
+  border-left-color: var(--ink-mute);
+}
+
+.parcel-view {
+  display: grid;
+  gap: 12px;
+}
+
+.entry-parcel {
+  border-left: 4px solid var(--accent);
+}
+
+.parcel-view-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 0;
+  font-size: 16px;
+  font-weight: 750;
+}
+
+.parcel-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 10px;
+}
+
+.live-mark {
+  margin: 0 0 10px;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--running);
 }

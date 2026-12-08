@@ -22,14 +22,19 @@ export function Authored({ children }: { readonly children: ReactNode }) {
   );
 }
 
-/** One named value inside an authored region, drawn as plain text. */
-export function Fact({ name, value, mono = false }: { readonly name: string; readonly value: string; readonly mono?: boolean }) {
+/** One named value inside an authored region, drawn as plain text, with the page's own words for an empty one. */
+export function Fact({ name, value, mono = false, missing = 'none given' }: {
+  readonly name: string;
+  readonly value: string;
+  readonly mono?: boolean;
+  readonly missing?: string;
+}) {
   return (
     <div className="fact">
       <dt>{name}</dt>
       <dd className={mono ? 'mono' : undefined}>
         {value === ''
-          ? <span className="missing">none given</span>
+          ? <span className="missing">{missing}</span>
           : plain(value)}
       </dd>
     </div>

@@ -281,3 +281,146 @@ export function readFlowRuns(answer: unknown): FlowRun[] | null {
     };
   });
 }
+
+// A project's types and parcels. The shapes follow TypeView (TypeContracts.cs), and ParcelView, ParcelFieldView, and
+// the core's FieldValue, FieldReference, and ParcelRelation (ParcelContracts.cs and Coanda.Core/Parcels).
+
+/** A parcel type as GET /types answers it: the version the project resolves now, with its stages in order. */
+export type ParcelType = {
+  readonly name: string;
+  readonly hash: string;
+  readonly stages: readonly string[];
+  readonly resolutions: readonly string[];
+};
+
+/**
+ * The value a parcel holds in one field: its text, its items, or its reference, the one shape it sets; none when it
+ * holds no value; and, for a value that sets no shape or more than one, its JSON text, never read for its meaning.
+ */
+export type FieldValue =
+  | { readonly shape: 'text'; readonly text: string }
+  | { readonly shape: 'items'; readonly items: readonly string[] }
+  | { readonly shape: 'reference'; readonly id: string; readonly url: string | null }
+  | { readonly shape: 'none' }
+  | { readonly shape: 'unread'; readonly json: string };
+
+/** A field the parcel's type version declares, with the value the parcel holds in it. */
+export type ParcelField = {
+  readonly name: string;
+  readonly kind: string;
+  readonly value: FieldValue;
+};
+
+/** A relation a parcel holds to another parcel of its project, with the flow run that caused it when it names one. */
+export type ParcelRelation = {
+  readonly kind: string;
+  readonly relatedParcelId: string;
+  readonly flowRunId: string;
+};
+
+/** A parcel as GET /parcels answers it. An optional member it does not hold reads as empty. */
+export type Parcel = {
+  readonly id: string;
+  readonly project: string;
+  readonly type: string;
+  readonly typeHash: string;
+  readonly stage: string;
+  readonly title: string;
+  readonly createdBy: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly resolution: string;
+  readonly closeReason: string;
+  readonly liveFlowRunId: string;
+  readonly fields: readonly ParcelField[];
+  readonly relations: readonly ParcelRelation[];
+  readonly origin: string;
+};
+
+/** The types in an answer, or null when the answer is not a list. */
+export function readTypes(answer: unknown): ParcelType[] | null {
+  if (!Array.isArray(answer)) {
+    return null;
+  }
+
+  return answer.map((item: unknown) => {
+    const type = members(item);
+    return {
+      name: text(type['name']),
+      hash: text(type['hash']),
+      stages: list(type['stages']).map(text),
+      resolutions: list(type['resolutions']).map(text),
+    };
+  });
+}
+
+/** The parcels in an answer, or null when the answer is not a list. */
+export function readParcels(answer: unknown): Parcel[] | null {
+  if (!Array.isArray(answer)) {
+    return null;
+  }
+
+  return answer.map((item: unknown) => {
+    const parcel = members(item);
+    return {
+      id: text(parcel['id']),
+      project: text(parcel['project']),
+      type: text(parcel['type']),
+      typeHash: text(parcel['typeHash']),
+      stage: text(parcel['stage']),
+      title: text(parcel['title']),
+      createdBy: text(parcel['createdBy']),
+      createdAt: text(parcel['createdAt']),
+      updatedAt: text(parcel['updatedAt']),
+      resolution: text(parcel['resolution']),
+      closeReason: text(parcel['closeReason']),
+      liveFlowRunId: text(parcel['liveFlowRunId']),
+      fields: list(parcel['fields']).map((entry) => {
+        const field = members(entry);
+        return { name: text(field['name']), kind: text(field['kind']), value: fieldValueOf(field['value']) };
+      }),
+      relations: list(parcel['relations']).map((entry) => {
+        const relation = members(entry);
+        return {
+          kind: text(relation['kind']),
+          relatedParcelId: text(relation['relatedParcelId']),
+          flowRunId: text(relation['flowRunId']),
+        };
+      }),
+      origin: text(parcel['origin']),
+    };
+  });
+}
+
+const given = (value: unknown): boolean => value !== undefined && value !== null;
+
+/** A field's value by the one shape it sets, as FieldValue.Kind decides it. */
+function fieldValueOf(value: unknown): FieldValue {
+  if (!given(value)) {
+    return { shape: 'none' };
+  }
+
+  const shapes = members(value);
+  const [textValue, items, reference] = [shapes['text'], shapes['items'], shapes['reference']];
+  const set = [textValue, items, reference].filter(given).length;
+  if (set === 1 && typeof textValue === 'string') {
+    return { shape: 'text', text: textValue };
+  }
+
+  if (set === 1 && Array.isArray(items)) {
+    return { shape: 'items', items: items.map(text) };
+  }
+
+  if (set === 1 && isObject(reference)) {
+    const referenced = members(reference);
+    return {
+      shape: 'reference',
+      id: text(referenced['id']),
+      url: typeof referenced['url'] === 'string' && referenced['url'] !== ''
+        ? referenced['url']
+        : null,
+    };
+  }
+
+  return { shape: 'unread', json: jsonText(value) };
+}

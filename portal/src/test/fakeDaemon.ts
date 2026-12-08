@@ -189,3 +189,36 @@ export function flowRunView(overrides: Record<string, unknown> = {}): Record<str
     ...overrides,
   };
 }
+
+/** A parcel type as GET /types carries it. */
+export function typeView(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    name: 'task',
+    hash: 'a1b2c3d4e5f60718',
+    stages: ['backlog', 'ready', 'done'],
+    resolutions: ['completed', 'dropped'],
+    ...overrides,
+  };
+}
+
+/** A parcel as GET /parcels carries it. */
+export function parcelView(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: '0193a5b2-0000-7000-8000-0000000000aa',
+    project: 'coanda',
+    type: 'task',
+    typeHash: 'a1b2c3d4e5f60718',
+    stage: 'backlog',
+    title: 'Tidy the release notes',
+    createdBy: 'owner',
+    createdAt: '2026-12-07T09:00:00+00:00',
+    updatedAt: '2026-12-08T09:00:00+00:00',
+    resolution: null,
+    closeReason: null,
+    liveFlowRunId: null,
+    fields: [],
+    relations: [],
+    origin: null,
+    ...overrides,
+  };
+}
