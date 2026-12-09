@@ -1,8 +1,40 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { answer, fakeDaemon } from '../test/fakeDaemon';
-import { listParcelFlowRuns, listParcels, listTypes, pauseFlowRun, projectPath, resumeFlowRun, showProject, stopFlowRun } from './daemon';
+import { SessionGranted, answer, fakeDaemon } from '../test/fakeDaemon';
+import { forgetSession, listParcelFlowRuns, listParcels, listTypes, openSession, pauseFlowRun, projectPath, resumeFlowRun, showProject, stopFlowRun } from './daemon';
 
 const Guid = '0193a5b2-0000-7000-8000-00000000000F';
+
+describe('a write to the daemon', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    forgetSession();
+  });
+
+  it('names a referrer policy that keeps the page\'s origin in a POST\'s Origin header', async () => {
+    const daemon = fakeDaemon({
+      'POST /portal-sessions': SessionGranted,
+      [`POST /flow-runs/${Guid}/pause`]: answer(200, {}),
+      [`POST /flow-runs/${Guid}/resume`]: answer(200, {}),
+      [`POST /flow-runs/${Guid}/stop`]: answer(200, {}),
+    });
+
+    expect(await openSession('the-code')).toBe('open');
+    await pauseFlowRun({ project: 'coanda', flowRunId: Guid }, 'Hold on.');
+    await resumeFlowRun({ project: 'coanda', flowRunId: Guid }, {});
+    await stopFlowRun({ project: 'coanda', flowRunId: Guid }, 'Not needed any more.');
+
+    expect(daemon.calls.map((call) => call.method)).toEqual(['POST', 'POST', 'POST', 'POST']);
+    for (const call of daemon.calls) {
+      expect(call.settings).toEqual({
+        mode: 'same-origin',
+        credentials: 'omit',
+        cache: 'no-store',
+        redirect: 'error',
+        referrerPolicy: 'same-origin',
+      });
+    }
+  });
+});
 
 describe('an act on a flow run', () => {
   afterEach(() => {
