@@ -2235,7 +2235,9 @@ below refuses with that same sentence and mints nothing while the directory is u
 answer under `/portal/` carries the content security policy `default-src 'none'; script-src 'self';
 style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none';
 frame-ancestors 'none'`, with `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and
-`Cross-Origin-Resource-Policy: same-origin`.
+`Cross-Origin-Resource-Policy: same-origin`. The page sends its daemon calls with the request referrer
+policy `same-origin`, which keeps its own origin in the Origin header of a same-origin POST, because
+`no-referrer` on the request makes a browser send `Origin: null`, which the daemon's origin check refuses.
 
 Every call to the daemon, from any caller, passes two checks before any credential is read. Its Host
 header must be exactly `127.0.0.1` and the bound port, which is how the CLI and the composed modules
