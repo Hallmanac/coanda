@@ -236,7 +236,11 @@ async function call(method: 'GET' | 'POST', path: string, body: object | undefin
     credentials: 'omit',
     cache: 'no-store',
     redirect: 'error',
-    referrerPolicy: 'no-referrer',
+    // The Fetch standard's "append a request Origin header" step writes 'null' as the Origin of any POST whose
+    // request referrer policy is 'no-referrer', and the daemon refuses 'Origin: null' with 403. Left out, the policy
+    // falls back to the page's own 'no-referrer', so it is named here; 'no-referrer' must not return, or every
+    // exchange, pause, resume, and stop from a real browser is refused before it reaches its route.
+    referrerPolicy: 'same-origin',
     mode: 'same-origin',
   };
   if (body !== undefined) {

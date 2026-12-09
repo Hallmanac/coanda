@@ -7,6 +7,14 @@ export type Call = {
   readonly headers: Readonly<Record<string, string>>;
   readonly body: unknown;
   readonly fragment: string;
+  /** The request settings the page passed to fetch beside its method, headers, and body. */
+  readonly settings: {
+    readonly mode: RequestMode | undefined;
+    readonly credentials: RequestCredentials | undefined;
+    readonly cache: RequestCache | undefined;
+    readonly redirect: RequestRedirect | undefined;
+    readonly referrerPolicy: ReferrerPolicy | undefined;
+  };
 };
 
 /** The status and JSON body a route answers. */
@@ -28,6 +36,13 @@ export function fakeDaemon(routes: Routes): { readonly calls: Call[] } {
       headers: { ...(init.headers as Record<string, string> | undefined) },
       body: typeof init.body === 'string' ? JSON.parse(init.body) as unknown : undefined,
       fragment: window.location.hash,
+      settings: {
+        mode: init.mode,
+        credentials: init.credentials,
+        cache: init.cache,
+        redirect: init.redirect,
+        referrerPolicy: init.referrerPolicy,
+      },
     };
     calls.push(call);
     const route = routes[`${call.method} ${path}`];
