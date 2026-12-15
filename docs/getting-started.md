@@ -9,13 +9,52 @@ coa parcel add --project try-coanda --type task --title "Try Coanda"
 coa parcel list --project try-coanda
 ```
 
+In a project with the software module switched on, which is the default, the second command does
+more than record a task: creating a task starts the refine flow at once. The task type's only entry
+stage is `refine`, and that stage binds the refine flow, so a refine flow run starts the moment the
+task exists. Its first step makes a read-only checkout of the repo's primary branch, which fetches
+that branch from the remote. Its next step is a refine agent session on Claude Code, which costs
+money and runs as the paragraph below that begins "Agent steps run on Claude Code" describes; when
+the refiner answers ready, a challenger session runs after it. The flow run then pauses at its
+`decide` step and waits for a person. The task above has a title and no objective or criteria, so
+expect the refiner to answer not-ready and the flow run to pause at `decide`. (In a project with
+several repos, a task whose `repos` field names none pauses at the checkout step instead, before any
+session runs.) `coa flow-run stop <run>` ends a refine flow run you do not want to go on, and the
+repository's Rider run configurations, described in that same paragraph, pause every agent step at no
+cost.
+
+`coa attention list` lists the paused flow runs, and `coa flow-run list --parcel <task>` lists the
+task's own. `coa flow-run show <run>` prints the steps the flow run entered with the refine step's
+answer (and the challenge step's, when it ran), and `coa parcel show <task>` prints the task's fields
+as they stand. While the flow run is paused, set the fields the refiner asked for with
+`coa parcel set`, for example `coa parcel set <task> objective --text "<objective>"` and
+`coa parcel set <task> criteria --item "<first>" --item "<second>"`, whose items replace the whole
+list. Then answer the pause. `coa flow-run resume <run> --answer recheck` runs the refine step again on
+the task's current fields, and the challenge step again when the refiner answers ready.
+`coa flow-run resume <run> --answer finish` ends the flow run and leaves the task in refine with its
+fields as they stand. Once the flow run has ended, `coa parcel move <task> build` starts the build
+flow. That move is refused while the refine flow run is paused, and until the task's objective and
+criteria are set.
+
+The same pauses can be followed outside the terminal. `coa portal open` opens the portal, the node
+owner's view of this node in the default browser: its projects, their flow runs and parcels, and what
+needs a person, with a form that resumes a paused flow run with an answer. The portal's page is
+built apart from the dotnet build, with the Node version that `portal/.nvmrc` names, by running
+`npm ci` and then `npm run build` in `portal/`; the daemon serves the page only after the next `dotnet build` has copied that bundle beside
+`coa`, and until then `coa portal open` is refused because the portal is not installed.
+`coa window launch` prints the one shell line that starts the project's window; it does not start the
+window itself, so run the line it prints. The window is the live session a person keeps open for a
+project, and the project's paused flow runs are delivered to it.
+
 A project records its name and the repos its work acts on, so a parcel can be created only in a
 project that `coa project add` has registered. Registering it records one repo, at the remote
 `--repo` names, stored as given, and named after the remote's last path segment, lowercased and
 without `.git` (the remote above is the repo `try-coanda`); `coa project show` and `coa project list`
 print each repo's name and remote. Registering the project makes the node's bare clone of the repo,
-at `projects/<project>/repos/<repo>/` under the node home, without contacting the remote, and nothing
-contacts the remote until a build flow run needs a worktree. The primary branch, the build and test commands, and the checks a merge waits for are not
+at `projects/<project>/repos/<repo>/` under the node home, without contacting the remote. Creating a task
+then fetches the primary branch from the remote through the refine flow's checkout, as the passage
+above describes, and the daemon's ledger export and import reach the remote on a schedule of their
+own, as described below. The primary branch, the build and test commands, and the checks a merge waits for are not
 the project's: they are settings of the software engineering module, which a project registered on
 a node with the default configuration has switched on. `coa project add` needs none of them. When the
 module's `primary-branch` setting names no branch for the repo, each step that acts on the repo uses
@@ -79,7 +118,8 @@ removed when the flow run ends or is stopped; the branch stays in the clone. Wit
 `COANDA_PROJECT` names, then in the one named after the current directory.
 
 So `coa daemon run` (and the daemon `coa` starts for you) needs a few things before a build flow run
-reaches its worktree step, and a few more, described in the next paragraph, before it can finish: a
+reaches its worktree step (the git and remote-access ones below apply from the refine flow's checkout,
+the first step a new task's flow run takes), and a few more, described in the next paragraph, before it can finish: a
 github.com remote and a signed-in GitHub CLI on the daemon's PATH. Git 2.31 or later has to be on
 the daemon's PATH, along with whatever the project's build and test commands run (the .NET SDK for
 the defaults). The daemon also has to reach the remote without anyone answering a prompt, because it
@@ -87,8 +127,9 @@ runs every git command with `GIT_TERMINAL_PROMPT=0` and `GIT_SSH_COMMAND=ssh -o 
 an ssh remote, that means a key without a passphrase or one loaded in an ssh agent the daemon can
 reach. `GIT_SSH_COMMAND` also overrides any `core.sshCommand` or `GIT_SSH` you set, so a key named
 only there is not used; name it in `~/.ssh/config` instead, which still applies. For an https
-remote, a credential helper that already holds the credential works. When any of these is missing,
-the flow run pauses at its worktree step and the pause quotes git's own error.
+remote, a credential helper that already holds the credential works. When git or access to the remote
+is missing, a refine flow run pauses at its checkout step, and when any of these is missing, a build
+flow run pauses at its worktree step; either pause quotes git's own error.
 
 The daemon also pushes to each registered repo's remote on its own, from the moment it starts:
 every 15 seconds it writes the events it recorded in the project as signed lines on
