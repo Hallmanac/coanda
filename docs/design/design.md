@@ -2871,9 +2871,15 @@ module's `repos` field, and its `primary-branch` setting are all keyed by that n
 whose remotes give two repos one name, whether two repositories on different hosts or owners, one
 remote in two spellings, or one remote given twice, is refused naming both remotes, and registers
 nothing. A remote is recorded exactly as given and replicated to every repo's remote, so a registration
-refuses a remote that carries credentials: a URL with a scheme whose user information holds a password,
-or an `http` or `https` URL with any user information. A user name alone, as in
-`ssh://git@host/owner/repo.git` or `git@host:owner/repo.git`, is not a credential. Every repo's remote
+refuses a remote that may carry credentials: an `http` or `https` remote holding an `@` anywhere after
+its scheme's `://`, and a URL of another scheme whose user information holds a password. The refusal
+names the remote by its position among the remotes given, counted from one, and quotes nothing from any
+of them. A user name alone in another scheme, as in `ssh://git@host/owner/repo.git`, or in an scp-like
+address such as `git@host:owner/repo.git`, is not a credential. The rule has a stated limit: a URL of
+another scheme whose password holds an unescaped `/`, `?`, or `#` and is all digits up to the first of
+them, such as `ssh://user:12/cd@host/x.git`, is not refused, because those digits read as a port; a
+password whose text before that character holds anything but digits, such as
+`ssh://user:1a/cd@host/x.git`, is still refused (`RemoteCredentials.Carries`). Every repo's remote
 receives the project's whole ledger (section 6), so repos should be registered together only when
 everyone who can read one of them may read all of it. Adding a repo to a project already registered
 waits for a replicated event of its own, and a repo's name is not chosen by hand. A project may have
