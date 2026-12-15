@@ -2237,7 +2237,8 @@ style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 
 frame-ancestors 'none'`, with `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and
 `Cross-Origin-Resource-Policy: same-origin`. The page sends its daemon calls with the request referrer
 policy `same-origin`, which keeps its own origin in the Origin header of a same-origin POST, because
-`no-referrer` on the request makes a browser send `Origin: null`, which the daemon's origin check refuses.
+`no-referrer` on the request makes a browser that follows the Fetch standard (Firefox and its forks; not
+Chromium as of 158) send `Origin: null`, which the daemon's origin check refuses.
 
 Every call to the daemon, from any caller, passes two checks before any credential is read. Its Host
 header must be exactly `127.0.0.1` and the bound port, which is how the CLI and the composed modules
