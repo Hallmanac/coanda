@@ -11,7 +11,8 @@ namespace Coanda.Core.Agents;
 /// answers validate against the same document as when it was stored (<see cref="AgentDefinition.ResolveAnswerSchema"/>).
 /// Nothing decides whether an agent is valid, or which schema an agent carrying its own content
 /// answers in, by looking a name up here. The documents are frozen: changing one changes how stored
-/// agents' answers validate.
+/// agents' answers validate. Their lines end with a line feed on every platform, which is insignificant
+/// JSON whitespace, so a stored agent's prompt shows the same bytes on every node.
 /// </summary>
 public static class NameOnlyAnswerSchemas
 {
@@ -37,7 +38,7 @@ public static class NameOnlyAnswerSchemas
     private static AnswerSchema Create(string name, string[] verdicts, bool withFindings)
     {
         using var stream = new MemoryStream();
-        using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))
+        using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true, NewLine = "\n" }))
         {
             writer.WriteStartObject();
             writer.WriteString("$schema", "http://json-schema.org/draft-07/schema#");

@@ -231,11 +231,18 @@ public sealed record AgentDefinition
 
     private static string[] Ordinal(IReadOnlyList<string> names) => [.. names.Order(StringComparer.Ordinal)];
 
-    private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
+    // Line feeds on every platform, so the canonical text is byte-identical on every node.
+    private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true, NewLine = "\n" };
 
     // The schema document is shown to the agent in its prompt, never embedded in HTML, so characters
-    // such as '+' and '<' in a pattern or a description are written as themselves.
-    private static readonly JsonSerializerOptions ShownOptions = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    // such as '+' and '<' in a pattern or a description are written as themselves, and its lines end
+    // with a line feed on every platform, so the prompt shows the same bytes on every node.
+    private static readonly JsonSerializerOptions ShownOptions = new()
+    {
+        WriteIndented = true,
+        NewLine = "\n",
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
 
     private static readonly JsonSerializerOptions ReadOptions = new()
     {

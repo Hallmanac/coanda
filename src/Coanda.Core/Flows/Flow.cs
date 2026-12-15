@@ -809,7 +809,8 @@ public sealed record Flow
         return node;
     }
 
-    private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
+    // Line feeds on every platform, so the canonical text is byte-identical on every node.
+    private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true, NewLine = "\n" };
 
     private static readonly JsonSerializerOptions ReadOptions = new()
     {
