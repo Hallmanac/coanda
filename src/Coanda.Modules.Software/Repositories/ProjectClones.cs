@@ -58,7 +58,11 @@ public abstract record PullRequestCheckout
     public sealed record Refused(string Reason) : PullRequestCheckout;
 }
 
-/// <summary>What pushing a flow run's branch came to: pushed at a head, or not pushed, for one of three reasons.</summary>
+/// <summary>
+/// What pushing a flow run's branch came to: pushed at a head, or not pushed, because the worktree held
+/// changes, a commit the push would send tracks <c>.coanda</c>, the lease refused it, git failed it, or
+/// the repo has no clone the module can use.
+/// </summary>
 public abstract record Push
 {
     private Push()
@@ -70,6 +74,13 @@ public abstract record Push
 
     /// <summary>Nothing was pushed, because the worktree holds the changes <paramref name="Changes"/> lists, which git status reports.</summary>
     public sealed record Unclean(IReadOnlyList<string> Changes) : Push;
+
+    /// <summary>
+    /// Nothing was pushed, because the branch's head, or a commit the push would send with it that none of the
+    /// clone's remote-tracking refs reaches, tracks <c>.coanda</c> in any letter case, or files under it;
+    /// <paramref name="Reason"/> names the commit and a count and a few of those paths.
+    /// </summary>
+    public sealed record TracksCoanda(string Reason) : Push;
 
     /// <summary>Git refused the push because the remote's branch did not hold what the lease expected: someone else updated it.</summary>
     public sealed record Stale(string Reason) : Push;
@@ -707,6 +718,9 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
     /// <summary>What a <c>.coanda</c> refusal on the way in says follows from it.</summary>
     private const string NoWorktree = "no worktree is made from it";
 
+    /// <summary>What a <c>.coanda</c> refusal of a push says follows from it.</summary>
+    private const string NothingPushed = "nothing is pushed";
+
     /// <summary>
     /// Why commit <paramref name="tip"/>, of <paramref name="from"/>, is not checked out, or null when it
     /// may be: it tracks <c>.coanda</c> in any letter case, or files under it, where the daemon keeps
@@ -747,6 +761,31 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
         string[] paths = tracked.Split('\0', StringSplitOptions.RemoveEmptyEntries);
         string[] underCoanda = paths.Length > 0 ? paths : matching;
         return $"Commit {tip} of {from} tracks .coanda, in any letter case, or files under it, where the daemon keeps its own files at a worktree's root, so {consequence}. {CoandaPaths.Listing(underCoanda)}";
+    }
+
+    /// <summary>
+    /// Why the push of <paramref name="head"/>, the head of <paramref name="branch"/>, is refused, or null
+    /// when it is not: the head, or a commit reachable from it that none of the clone's remote-tracking
+    /// refs reaches, tracks <c>.coanda</c> (<see cref="CoandaRefusalAsync(string, string, string, string, IReadOnlyDictionary{string, string}, CancellationToken)"/>).
+    /// Those are the commits the push would send; one a remote-tracking ref reaches is on the remote
+    /// already, so apart from the head none is read. A commit that deletes <c>.coanda</c> on top of
+    /// one that added it is no way past this, since the earlier commit would still be sent.
+    /// </summary>
+    private async Task<string?> PushCoandaRefusalAsync(string clone, string branch, string head, CancellationToken cancellationToken)
+    {
+        string unpushed = await git.RunAsync(Git.Against(clone, "rev-list", head, "--not", "--remotes"), cancellationToken);
+        foreach (string commit in Lines(unpushed).Prepend(head).Distinct(StringComparer.Ordinal))
+        {
+            string from = commit == head
+                ? $"branch {branch}'s head"
+                : $"the commits a push of branch {branch}'s head {head} would send";
+            if (await CoandaRefusalAsync(clone, commit, from, NothingPushed, Git.Environment, cancellationToken) is { } refusal)
+            {
+                return refusal;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -841,8 +880,9 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
 
     /// <summary>
     /// Pushes the parcel's branch to the project's remote, after making sure the flow run's worktree, at
-    /// <paramref name="workPath"/>, has no changes git status reports; a repo with no usable clone pushes
-    /// nothing. The push names its lease explicitly, expecting the remote's
+    /// <paramref name="workPath"/>, has no changes git status reports, and that none of the commits the
+    /// push would send tracks <c>.coanda</c> (<see cref="PushCoandaRefusalAsync"/>), which git status does
+    /// not see because the clone excludes it; a repo with no usable clone pushes nothing. The push names its lease explicitly, expecting the remote's
     /// branch to hold what the clone's remote-tracking ref for it holds, or not to exist when the
     /// clone holds no such ref. <see cref="CheckOutAsync"/> refreshed that ref from the remote when the
     /// worktree was made, and once the push succeeds it is set to the pushed commit, so the lease
@@ -870,6 +910,11 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
         }
 
         string head = (await git.RunAsync(Git.Against(clone, "rev-parse", "--verify", "--quiet", $"{reference}^{{commit}}"), cancellationToken)).Trim();
+        if (await PushCoandaRefusalAsync(clone, branch, head, cancellationToken) is { } tracksCoanda)
+        {
+            return new Push.TracksCoanda(tracksCoanda);
+        }
+
         string expect = await RefAsync(clone, tracking, cancellationToken);
         CommandLine push = Git.Against(clone, "push", $"--force-with-lease={reference}:{expect}", Git.Remote, $"{head}:{reference}");
         CommandResult pushed = await git.TryRunAsync(push, cancellationToken);
