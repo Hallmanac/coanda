@@ -29,7 +29,7 @@ public sealed class BaseMovedTriggerTests
     [Fact]
     public async Task The_module_checks_a_watched_project_and_a_base_moved_event_starts_the_rebase_flow_on_a_parcel_holding_no_live_flow_run()
     {
-        await using SoftwareNode node = await SoftwareNode.StartAsync(baseMoveInterval: TimeSpan.FromMilliseconds(50));
+        await using SoftwareNode node = await SoftwareNode.StartAsync(baseMoveInterval: TimeSpan.FromMilliseconds(50), modulePath: SoftwareModules.WithoutRefineBinding);
         using var client = new DaemonClient(node.Home);
 
         // The module reads the pull request a parcel names only once the shipped trigger's watch reached it.

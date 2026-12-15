@@ -40,7 +40,7 @@ public sealed class ReviewRequestedTriggerTests
     {
         var github = new FakeGitHub();
         Script(github, Open(41, Listed), Open(42, Later), Open(43, Never), Open(44, Listed, head: "someone/repo"));
-        await using SoftwareNode node = await SoftwareNode.StartAsync(github: github, reviewRequestInterval: Interval);
+        await using SoftwareNode node = await SoftwareNode.StartAsync(github: github, reviewRequestInterval: Interval, modulePath: SoftwareModules.WithoutRefineBinding);
         using var client = new DaemonClient(node.Home);
         await node.SetAsync(Project, SoftwareSettings.ReviewRequesters, new[] { Listed });
 
@@ -76,7 +76,7 @@ public sealed class ReviewRequestedTriggerTests
     {
         var github = new FakeGitHub();
         Script(github, Open(51, Listed));
-        await using SoftwareNode node = await SoftwareNode.StartAsync(github: github, reviewRequestInterval: Interval);
+        await using SoftwareNode node = await SoftwareNode.StartAsync(github: github, reviewRequestInterval: Interval, modulePath: SoftwareModules.WithoutRefineBinding);
         using var client = new DaemonClient(node.Home);
 
         // The shipped trigger's watch takes only a listed requester, so while none is listed no request can be
@@ -99,7 +99,7 @@ public sealed class ReviewRequestedTriggerTests
         var github = new FakeGitHub();
         Script(github, Open(61, Listed));
         await using SoftwareNode node = await SoftwareNode.StartAsync(
-            github: github, reviewRequestInterval: Interval, watchedProjects: [Other], projects: [Project, Other]);
+            github: github, reviewRequestInterval: Interval, watchedProjects: [Other], modulePath: SoftwareModules.WithoutRefineBinding, projects: [Project, Other]);
         using var client = new DaemonClient(node.Home);
         await node.SetAsync(Project, SoftwareSettings.ReviewRequesters, new[] { Listed });
         await node.SetAsync(Other, SoftwareSettings.ReviewRequesters, new[] { Listed });

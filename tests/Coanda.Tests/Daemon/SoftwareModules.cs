@@ -5,35 +5,54 @@ using Coanda.Cli;
 namespace Coanda.Tests.Daemon;
 
 /// <summary>
-/// The software module directories a test daemon hosts. <see cref="Daemons"/> hosts <see cref="WithoutRefineBinding"/>
-/// unless a test names a directory, so a test that creates a task for some other purpose is not handed the refine flow
-/// run the shipped task type starts at creation; a test of that start, or of what the shipped module imports, names
-/// <see cref="Shipped"/>.
+/// The software module directories a test daemon hosts. <see cref="Daemons"/> hosts <see cref="WithoutTriggers"/> unless a
+/// test names a directory. That default leaves out the module's shipped triggers, so a trigger shipped later cannot start
+/// a flow run or create a parcel that an unrelated test counts, and it leaves out the task type's refine binding, so a test
+/// that creates a task for some other purpose is not handed the refine flow run the shipped task type starts at creation.
+/// A test that needs the shipped triggers names <see cref="WithoutRefineBinding"/>, which keeps them and leaves out only
+/// the refine binding, or <see cref="Shipped"/>, which keeps both; a test of the refine start, or of what the shipped
+/// module imports, names <see cref="Shipped"/>.
 /// </summary>
 internal static class SoftwareModules
 {
-    private static readonly Lazy<string> withoutRefineBinding = new(CopyWithoutRefineBinding);
+    private static readonly Lazy<string> withoutRefineBinding = new(() => Copy("software-without-refine-binding", keepTriggers: true));
+
+    private static readonly Lazy<string> withoutTriggers = new(() => Copy("software-without-triggers", keepTriggers: false));
 
     /// <summary>The software module's directory as the build left it beside the daemon.</summary>
     public static string Shipped => ModuleComposition.SoftwareModulePath;
 
     /// <summary>
     /// A copy of <see cref="Shipped"/>, made once per test process, whose task type binds no flow at <c>refine</c> and is
-    /// otherwise the shipped one: <see cref="Coanda.Tests.Core.PreviousTypes.TaskBeforeRefineBinding"/>.
+    /// otherwise the shipped one: <see cref="Coanda.Tests.Core.PreviousTypes.TaskBeforeRefineBinding"/>. It keeps the
+    /// shipped triggers.
     /// </summary>
     public static string WithoutRefineBinding => withoutRefineBinding.Value;
 
-    private static string CopyWithoutRefineBinding()
+    /// <summary>
+    /// A copy of <see cref="WithoutRefineBinding"/>, made once per test process, that holds no trigger definition: the
+    /// directory a test daemon hosts by default.
+    /// </summary>
+    public static string WithoutTriggers => withoutTriggers.Value;
+
+    private static string Copy(string name, bool keepTriggers)
     {
-        string copy = Path.Combine(Path.GetTempPath(), "coanda-tests", $"software-without-refine-binding-{Environment.ProcessId}");
+        string copy = Path.Combine(Path.GetTempPath(), "coanda-tests", $"{name}-{Environment.ProcessId}");
         if (Directory.Exists(copy))
         {
             Directory.Delete(copy, recursive: true);
         }
 
+        string triggers = Path.Combine("definitions", "triggers");
         foreach (string file in Directory.EnumerateFiles(Shipped, "*", SearchOption.AllDirectories))
         {
-            string target = Path.Combine(copy, Path.GetRelativePath(Shipped, file));
+            string relative = Path.GetRelativePath(Shipped, file);
+            if (!keepTriggers && relative.StartsWith(triggers + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            string target = Path.Combine(copy, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(target) ?? copy);
             File.Copy(file, target);
         }

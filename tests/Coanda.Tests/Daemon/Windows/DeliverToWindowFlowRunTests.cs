@@ -30,6 +30,9 @@ public sealed class DeliverToWindowFlowRunTests
     private const string Token = "courier-token-71d0";
     private static readonly CancellationToken None = CancellationToken.None;
 
+    /// <summary>The software module with its shipped triggers, the courier among them, which the default a test daemon hosts leaves out.</summary>
+    private static readonly SoftwareHosting Courier = new() { ModulePath = SoftwareModules.WithoutRefineBinding };
+
     /// <summary>A flow whose one step waits for a person, so each flow run of it pauses for a person at once.</summary>
     private static readonly Flow Asking = new()
     {
@@ -57,7 +60,7 @@ public sealed class DeliverToWindowFlowRunTests
         var executor = new WindowExecutor();
         Guid beforeWindow;
         Guid firstAsked;
-        await using (RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None))
+        await using (RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, Courier, None))
         {
             using var client = new DaemonClient(temp.Home);
             foreach (string project in new[] { Alpha, Beta })
@@ -112,7 +115,7 @@ public sealed class DeliverToWindowFlowRunTests
 
         // After a restart the window is still attached, and only the entry never delivered is sent.
         var restarted = new WindowExecutor();
-        await using (RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = restarted }, None))
+        await using (RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = restarted }, Courier, None))
         {
             using var client = new DaemonClient(temp.Home);
             JsonElement shown = await client.GetAsync<JsonElement>(WindowEndpoints.ShowPathOf(Alpha), None);
@@ -152,7 +155,7 @@ public sealed class DeliverToWindowFlowRunTests
         });
 
         var executor = new WindowExecutor();
-        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, Courier, None);
         using var client = new DaemonClient(temp.Home);
         await TriggerFiring.ParcelTitledAsync(client, "Marker");
 

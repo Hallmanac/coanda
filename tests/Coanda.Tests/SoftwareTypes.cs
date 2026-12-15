@@ -19,7 +19,9 @@ public static class SoftwareTypes
 
     /// <summary>
     /// The task type without the fields the software module owns, as a project or the owner writes a task
-    /// type of its own with no fork base, which may name no field's owner.
+    /// type of its own with no fork base, which may name no field's owner. It keeps the shipped task type's flow bindings,
+    /// the refine binding among them, so a test that publishes it as a type of its own also binds the refine flow at
+    /// creation, whichever software module directory its daemon hosts.
     /// </summary>
     public static readonly ParcelType UnownedTask = Task with { Fields = [.. Task.Fields.Where(f => f.Owner is null)] };
 
