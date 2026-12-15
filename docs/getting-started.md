@@ -113,7 +113,9 @@ VBCSCompiler server that `dotnet build` leaves behind, for instance) is not ende
 running in the worktree. A project name that differs from a registered one only in letter case is
 refused, because the node keeps each project's clone and work in a directory named after it. The daemon keeps its own files under `.coanda/` at the
 worktree's root, so a commit that tracks `.coanda` in any letter case gets no worktree, and the
-flow run pauses naming what it tracks there. The worktree is
+open-pr step pushes nothing when the branch's head, or any commit the push would send that the
+clone's remote-tracking refs do not already reach, tracks it. Either way the flow run pauses naming
+the commit, how many paths it tracks there, and at most five of them. The worktree is
 removed when the flow run ends or is stopped; the branch stays in the clone. Without `--project`, a command works in the project that
 `COANDA_PROJECT` names, then in the one named after the current directory.
 
