@@ -704,16 +704,30 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
         }
     }
 
+    /// <summary>What a <c>.coanda</c> refusal on the way in says follows from it.</summary>
+    private const string NoWorktree = "no worktree is made from it";
+
     /// <summary>
     /// Why commit <paramref name="tip"/>, of <paramref name="from"/>, is not checked out, or null when it
     /// may be: it tracks <c>.coanda</c> in any letter case, or files under it, where the daemon keeps
     /// its own files at a worktree's root.
     /// </summary>
     private async Task<string?> CoandaRefusalAsync(string clone, string tip, string from, CancellationToken cancellationToken) =>
-        await CoandaRefusalAsync(clone, tip, from, Git.Environment, cancellationToken);
+        await CoandaRefusalAsync(clone, tip, from, NoWorktree, Git.Environment, cancellationToken);
 
     /// <summary><see cref="CoandaRefusalAsync(string, string, string, CancellationToken)"/>, with its commands run under <paramref name="environment"/>.</summary>
-    private async Task<string?> CoandaRefusalAsync(string clone, string tip, string from, IReadOnlyDictionary<string, string> environment, CancellationToken cancellationToken)
+    private async Task<string?> CoandaRefusalAsync(string clone, string tip, string from, IReadOnlyDictionary<string, string> environment, CancellationToken cancellationToken) =>
+        await CoandaRefusalAsync(clone, tip, from, NoWorktree, environment, cancellationToken);
+
+    /// <summary>
+    /// Why commit <paramref name="tip"/>, of <paramref name="from"/>, is refused, so that
+    /// <paramref name="consequence"/>, or null when it is not: it tracks <c>.coanda</c> in any letter case,
+    /// or files under it. The refusal states how many paths the commit tracks there and lists a few of
+    /// them, each on one line (<see cref="CoandaPaths.Listing"/>), since the paths are the commit
+    /// author's and the refusal becomes a replicated pause reason.
+    /// </summary>
+    private async Task<string?> CoandaRefusalAsync(
+        string clone, string tip, string from, string consequence, IReadOnlyDictionary<string, string> environment, CancellationToken cancellationToken)
     {
         // A path that differs from .coanda only in case is the same directory on a filesystem that
         // ignores case, the default on macOS and Windows, and git matches a pathspec's case exactly
@@ -732,7 +746,7 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
         string tracked = await git.RunAsync(Git.Against(clone, ["ls-tree", "-r", "-z", "--name-only", tip, "--", .. matching]) with { Environment = environment }, cancellationToken);
         string[] paths = tracked.Split('\0', StringSplitOptions.RemoveEmptyEntries);
         string[] underCoanda = paths.Length > 0 ? paths : matching;
-        return $"Commit {tip} of {from} tracks .coanda, in any letter case, or files under it, where the daemon keeps its own files at a worktree's root, so no worktree is made from it: {string.Join(", ", underCoanda)}.";
+        return $"Commit {tip} of {from} tracks .coanda, in any letter case, or files under it, where the daemon keeps its own files at a worktree's root, so {consequence}. {CoandaPaths.Listing(underCoanda)}";
     }
 
     /// <summary>
