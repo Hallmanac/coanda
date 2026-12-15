@@ -89,42 +89,88 @@ public sealed class ProjectDeciderTests
         Assert.Equal(Rule, among.Message);
     }
 
+    private static string CredentialsRule(string position) =>
+        $"Project 'coanda' cannot be registered: the {position} remote it was given breaks the credentials rule, which refuses a URL whose user information holds a password and any http or https remote holding an @ anywhere after its ://. A project's remotes are recorded exactly as given and replicated to every repo's remote, so give that remote without credentials and let git's credential helper supply them.";
+
     [Theory]
-    [InlineData("https://someone:s3cr3t@github.com/team/site.git", "https://github.com/team/site.git", "s3cr3t")]
-    [InlineData("https://ghp_t0ken@github.com/team/site.git", "https://github.com/team/site.git", "ghp_t0ken")]
-    [InlineData("HTTP://x-access-token@example.invalid/team/site", "HTTP://example.invalid/team/site", "x-access-token")]
-    [InlineData("ssh://deploy:pa55word@example.invalid/team/site.git", "ssh://example.invalid/team/site.git", "pa55word")]
-    [InlineData("git+ssh://deploy:pa55word@example.invalid/team/site.git", "git+ssh://example.invalid/team/site.git", "pa55word")]
-    [InlineData("https://x-access-token:p@ss@example.invalid/team/site.git", "https://example.invalid/team/site.git", "p@ss")]
-    [InlineData(" https://ghp_t0ken@github.com/team/site.git", "https://github.com/team/site.git", "ghp_t0ken")]
-    [InlineData("\thttps://someone:s3cr3t@github.com/team/site.git ", "https://github.com/team/site.git", "s3cr3t")]
-    [InlineData("foo::https://ghp_t0ken@example.invalid/team/site.git", "foo::https://example.invalid/team/site.git", "ghp_t0ken")]
-    [InlineData(" ext::ssh://deploy:pa55word@example.invalid/team/site.git", "ext::ssh://example.invalid/team/site.git", "pa55word")]
-    [InlineData("https://someone:ab/cd@example.invalid/team/site.git", "https://example.invalid/team/site.git", "ab/cd")]
-    [InlineData("ssh://deploy:ab/cd@example.invalid/team/site.git", "ssh://example.invalid/team/site.git", "ab/cd")]
-    [InlineData("https://someone:ab#cd@example.invalid/team/site.git", "https://example.invalid/team/site.git", "ab#cd")]
-    [InlineData("https://someone:ab?cd@example.invalid/team/site.git", "https://example.invalid/team/site.git", "ab?cd")]
-    [InlineData("https://:ab/cd@example.invalid/team/site.git", "https://example.invalid/team/site.git", "ab/cd")]
-    [InlineData("https://someone:ab/c@d@example.invalid/team/site@v2.git", "https://example.invalid/team/site@v2.git", "ab/c@d")]
-    public void A_remote_carrying_credentials_is_refused_alone_or_among_several_without_repeating_them(string remote, string shown, string secret)
+    [InlineData("https://someone:s3cr3t@github.com/team/site.git")]
+    [InlineData("https://ghp_t0ken@github.com/team/site.git")]
+    [InlineData("HTTP://x-access-token@example.invalid/team/site")]
+    [InlineData("ssh://deploy:pa55word@example.invalid/team/site.git")]
+    [InlineData("git+ssh://deploy:pa55word@example.invalid/team/site.git")]
+    [InlineData("https://x-access-token:p@ss@example.invalid/team/site.git")]
+    [InlineData(" https://ghp_t0ken@github.com/team/site.git")]
+    [InlineData("\thttps://someone:s3cr3t@github.com/team/site.git ")]
+    [InlineData("foo::https://ghp_t0ken@example.invalid/team/site.git")]
+    [InlineData(" ext::ssh://deploy:pa55word@example.invalid/team/site.git")]
+    [InlineData("https://someone:ab/cd@example.invalid/team/site.git")]
+    [InlineData("ssh://deploy:ab/cd@example.invalid/team/site.git")]
+    [InlineData("https://someone:ab#cd@example.invalid/team/site.git")]
+    [InlineData("https://someone:ab?cd@example.invalid/team/site.git")]
+    [InlineData("https://:ab/cd@example.invalid/team/site.git")]
+    [InlineData("https://someone:ab/c@d@example.invalid/team/site@v2.git")]
+    [InlineData("ssh://user:1a/cd@example.invalid/team/site.git")]
+    // An http or https remote holding an @ anywhere after its :// is refused, user information or not.
+    [InlineData("https://someone:12/cd@example.invalid/team/site.git")]
+    [InlineData("https://someone:12/cd@example.invalid:8443/team/site.git")]
+    [InlineData("https://example.invalid/team/site@v2.git")]
+    [InlineData("HTTP://example.invalid/team/site.git?ref=a@b")]
+    [InlineData("https://example.invalid:8443/team/site@v2.git")]
+    [InlineData("https://[::1]/team/site@v2.git")]
+    [InlineData("https://example.invalid:8443/team@x/site.git")]
+    [InlineData("https://example.invalid:8443/team/site.git?ref=a@b.c/d")]
+    [InlineData("http://localhost:3000/jane@example.com/site.git")]
+    [InlineData("https://example.invalid:8443/@acme.dev/site.git")]
+    [InlineData("hTTpS://example.invalid/team/site.git#a@b")]
+    [InlineData(" foo::https://example.invalid/team/site@v2.git ")]
+    public void A_remote_breaking_the_credentials_rule_is_refused_alone_or_among_several_naming_only_its_position(string remote)
     {
         DomainException alone = Assert.Throws<DomainException>(() => ProjectDecider.Register("coanda", [remote], null, "brian", Now));
         DomainException among = Assert.Throws<DomainException>(
             () => ProjectDecider.Register("coanda", ["git@example.invalid:team/api.git", remote], null, "brian", Now));
 
-        string rule = $"Project 'coanda' was given the remote '{shown}' (shown here without its user information) carrying credentials; a project's remotes are recorded exactly as given and replicated to every repo's remote, so give the remote without them and let git's credential helper supply them.";
-        Assert.Equal(rule, alone.Message);
-        Assert.Equal(rule, among.Message);
-        Assert.DoesNotContain(secret, alone.Message, StringComparison.Ordinal);
+        Assert.Equal(CredentialsRule("first"), alone.Message);
+        Assert.Equal(CredentialsRule("second"), among.Message);
+        Assert.True(RemoteCredentials.Carries(remote));
     }
 
     [Fact]
-    public void Two_remotes_naming_the_same_repo_one_carrying_credentials_are_refused_for_the_credentials_without_repeating_them()
+    public void A_refusal_for_credentials_names_the_remote_s_position_and_quotes_nothing_from_any_remote()
+    {
+        DomainException exception = Assert.Throws<DomainException>(
+            () => ProjectDecider.Register("coanda", ["git@example.invalid:team/api.git", "https://u5er:p4@ss/w0rd@example.invalid/te4m/s1te.git"], null, "brian", Now));
+
+        Assert.Equal(CredentialsRule("second"), exception.Message);
+        foreach (string part in new[] { "u5er", "p4@ss", "w0rd", "example.invalid", "te4m", "s1te", "api" })
+        {
+            Assert.DoesNotContain(part, exception.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void A_refusal_for_credentials_counts_the_position_among_every_remote_given_and_names_the_first_that_breaks_the_rule()
+    {
+        string[] remotes =
+        [
+            "git@example.invalid:team/a.git", "git@example.invalid:team/b.git", "git@example.invalid:team/c.git",
+            "git@example.invalid:team/d.git", "git@example.invalid:team/e.git", "git@example.invalid:team/f.git",
+            "git@example.invalid:team/g.git", "git@example.invalid:team/h.git", "git@example.invalid:team/i.git",
+            "git@example.invalid:team/j.git", "git@example.invalid:team/k.git",
+            "https://ghp_t0ken@example.invalid/team/l.git", "https://someone:s3cr3t@example.invalid/team/m.git",
+        ];
+
+        DomainException exception = Assert.Throws<DomainException>(() => ProjectDecider.Register("coanda", remotes, null, "brian", Now));
+
+        Assert.Equal(CredentialsRule("12th"), exception.Message);
+    }
+
+    [Fact]
+    public void Two_remotes_naming_the_same_repo_one_breaking_the_credentials_rule_are_refused_for_the_credentials_without_repeating_them()
     {
         DomainException exception = Assert.Throws<DomainException>(
             () => ProjectDecider.Register("coanda", ["https://example.invalid/team/site.git", "https://someone:s3cr3t@example.invalid/team/site.git"], null, "brian", Now));
 
-        Assert.Contains("carrying credentials", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(CredentialsRule("second"), exception.Message);
         Assert.DoesNotContain("s3cr3t", exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("someone", exception.Message, StringComparison.Ordinal);
     }
@@ -135,24 +181,17 @@ public sealed class ProjectDeciderTests
     [InlineData("git@github.com:team/site.git")]
     [InlineData("deploy@example.invalid:team/site.git")]
     [InlineData("https://github.com/team/site.git")]
-    [InlineData("https://example.invalid/team/site@v2.git")]
-    [InlineData("https://example.invalid:8443/team/site@v2.git")]
     [InlineData(" ssh://git@github.com/team/site.git")]
     [InlineData("foo::ssh://git@example.invalid/team/site.git")]
     [InlineData("foo::https://example.invalid/team/site.git")]
     [InlineData("file:///srv/git/site.git")]
     [InlineData("file://C:/work/@team/site.git")]
-    [InlineData("https://[::1]/team/site@v2.git")]
     [InlineData("ssh://[2001:db8::1]/team/site@v2.git")]
-    [InlineData("https://example.invalid:8443/team@x/site.git")]
-    [InlineData("https://example.invalid:8443/team/site.git?ref=a@b.c/d")]
-    [InlineData("http://localhost:3000/jane@example.com/site.git")]
     [InlineData("ssh://example.invalid:2222/jane@example.com/site.git")]
-    [InlineData("https://example.invalid:8443/@acme.dev/site.git")]
-    [InlineData("https://someone:12/cd@example.invalid/team/site.git")]
-    [InlineData("https://someone:12/cd@example.invalid:8443/team/site.git")]
     [InlineData("/srv/git/site.git")]
-    public void A_remote_carrying_no_credentials_is_registered_exactly_as_given(string remote)
+    // The stated limit: another scheme's password that is all digits up to an unescaped /, ?, or # reads as a port.
+    [InlineData("ssh://user:12/cd@example.invalid/team/site.git")]
+    public void A_remote_keeping_the_credentials_rule_is_registered_exactly_as_given(string remote)
     {
         ProjectRegistered registered = ProjectDecider.Register("coanda", [remote], null, "brian", Now);
 

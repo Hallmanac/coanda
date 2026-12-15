@@ -27,11 +27,12 @@ public static class ProjectDecider
     /// </summary>
     /// <remarks>
     /// The remotes are refused, in this order: one that is null, empty, or only whitespace, which is a mistake
-    /// rather than a choice of no repos; one that carries credentials (<see cref="RemoteCredentials.Carries"/>),
-    /// since every remote is recorded as given and replicated to every repo's remote, quoted without its user
-    /// information; and two whose names are the same, compared ordinally, since a repo's clone and its module
-    /// settings are keyed by its name. The credentials check comes before the collision check, so the collision
-    /// refusal, which quotes both remotes, never quotes credentials.
+    /// rather than a choice of no repos; one that breaks the credentials rule (<see cref="RemoteCredentials.Carries"/>),
+    /// since every remote is recorded as given and replicated to every repo's remote, named only by its position
+    /// among the remotes given, counted from one, with nothing quoted from any of them; and two whose names are the
+    /// same, compared ordinally, since a repo's clone and its module settings are keyed by its name. The
+    /// credentials check comes before the collision check, so the collision refusal, which quotes both remotes,
+    /// never quotes credentials.
     /// </remarks>
     public static ProjectRegistered Register(
         string name,
@@ -73,10 +74,11 @@ public static class ProjectDecider
                 $"Project '{project}' was given a blank remote among its repos; name each repo's remote, or give none to register the project with no repos.");
         }
 
-        if (remotes.FirstOrDefault(RemoteCredentials.Carries) is { } carrying)
+        // The blank check has run, so the position counts every remote given.
+        if (remotes.Index().FirstOrDefault(r => RemoteCredentials.Carries(r.Item)) is (int index, { }))
         {
             throw new DomainException(
-                $"Project '{project}' was given the remote '{RemoteCredentials.WithoutUserInformation(carrying)}' (shown here without its user information) carrying credentials; a project's remotes are recorded exactly as given and replicated to every repo's remote, so give the remote without them and let git's credential helper supply them.");
+                $"Project '{project}' cannot be registered: the {Ordinal(index + 1)} remote it was given breaks the credentials rule, which refuses a URL whose user information holds a password and any http or https remote holding an @ anywhere after its ://. A project's remotes are recorded exactly as given and replicated to every repo's remote, so give that remote without credentials and let git's credential helper supply them.");
         }
 
         List<ProjectRepo> repos = [];
@@ -97,6 +99,30 @@ public static class ProjectDecider
 
         return repos;
     }
+
+    /// <summary>The English ordinal of <paramref name="position"/>, counted from one: "first", "second", "11th", "22nd".</summary>
+    private static string Ordinal(int position) =>
+        position switch
+        {
+            1 => "first",
+            2 => "second",
+            3 => "third",
+            4 => "fourth",
+            5 => "fifth",
+            6 => "sixth",
+            7 => "seventh",
+            8 => "eighth",
+            9 => "ninth",
+            10 => "tenth",
+            _ when position % 100 is 11 or 12 or 13 => $"{position}th",
+            _ => (position % 10) switch
+            {
+                1 => $"{position}st",
+                2 => $"{position}nd",
+                3 => $"{position}rd",
+                _ => $"{position}th",
+            },
+        };
 
     /// <summary>
     /// Names the set of modules switched on for the project, replacing the set it held. The project must
