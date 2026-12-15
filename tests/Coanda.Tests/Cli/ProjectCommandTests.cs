@@ -167,9 +167,10 @@ public sealed partial class ProjectCommandTests
             Squashed(collided.Output + collided.Error),
             StringComparison.Ordinal);
         Assert.NotEqual(0, carrying.ExitCode);
-        Assert.Contains(Squashed("'https://github.com/one/site.git' (shown here without its user information) carrying credentials"), Squashed(carrying.Output + carrying.Error), StringComparison.Ordinal);
-        Assert.DoesNotContain("s3cr3t", carrying.Output + carrying.Error, StringComparison.Ordinal);
-        Assert.DoesNotContain("someone", carrying.Output + carrying.Error, StringComparison.Ordinal);
+        Assert.Contains(Squashed("the second remote it was given breaks the credentials rule"), Squashed(carrying.Output + carrying.Error), StringComparison.Ordinal);
+        Assert.DoesNotContain("s3cr3t", Squashed(carrying.Output + carrying.Error), StringComparison.Ordinal);
+        Assert.DoesNotContain("someone", Squashed(carrying.Output + carrying.Error), StringComparison.Ordinal);
+        Assert.DoesNotContain("one/site", Squashed(carrying.Output + carrying.Error), StringComparison.Ordinal);
         Assert.NotEqual(0, blank.ExitCode);
         Assert.Contains(Squashed("--repo was given with no remote."), Squashed(blank.Output + blank.Error), StringComparison.Ordinal);
         Assert.Empty(await client.GetAsync<List<ProjectView>>("/projects", None));

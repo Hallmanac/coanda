@@ -112,7 +112,7 @@ public sealed class ProjectServiceTests
         { ["git@github.com:one/site.git", "git@gitlab.example.com:two/site.git"], "which both name the repo 'site'" },
         { ["git@github.com:you/site.git", "git@github.com:you/site.git"], "twice" },
         { ["git@github.com:you/site.git", " "], "a blank remote" },
-        { ["git@github.com:you/site.git", "https://you:s3cr3t@github.com/you/api.git"], "carrying credentials" },
+        { ["git@github.com:you/site.git", "https://you:s3cr3t@github.com/you/api.git"], "the second remote it was given breaks the credentials rule" },
     };
 
     [Theory]
