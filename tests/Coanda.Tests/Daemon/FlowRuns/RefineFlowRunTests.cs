@@ -19,7 +19,7 @@ namespace Coanda.Tests.Daemon.FlowRuns;
 
 /// <summary>
 /// The shipped refine flow on the scripted executor and command runner, started by hand on a task in refine, which
-/// the test daemon's task type does not start at creation (<see cref="SoftwareModules.WithoutRefineBinding"/>; the
+/// the test daemon's task type does not start at creation (<see cref="SoftwareModules.WithoutTriggers"/>; the
 /// shipped binding's start is <see cref="RefineOnCreationTests"/>'s subject):
 /// it checks the task's repo out read-only, runs the confined refine agent with the task's objective,
 /// criteria, non-goals, and origin, runs the confined challenger after a <c>ready</c> answer, and then

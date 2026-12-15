@@ -396,12 +396,12 @@ public sealed class ModuleSkillTests
 
     /// <summary>
     /// A copy of the software module's directory whose task type binds no flow at <c>refine</c>
-    /// (<see cref="SoftwareModules.WithoutRefineBinding"/>), so a task the test creates starts only the flow it names.
+    /// and that holds no trigger (<see cref="SoftwareModules.WithoutTriggers"/>), so a task the test creates starts only the flow it names.
     /// </summary>
     private static string CopyOfSoftware(TemporaryHome temp)
     {
         string copy = Path.Combine(temp.Home.Path, "software-module");
-        string source = SoftwareModules.WithoutRefineBinding;
+        string source = SoftwareModules.WithoutTriggers;
         foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
         {
             string target = Path.Combine(copy, Path.GetRelativePath(source, file));

@@ -24,10 +24,19 @@ namespace Coanda.Tests.Daemon;
 /// to end on canned answers with every cap enforced and refused at load without them. Every test
 /// runs on a throwaway node home with a <see cref="ScriptedExecutor"/>, and none touches a network or a repository.
 /// </summary>
+/// <remarks>
+/// Unlike the <see cref="Daemons"/> default, every daemon this suite starts hosts the software module's shipped triggers
+/// (<see cref="SoftwareModules.WithoutRefineBinding"/>), on purpose: it drives the shipped build flow end to end and pauses
+/// it, so the courier fires inside it, and that keeps the shipped triggers' interplay with counts, caps, and the one live
+/// flow run rule covered.
+/// </remarks>
 public sealed class PhaseOneGateTests
 {
     private const string Project = "alpha";
     private static readonly CancellationToken None = CancellationToken.None;
+
+    /// <summary>The software module with its shipped triggers and without the task type's refine binding, which every daemon here hosts.</summary>
+    private static readonly SoftwareHosting ShippedTriggers = new() { ModulePath = SoftwareModules.WithoutRefineBinding };
 
     private static ScriptEntry Costing(string verdict, decimal cost, int ordinal) =>
         new($$"""{"verdict":"{{verdict}}","summary":"answer {{ordinal}}"}""", $"/transcripts/{ordinal}.jsonl", new Measurement(100L * ordinal, cost, 1, TimeSpan.FromSeconds(ordinal)));
@@ -43,7 +52,7 @@ public sealed class PhaseOneGateTests
         using var temp = new TemporaryHome();
         ScriptedExecutor executor = Scripts.CleanBuildExecutor();
         var github = new FakeGitHub();
-        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, new SoftwareHosting { GitHubHandler = github.Handler }, None);
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, new SoftwareHosting { GitHubHandler = github.Handler, ModulePath = SoftwareModules.WithoutRefineBinding }, None);
         await RegisteredProjects.AddAsync(daemon, Project, None);
         using var client = new DaemonClient(temp.Home);
 
@@ -101,7 +110,7 @@ public sealed class PhaseOneGateTests
     public async Task A_flow_run_of_a_build_flow_with_no_open_pr_step_on_a_task_with_no_pull_request_pauses_at_its_move_to_review_quoting_the_gate()
     {
         using var temp = new TemporaryHome();
-        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = Scripts.CleanBuildExecutor() }, None);
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = Scripts.CleanBuildExecutor() }, ShippedTriggers, None);
         await RegisteredProjects.AddAsync(daemon, Project, None);
         using var client = new DaemonClient(temp.Home);
         Flow withoutOpenPr = await Publishing.FlowAsync(daemon, Project, WithoutOpenPr(SoftwareFlows.Build));
@@ -158,7 +167,7 @@ public sealed class PhaseOneGateTests
     {
         using var temp = new TemporaryHome();
         ScriptedExecutor executor = NeverClean();
-        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, ShippedTriggers, None);
         await RegisteredProjects.AddAsync(daemon, Project, None);
         using var client = new DaemonClient(temp.Home);
         ParcelView parcel = await FlowRunDriver.TaskAtBuildAsync(client, Project, "Never clean");
@@ -186,7 +195,7 @@ public sealed class PhaseOneGateTests
     {
         using var temp = new TemporaryHome();
         ScriptedExecutor executor = NeverClean();
-        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, ShippedTriggers, None);
         await RegisteredProjects.AddAsync(daemon, Project, None);
         using var client = new DaemonClient(temp.Home);
         Flow copy = await Publishing.FlowAsync(daemon, Project, SoftwareFlows.Build with { SpawnCap = 5 });
@@ -212,7 +221,7 @@ public sealed class PhaseOneGateTests
     {
         using var temp = new TemporaryHome();
         ScriptedExecutor executor = Executor(("reviewer-adversarial", [.. Enumerable.Range(1, 5).Select(n => Costing("clean", 0.1m, n))]));
-        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, ShippedTriggers, None);
         await RegisteredProjects.AddAsync(daemon, Project, None);
         using var client = new DaemonClient(temp.Home);
         Flow loop = await Publishing.FlowAsync(daemon, Project, Reviewing("loop", "looped", 5m, new FlowFollow { Outcome = "looped", Flow = "loop", DepthCap = 2 }));
@@ -260,7 +269,7 @@ public sealed class PhaseOneGateTests
             ("reviewer-adversarial", [Costing("clean", 0.1m, 2)]),
             ("reviewer-conformance", [Costing("clean", 0.1m, 3)]),
             ("reviewer-security", [Costing("clean", 0.1m, 4)]));
-        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, ShippedTriggers, None);
         await RegisteredProjects.AddAsync(daemon, Project, None);
         using var client = new DaemonClient(temp.Home);
         ParcelView parcel = await FlowRunDriver.TaskAtBuildAsync(client, Project, "Spent at once");
@@ -281,7 +290,7 @@ public sealed class PhaseOneGateTests
     {
         using var temp = new TemporaryHome();
         ScriptedExecutor executor = Executor(("reviewer-adversarial", [.. Enumerable.Range(1, 4).Select(n => Costing("clean", 0.6m, n))]));
-        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, ShippedTriggers, None);
         await RegisteredProjects.AddAsync(daemon, Project, None);
         using var client = new DaemonClient(temp.Home);
         Flow seed = await Publishing.FlowAsync(daemon, Project, Reviewing("seed", "grown", 1m, follow: null));
@@ -311,7 +320,7 @@ public sealed class PhaseOneGateTests
             new ScriptEntry("not json", "/transcripts/2.jsonl", new Measurement(600, 20m, 3, TimeSpan.FromSeconds(40))),
             Costing("done", 0.1m, 3),
         ]));
-        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, None);
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor }, ShippedTriggers, None);
         await RegisteredProjects.AddAsync(daemon, Project, None);
         using var client = new DaemonClient(temp.Home);
         ParcelView parcel = await FlowRunDriver.TaskAtBuildAsync(client, Project, "Never answers");
