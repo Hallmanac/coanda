@@ -1,0 +1,173 @@
+using Coanda.Core;
+using Coanda.Modules.Software.Repositories;
+using Coanda.Modules.Software.Steps;
+using Coanda.Sdk.Commands;
+using Coanda.Sdk.Repositories;
+using Coanda.Tests.Daemon;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Coanda.Tests.Modules.Software.Repositories;
+
+/// <summary>
+/// The push's <c>.coanda</c> check against real git: a local bare repository stands in for the remote, a
+/// working repository beside it pushes the primary branch there, and the clone is a bare repository where
+/// the core keeps it, holding a remote-tracking ref for the primary branch, with the parcel's branch
+/// checked out in a worktree of it at the flow run's work path. Nothing contacts any other remote.
+/// </summary>
+public sealed class PushCoandaGitTests : IAsyncLifetime
+{
+    private const string Project = "alpha";
+    private const string Repo = "repo";
+    private const string Primary = "main";
+    private static readonly CancellationToken None = CancellationToken.None;
+    private static readonly ProcessCommandRunner Runner = new();
+
+    /// <summary>The variables the tests' own git commands run with: git's own, and an identity for their commits.</summary>
+    private static readonly IReadOnlyDictionary<string, string> Variables = new Dictionary<string, string>(Git.Environment)
+    {
+        ["GIT_AUTHOR_NAME"] = "test",
+        ["GIT_AUTHOR_EMAIL"] = "test@example.com",
+        ["GIT_COMMITTER_NAME"] = "test",
+        ["GIT_COMMITTER_EMAIL"] = "test@example.com",
+    };
+
+    private readonly TemporaryHome temp = new();
+    private readonly Guid parcelId = Ids.New();
+    private ProjectClones clones = null!;
+    private RepoTarget target = null!;
+    private string remote = null!;
+    private string pusher = null!;
+    private string clone = null!;
+    private string work = null!;
+
+    private string Branch => ProjectClones.BranchOf(parcelId);
+
+    public async Task InitializeAsync()
+    {
+        string home = temp.Home.Path;
+        remote = Directory.CreateDirectory(Path.Combine(home, "remote.git")).FullName;
+        pusher = Directory.CreateDirectory(Path.Combine(home, "pusher")).FullName;
+        clone = Directory.CreateDirectory(RepoLayout.ClonePath(home, Project, Repo)).FullName;
+        work = Path.Combine(home, "work");
+        target = new RepoTarget(Project, Repo, remote, Primary);
+        clones = new ProjectClones(home, Runner, NullLogger<ProjectClones>.Instance);
+
+        await GitAsync(remote, "init", "--bare", "--quiet");
+        await GitAsync(pusher, "init", "--quiet");
+        await GitAsync(pusher, "checkout", "--quiet", "-b", Primary);
+        await CommitAsync(pusher, "README.md", "the code");
+        await GitAsync(clone, "init", "--bare", "--quiet");
+        await GitAsync(clone, "remote", "add", Git.Remote, remote);
+    }
+
+    public Task DisposeAsync()
+    {
+        temp.Dispose();
+        return Task.CompletedTask;
+    }
+
+    [Theory]
+    [InlineData(".coanda")]
+    [InlineData(".COANDA")]
+    public async Task A_branch_whose_head_tracks_coanda_in_any_letter_case_is_not_pushed(string name)
+    {
+        await PrimaryPushedAsync();
+        await BranchAsync();
+        string head = await CommitAsync(work, $"{name}/x", "not the daemon's");
+
+        Push.TracksCoanda refused = Assert.IsType<Push.TracksCoanda>(await clones.PushAsync(target, parcelId, work, None));
+
+        Assert.StartsWith($"Commit {head} of branch {Branch}'s head tracks .coanda", refused.Reason, StringComparison.Ordinal);
+        Assert.Contains("so nothing is pushed", refused.Reason, StringComparison.Ordinal);
+        Assert.Contains($"It tracks 1 path there: {name}/x.", refused.Reason, StringComparison.Ordinal);
+        await NotPushedAsync();
+    }
+
+    [Fact]
+    public async Task A_branch_where_one_unpushed_commit_adds_coanda_and_a_later_one_removes_it_is_not_pushed()
+    {
+        await PrimaryPushedAsync();
+        await BranchAsync();
+        string added = await CommitAsync(work, ".coanda/x", "not the daemon's");
+        await GitAsync(work, "rm", "--quiet", "-r", "--cached", "--", ".coanda");
+        await GitAsync(work, "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "Remove .coanda");
+        string head = await GitAsync(work, "rev-parse", "HEAD");
+        await GitAsync(work, "clean", "-fdxq");
+
+        Push.TracksCoanda refused = Assert.IsType<Push.TracksCoanda>(await clones.PushAsync(target, parcelId, work, None));
+
+        Assert.StartsWith($"Commit {added} of the commits a push of branch {Branch}'s head {head} would send tracks .coanda", refused.Reason, StringComparison.Ordinal);
+        Assert.Contains(".coanda/x", refused.Reason, StringComparison.Ordinal);
+        await NotPushedAsync();
+    }
+
+    [Fact]
+    public async Task A_branch_tracking_nothing_under_coanda_is_pushed_and_its_tracking_ref_and_pushed_record_set()
+    {
+        await PrimaryPushedAsync();
+        await BranchAsync();
+        string head = await CommitAsync(work, "src/a.txt", "the change");
+
+        Assert.Equal(new Push.Pushed(head), await clones.PushAsync(target, parcelId, work, None));
+
+        Assert.Equal(head, await GitAsync(remote, "rev-parse", $"refs/heads/{Branch}"));
+        Assert.Equal(head, await GitAsync(clone, "rev-parse", ProjectClones.TrackingRefOf(Branch)));
+        Assert.Equal(head, await GitAsync(clone, "config", ProjectClones.PushedKeyOf(Branch)));
+    }
+
+    [Fact]
+    public async Task A_branch_built_on_a_commit_a_remote_tracking_ref_reaches_whose_ancestor_tracks_coanda_is_pushed()
+    {
+        // The primary branch once tracked .coanda and then stopped; the clone's remote-tracking ref reaches both commits.
+        await CommitAsync(pusher, ".coanda/x", "someone's");
+        await GitAsync(pusher, "rm", "--quiet", "-r", "--cached", "--", ".coanda");
+        await GitAsync(pusher, "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "Remove .coanda");
+        await GitAsync(pusher, "clean", "-fdxq");
+        await PrimaryPushedAsync();
+        await BranchAsync();
+        string head = await CommitAsync(work, "src/a.txt", "the change");
+
+        Assert.Equal(new Push.Pushed(head), await clones.PushAsync(target, parcelId, work, None));
+
+        Assert.Equal(head, await GitAsync(remote, "rev-parse", $"refs/heads/{Branch}"));
+    }
+
+    /// <summary>Pushes the pusher's primary branch to the remote and fetches it into the clone's remote-tracking ref for it.</summary>
+    private async Task PrimaryPushedAsync()
+    {
+        await GitAsync(pusher, "push", "--quiet", remote, $"HEAD:refs/heads/{Primary}");
+        await GitAsync(clone, "fetch", "--quiet", Git.Remote, $"+refs/heads/{Primary}:refs/remotes/{Git.Remote}/{Primary}");
+    }
+
+    /// <summary>Cuts the parcel's branch from the clone's copy of the primary branch, checked out at the work path.</summary>
+    private async Task BranchAsync() =>
+        await GitAsync(clone, "worktree", "add", "--quiet", "-b", Branch, work, $"refs/remotes/{Git.Remote}/{Primary}");
+
+    private async Task NotPushedAsync()
+    {
+        Assert.False((await TryGitAsync(remote, "rev-parse", "--verify", "--quiet", $"refs/heads/{Branch}")).Succeeded, "the remote holds no branch");
+        Assert.False((await TryGitAsync(clone, "rev-parse", "--verify", "--quiet", ProjectClones.TrackingRefOf(Branch))).Succeeded, "no remote-tracking ref is set");
+    }
+
+    /// <summary>Writes <paramref name="path"/> in the working tree at <paramref name="directory"/>, commits it, and returns the commit.</summary>
+    private static async Task<string> CommitAsync(string directory, string path, string content)
+    {
+        string file = Path.Combine(directory, path);
+        Directory.CreateDirectory(Path.GetDirectoryName(file) ?? directory);
+        await File.WriteAllTextAsync(file, content, None);
+        await GitAsync(directory, "add", "--force", "--", path);
+        await GitAsync(directory, "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", $"Add {path}");
+        return await GitAsync(directory, "rev-parse", "HEAD");
+    }
+
+    /// <summary>Runs git in <paramref name="directory"/> and returns its trimmed output; a failure fails the test.</summary>
+    private static async Task<string> GitAsync(string directory, params string[] arguments)
+    {
+        CommandResult result = await TryGitAsync(directory, arguments);
+        Assert.True(result.Succeeded, $"git {string.Join(' ', arguments)} exited with code {result.ExitCode}: {result.StandardError}");
+        return result.StandardOutput.Trim();
+    }
+
+    private static Task<CommandResult> TryGitAsync(string directory, params string[] arguments) =>
+        Runner.RunAsync(new CommandLine("git", arguments, directory, Variables) { Limit = Git.Limit }, None);
+}

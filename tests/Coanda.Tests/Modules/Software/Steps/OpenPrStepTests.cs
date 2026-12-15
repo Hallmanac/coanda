@@ -65,7 +65,7 @@ public sealed class OpenPrStepTests : IAsyncLifetime
         CommandLine first = runner.Commands[0];
         Assert.True(first.Program == "gh" && string.Join(' ', first.Arguments) == "auth token --hostname github.com");
         Assert.Equal(node.Home.FlowRunWorkPath(Project, flowRunId), runner.Commands.Single(c => c.IsGit("status")).WorkingDirectory);
-        Assert.Equal(["rev-parse --is-bare-repository", "status --porcelain --untracked-files=all", $"rev-parse --verify --quiet refs/heads/{branch}^{{commit}}", $"for-each-ref --format=%(objectname) refs/remotes/origin/{branch}", $"push --force-with-lease=refs/heads/{branch}: origin {Moved}:refs/heads/{branch}", $"update-ref refs/remotes/origin/{branch} {Moved}", $"config {ProjectClones.PushedKeyOf(branch)} {Moved}"], runner.GitCalls);
+        Assert.Equal(["rev-parse --is-bare-repository", "status --porcelain --untracked-files=all", $"rev-parse --verify --quiet refs/heads/{branch}^{{commit}}", $"rev-list {Moved} --not --remotes", $"ls-tree -z --name-only {Moved}", $"for-each-ref --format=%(objectname) refs/remotes/origin/{branch}", $"push --force-with-lease=refs/heads/{branch}: origin {Moved}:refs/heads/{branch}", $"update-ref refs/remotes/origin/{branch} {Moved}", $"config {ProjectClones.PushedKeyOf(branch)} {Moved}"], runner.GitCalls);
         Assert.All(runner.Commands.Where(c => c.Program == "git" && !c.IsGit("status")), c => Assert.True(c.GitDirectory() == Clone));
         // the next push on the branch expects what this one pushed
         Assert.Equal(Moved, runner.TrackingRef(Clone, ProjectClones.TrackingRefOf(branch)));
@@ -192,6 +192,86 @@ public sealed class OpenPrStepTests : IAsyncLifetime
         // a refused push moves no ref
         Assert.Equal(Moved, runner.TrackingRef(Clone, ProjectClones.TrackingRefOf(branch)));
         Assert.Empty(github.Requests);
+    }
+
+    [Theory]
+    [InlineData(".coanda")]
+    [InlineData(".COANDA")]
+    public async Task A_branch_whose_head_tracks_coanda_in_any_letter_case_pushes_nothing_and_pauses_with_the_lever_to_rewrite_it(string name)
+    {
+        Parcel parcel = await TaskAsync(Project, "Tracks the daemon's directory");
+        string branch = ProjectClones.BranchOf(parcel.Id);
+        runner.AddBranch(Clone, branch, Moved);
+        runner.On(c => c.IsGit("ls-tree", "-z") && c.Arguments[^1] == Moved, ScriptedCommandRunner.Ok($"README.md\0{name}\0src\0"));
+        runner.On(c => c.IsGit("ls-tree", "-r"), ScriptedCommandRunner.Ok($"{name}/x\0"));
+
+        SystemStepAnswer.Paused paused = Paused(await DispatchAsync(parcel.Id, await HeldAsync(parcel.Id)));
+
+        Assert.StartsWith($"Step 'open-pr' pushed nothing: Commit {Moved} of branch {branch}'s head tracks .coanda", paused.Reason, StringComparison.Ordinal);
+        Assert.Contains("so nothing is pushed", paused.Reason, StringComparison.Ordinal);
+        Assert.Contains($"It tracks 1 path there: {name}/x.", paused.Reason, StringComparison.Ordinal);
+        Assert.Equal(Levers.CoandaPushed("open-pr", Clone, branch), paused.Lever);
+        Assert.Contains(Clone, paused.Lever, StringComparison.Ordinal);
+        Assert.Contains(branch, paused.Lever, StringComparison.Ordinal);
+        Assert.DoesNotContain("resume", paused.Lever, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(runner.GitCalls, c => c.StartsWith("push ", StringComparison.Ordinal));
+        Assert.Null(runner.RemoteBranch(Clone, branch));
+        Assert.Null(runner.TrackingRef(Clone, ProjectClones.TrackingRefOf(branch)));
+        Assert.Empty(github.Requests);
+    }
+
+    [Fact]
+    public async Task An_unpushed_commit_behind_the_head_that_tracks_coanda_pushes_nothing_and_is_named()
+    {
+        const string Earlier = "aaaabbbbccccddddeeeeffff0000111122223333";
+        Parcel parcel = await TaskAsync(Project, "Added and removed");
+        string branch = ProjectClones.BranchOf(parcel.Id);
+        runner.AddBranch(Clone, branch, Moved);
+        runner.On(c => c.IsGit("rev-list", Moved, "--not", "--remotes"), ScriptedCommandRunner.Ok($"{Moved}\n{Earlier}\n"));
+        runner.On(c => c.IsGit("ls-tree", "-z") && c.Arguments[^1] == Earlier, ScriptedCommandRunner.Ok(".coanda\0README.md\0"));
+        runner.On(c => c.IsGit("ls-tree", "-r"), ScriptedCommandRunner.Ok(".coanda/x\0"));
+
+        SystemStepAnswer.Paused paused = Paused(await DispatchAsync(parcel.Id, await HeldAsync(parcel.Id)));
+
+        Assert.StartsWith($"Step 'open-pr' pushed nothing: Commit {Earlier} of the commits a push of branch {branch}'s head {Moved} would send tracks .coanda", paused.Reason, StringComparison.Ordinal);
+        Assert.Equal([$"ls-tree -z --name-only {Moved}", $"ls-tree -z --name-only {Earlier}", $"ls-tree -r -z --name-only {Earlier} -- .coanda"], runner.GitCalls.Where(c => c.StartsWith("ls-tree", StringComparison.Ordinal)));
+        Assert.DoesNotContain(runner.GitCalls, c => c.StartsWith("push ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_refusal_over_more_than_five_paths_states_the_count_and_lists_five_each_on_one_line_and_cut_whole()
+    {
+        Parcel parcel = await TaskAsync(Project, "Many paths");
+        string branch = ProjectClones.BranchOf(parcel.Id);
+        runner.AddBranch(Clone, branch, Moved);
+        string beyondPlane = char.ConvertFromUtf32(0x1F600);
+        // 119 code units, then a pair whose first half is the 120th
+        string longPath = ".coanda/" + new string('a', 111) + beyondPlane + "tail";
+        string separated = ".coanda/sep" + (char)0x2028 + "x";
+        string[] paths = [".coanda/a", ".coanda/line\nbreak\r", longPath, separated, ".coanda/b", ".coanda/c", ".coanda/d"];
+        runner.On(c => c.IsGit("ls-tree", "-z"), ScriptedCommandRunner.Ok(".coanda\0"));
+        runner.On(c => c.IsGit("ls-tree", "-r"), ScriptedCommandRunner.Ok(string.Join('\0', paths) + "\0"));
+
+        SystemStepAnswer.Paused paused = Paused(await DispatchAsync(parcel.Id, await HeldAsync(parcel.Id)));
+
+        Assert.Contains("It tracks 7 paths there, of which the first 5 are: ", paused.Reason, StringComparison.Ordinal);
+        Assert.Contains($".coanda/line{CoandaPaths.Replacement}break{CoandaPaths.Replacement}, ", paused.Reason, StringComparison.Ordinal);
+        Assert.Contains($".coanda/sep{CoandaPaths.Replacement}x, ", paused.Reason, StringComparison.Ordinal);
+        Assert.Contains(longPath[..119] + CoandaPaths.CutMark + ", ", paused.Reason, StringComparison.Ordinal);
+        Assert.DoesNotContain("tail", paused.Reason, StringComparison.Ordinal);
+        Assert.Contains(".coanda/b.", paused.Reason, StringComparison.Ordinal);
+        Assert.DoesNotContain(".coanda/c", paused.Reason, StringComparison.Ordinal);
+        Assert.DoesNotContain(".coanda/d", paused.Reason, StringComparison.Ordinal);
+        Assert.DoesNotContain(paused.Reason, c => c is '\n' or '\r' or (char)0x2028 or (char)0x2029);
+        for (int i = 0; i < paused.Reason.Length; i++)
+        {
+            bool paired = char.IsHighSurrogate(paused.Reason[i])
+                ? i + 1 < paused.Reason.Length && char.IsLowSurrogate(paused.Reason[i + 1])
+                : !char.IsLowSurrogate(paused.Reason[i]) || i > 0 && char.IsHighSurrogate(paused.Reason[i - 1]);
+            Assert.True(paired, $"a lone surrogate at {i}");
+        }
+
+        Assert.DoesNotContain(runner.GitCalls, c => c.StartsWith("push ", StringComparison.Ordinal));
     }
 
     [Fact]
