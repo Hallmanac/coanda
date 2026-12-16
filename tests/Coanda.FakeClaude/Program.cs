@@ -81,6 +81,7 @@ public static class Program
     /// The stand-in command: <c>exit &lt;code&gt; &lt;stdout&gt; &lt;stderr&gt;</c> writes the two texts and
     /// exits with the code; <c>stdin</c> reads its standard input to the end and prints how many
     /// characters it held; <c>args ...</c> prints each argument it was given in brackets, one a line;
+    /// <c>env &lt;name&gt;</c> prints the value of the variable it was started with under that name, in brackets;
     /// <c>leave-child &lt;pid file&gt;</c> starts a child that shares its output and outlives it, then
     /// exits; <c>leave-writer &lt;pid file&gt;</c> does the same with a child that writes a line to the
     /// shared output every 20 milliseconds until a write fails or two minutes pass; <c>hold &lt;pid file&gt;</c> writes its own pid beside the file, with <c>.parent</c> added
@@ -105,6 +106,9 @@ public static class Program
                     Console.Out.WriteLine($"[{argument}]");
                 }
 
+                return 0;
+            case ["env", string name]:
+                Console.Out.WriteLine($"[{Environment.GetEnvironmentVariable(name)}]");
                 return 0;
             case ["leave-child", string pidFile]:
                 StartChild(pidFile);

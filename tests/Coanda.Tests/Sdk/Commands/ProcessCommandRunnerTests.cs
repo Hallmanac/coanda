@@ -57,6 +57,23 @@ public sealed class ProcessCommandRunnerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_variable_the_command_gives_is_written_over_the_one_the_process_holds()
+    {
+        // PATH is held on every operating system; the command's value keeps the process's own in it, so the fake still starts.
+        const string Name = "PATH";
+        string held = Environment.GetEnvironmentVariable(Name) ?? throw new InvalidOperationException("The test process holds no PATH.");
+        string given = held + Path.PathSeparator + scratch;
+        CommandLine command = Fake("env", Name) with { Environment = new Dictionary<string, string> { [Name] = given } };
+
+        CommandResult result = await runner.RunAsync(command, CancellationToken.None).WaitAsync(Patience);
+
+        Assert.True(result.ExitCode == 0, result.Combined);
+        Assert.Equal($"[{given}]", result.StandardOutput.Trim());
+        Assert.NotEqual(held, given);
+        Assert.Equal(held, Environment.GetEnvironmentVariable(Name));
+    }
+
+    [Fact]
     public async Task An_executable_that_does_not_exist_is_reported_as_unable_to_start()
     {
         var missing = new CommandLine(Path.Combine(scratch, "no-such-program"), [], scratch, CommandLine.NoVariables);
