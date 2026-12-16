@@ -276,8 +276,8 @@ public sealed class ReviewDiffStepTests : IAsyncLifetime
             await GitAsync(clone, "config", "core.useReplaceRefs", "true");
         }
 
-        // git run without either setting reads the replacement under the head's id
-        string replaced = await ReplacingGitAsync(clone, "diff", "--no-color", cut, head);
+        // git run without the guards reads the replacement under the head's id
+        string replaced = await UnguardedGitAsync(clone, "diff", "--no-color", cut, head);
         Assert.Contains("+the replacement line", replaced, StringComparison.Ordinal);
         Assert.DoesNotContain("the feature line", replaced, StringComparison.Ordinal);
 
@@ -289,6 +289,31 @@ public sealed class ReviewDiffStepTests : IAsyncLifetime
         Assert.Contains("+++ b/feature.txt", diff, StringComparison.Ordinal);
         Assert.Contains("+the feature line", diff, StringComparison.Ordinal);
         Assert.DoesNotContain("the replacement line", diff, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_graft_in_the_clone_giving_the_primary_branchs_tip_the_head_as_a_parent_does_not_change_the_diff_or_the_base()
+    {
+        string cut = await PushPrimaryAsync("base.txt", "the base line");
+        (Guid parcel, Guid flowRun, string work) = await CutAsync(cut);
+        string head = await CommitAsync(work, "feature.txt", "the feature line");
+
+        // The primary branch moves on, and a graft line keeps its new tip under its own id but adds the head to its parents.
+        string moved = await PushPrimaryAsync("base.txt", "the base line, moved on");
+        await GitAsync(clone, "fetch", "--quiet", Git.Remote);
+        Directory.CreateDirectory(Path.Combine(clone, "info"));
+        await File.WriteAllTextAsync(Path.Combine(clone, "info", "grafts"), $"{moved} {cut} {head}\n", None);
+
+        // git run without the guards finds the head itself as the merge base, so its diff would be empty
+        Assert.Equal(head, await UnguardedGitAsync(clone, "merge-base", head, moved));
+
+        JsonElement result = Done(await DispatchAsync(parcel, flowRun));
+
+        Assert.Equal(head, result.GetProperty("head").GetString());
+        Assert.Equal(cut, result.GetProperty("base").GetString());
+        string diff = Diff(work);
+        Assert.Contains("+++ b/feature.txt", diff, StringComparison.Ordinal);
+        Assert.Contains("+the feature line", diff, StringComparison.Ordinal);
     }
 
     private Task<SystemStepAnswer> DispatchAsync(Guid parcel, Guid flowRun) =>
@@ -346,13 +371,13 @@ public sealed class ReviewDiffStepTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// Runs git as <see cref="GitAsync"/> does, but with neither <c>GIT_NO_REPLACE_OBJECTS</c> nor any setting
-    /// given through <c>GIT_CONFIG_COUNT</c>, so a replace ref the repository holds takes effect.
+    /// Runs git as <see cref="GitAsync"/> does, but with none of <c>GIT_NO_REPLACE_OBJECTS</c>, <c>GIT_GRAFT_FILE</c>,
+    /// and the settings given through <c>GIT_CONFIG_COUNT</c>, so a replace ref or graft the repository holds takes effect.
     /// </summary>
-    private static async Task<string> ReplacingGitAsync(string directory, params string[] arguments)
+    private static async Task<string> UnguardedGitAsync(string directory, params string[] arguments)
     {
         Dictionary<string, string> variables = Variables
-            .Where(v => v.Key != "GIT_NO_REPLACE_OBJECTS" && !v.Key.StartsWith("GIT_CONFIG_", StringComparison.Ordinal))
+            .Where(v => v.Key is not ("GIT_NO_REPLACE_OBJECTS" or "GIT_GRAFT_FILE") && !v.Key.StartsWith("GIT_CONFIG_", StringComparison.Ordinal))
             .ToDictionary(StringComparer.Ordinal);
         var command = new CommandLine("git", arguments, directory, variables) { Limit = Git.Limit };
         CommandResult result = await Runner.RunAsync(command, None);
