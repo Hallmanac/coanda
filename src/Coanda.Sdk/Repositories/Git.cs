@@ -23,12 +23,12 @@ namespace Coanda.Sdk.Repositories;
 /// deprecation hint for reading it.
 /// </para>
 /// <para>
-/// A command's variables are written over the process's own, so the settings the daemon's own process
-/// environment gives git through <c>GIT_CONFIG_COUNT</c> are copied into <see cref="Environment"/> first,
-/// in their order, and Coanda's own settings follow them, so an operator's settings still reach every git
-/// command and Coanda's win over any of the same key. A call site that substitutes its own variables
-/// builds them from <see cref="Environment"/> and continues its <c>GIT_CONFIG_COUNT</c> rather than
-/// starting it again.
+/// Because every command is given <c>GIT_CONFIG_COUNT</c>, and a command's variables are written over the
+/// process's own, no setting the daemon's own process environment gives git through
+/// <c>GIT_CONFIG_COUNT</c> reaches a git command the daemon or a module runs. A setting an operator needs
+/// those commands to have, such as a proxy, belongs in a git configuration file, which every command still
+/// reads. A call site that substitutes its own variables builds them from <see cref="Environment"/> and
+/// continues its <c>GIT_CONFIG_COUNT</c> rather than starting it again.
 /// </para>
 /// </summary>
 public sealed class Git(ICommandRunner runner)
@@ -43,8 +43,8 @@ public sealed class Git(ICommandRunner runner)
     public static readonly TimeSpan Limit = TimeSpan.FromMinutes(30);
 
     /// <summary>
-    /// The settings Coanda gives every git command through <c>GIT_CONFIG_COUNT</c>, after any the
-    /// daemon's own process environment gives.
+    /// The settings Coanda gives every git command through <c>GIT_CONFIG_COUNT</c>, from index 0, so
+    /// <c>core.useReplaceRefs</c> is <c>GIT_CONFIG_KEY_0</c>.
     /// </summary>
     /// <remarks>Declared before <see cref="Environment"/>, whose initializer reads it.</remarks>
     internal static readonly IReadOnlyList<(string Key, string Value)> Settings =
@@ -58,19 +58,12 @@ public sealed class Git(ICommandRunner runner)
     /// <c>core.sshCommand</c> and <c>GIT_SSH</c>, so it overrides any of those the operator set;
     /// ssh's own configuration still applies. <c>LC_ALL=C</c> keeps git's output untranslated, so
     /// what the daemon reads from it, such as a worktree's <c>initializing</c> lock reason, reads the
-    /// same under any locale. <c>GIT_NO_REPLACE_OBJECTS</c>, <c>GIT_GRAFT_FILE</c>, and the settings
-    /// after the operator's own turn replacement objects and grafts off, as the class's summary says.
+    /// same under any locale. <c>GIT_NO_REPLACE_OBJECTS</c>, <c>GIT_GRAFT_FILE</c>, and
+    /// <see cref="Settings"/> turn replacement objects and grafts off, as the class's summary says.
     /// </summary>
-    public static readonly IReadOnlyDictionary<string, string> Environment = EnvironmentFrom(System.Environment.GetEnvironmentVariable);
+    public static readonly IReadOnlyDictionary<string, string> Environment = EnvironmentVariables();
 
-    /// <summary>
-    /// The variables every git command is given, when <paramref name="processVariable"/> reads the
-    /// daemon's own process environment: the settings that environment gives git through
-    /// <c>GIT_CONFIG_COUNT</c>, in their order, then <see cref="Settings"/>. A count that is not a
-    /// whole number, or that names a key or value the environment lacks, carries none of the process's settings,
-    /// since git itself refuses to run with such a count.
-    /// </summary>
-    internal static IReadOnlyDictionary<string, string> EnvironmentFrom(Func<string, string?> processVariable)
+    private static Dictionary<string, string> EnvironmentVariables()
     {
         var variables = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -81,38 +74,14 @@ public sealed class Git(ICommandRunner runner)
             ["GIT_GRAFT_FILE"] = "/dev/null",
         };
 
-        List<(string Key, string Value)> settings = [.. ProcessSettings(processVariable), .. Settings];
-        for (int i = 0; i < settings.Count; i++)
+        for (int i = 0; i < Settings.Count; i++)
         {
-            variables[$"GIT_CONFIG_KEY_{i}"] = settings[i].Key;
-            variables[$"GIT_CONFIG_VALUE_{i}"] = settings[i].Value;
+            variables[$"GIT_CONFIG_KEY_{i}"] = Settings[i].Key;
+            variables[$"GIT_CONFIG_VALUE_{i}"] = Settings[i].Value;
         }
 
-        variables["GIT_CONFIG_COUNT"] = settings.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        variables["GIT_CONFIG_COUNT"] = Settings.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return variables;
-    }
-
-    /// <summary>The settings <paramref name="processVariable"/>'s <c>GIT_CONFIG_COUNT</c> gives git, in order, or none when it gives none git would accept.</summary>
-    private static IReadOnlyList<(string Key, string Value)> ProcessSettings(Func<string, string?> processVariable)
-    {
-        if (!int.TryParse(processVariable("GIT_CONFIG_COUNT"), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int count))
-        {
-            return [];
-        }
-
-        List<(string Key, string Value)> settings = [];
-        for (int i = 0; i < count; i++)
-        {
-            if (processVariable($"GIT_CONFIG_KEY_{i}") is not { Length: > 0 } key
-                || processVariable($"GIT_CONFIG_VALUE_{i}") is not { } value)
-            {
-                return [];
-            }
-
-            settings.Add((key, value));
-        }
-
-        return settings;
     }
 
     /// <summary>A git command against the repository at <paramref name="gitDirectory"/>, run from its parent directory.</summary>
