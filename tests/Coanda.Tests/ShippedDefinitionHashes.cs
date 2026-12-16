@@ -44,7 +44,7 @@ public static class ShippedDefinitionHashes
         new(DefinitionKind.Agent, "reviewer-assigned", Software, "fd3f81be2003cf3e"),
         new(DefinitionKind.Agent, "reviewer-conformance", Software, "71a385135f95cdac"),
         new(DefinitionKind.Agent, "reviewer-security", Software, "f97e5a9d455e1ba5"),
-        new(DefinitionKind.Agent, "window", Software, "62ca336e1191acaa"),
+        new(DefinitionKind.Agent, "window", Software, "d136541a3e7060c1"),
         new(DefinitionKind.Trigger, "courier-on-attention", Software, "68ccd14739654178"),
         new(DefinitionKind.Trigger, "rebase-on-base-moved", Software, "a206f63bacc89ce3"),
         new(DefinitionKind.Trigger, "review-on-review-requested", Software, "1a4b1b0e246b2858"),
