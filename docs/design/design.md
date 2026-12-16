@@ -176,7 +176,9 @@ The tag is inside the signed bytes, so the node keeps it with the line and never
 pushes to and imports from every repo of the project it holds, and the import's idempotency on origin
 plus sequence stores an event that arrives through two repos once (decision 1c6c858b). Every repo of a
 project carries the whole chain, tags included, since one chain per project cannot be verified from part
-of it; filtering by tag waits for multi-repo push and import. What the tag is for is designed and not
+of it; filtering by tag waits for multi-repo push and import. Until multi-repo push and import filter by
+tag, whoever can read any one repo's remote of a project can read that project's whole ledger, tags
+included, which is a fact of the first version. What the tag is for is designed and not
 built: each repo's ref namespace carries the project-wide events plus the events whose tag names that
 repo, and a teammate who holds one repo sees the project's membership, definitions, and settings, the
 parcels whose type declares no tag field (decisions among them), and that repo's parcels, nothing else;
@@ -184,8 +186,11 @@ once the private scope below is built (designed and not built; the private scope
 `prototype-plan.md` section 3), only the shared ones among those parcels.
 
 A project's repos follow section 14.9. The rule: a node receives the events the repos it holds
-carry (decision f11d3247). The guidance (Brian, 2026-11-04): every member of a multi-repo project
-holds every repo, even one they do not work in, unless they want none of its events. The intent,
+carry (decision f11d3247). Today every repo carries the whole chain, so a node that holds any one repo
+of a project receives all of the project's events, and holding fewer repos does not mean receiving fewer
+events. The guidance (Brian, 2026-11-04), which is the designed intent and waits for multi-repo push and
+import to filter by tag: every member of a multi-repo project holds every repo, even one they do not work
+in, unless they want none of its events. The intent,
 deferred to multi-repo push and import (decision f11d3247): forwarding, where a node holding
 several repos pushes into each the segments of other origins that repo lacks and whose tag admits,
 as the same signed bytes under the origin's own ref, with no envelope, the chain intact, and import
@@ -3118,8 +3123,10 @@ of a project carries the whole chain, tags included, until multi-repo push filte
 designed and not built.
 
 Section 6 carries this in its repos paragraph. The rule: a node receives the events the repos it
-holds carry. The guidance (Brian, 2026-11-04): every member of a multi-repo project holds every
-repo, even one they do not work in, unless they want none of its events. The intent, deferred to
+holds carry. Today every repo carries the whole chain, so holding fewer repos does not mean receiving
+fewer events. The guidance (Brian, 2026-11-04), which is the designed intent and waits for filtering by
+tag: every member of a multi-repo project holds every repo, even one they do not work in, unless they
+want none of its events. The intent, deferred to
 where section 6 already places multi-repo push and import: forwarding, where a node holding several
 repos pushes into each the segments of other origins that repo lacks and whose tag admits, as the
 same signed bytes under the origin's own ref, with no envelope, the chain intact, and import
