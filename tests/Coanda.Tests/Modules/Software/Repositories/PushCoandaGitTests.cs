@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Coanda.Tests.Modules.Software.Repositories;
 
 /// <summary>
-/// The push's <c>.coanda</c> check against real git: a local bare repository stands in for the remote, a
+/// The push's <c>.coanda</c> check and its check of the head it was told to expect, against real git: a local bare repository stands in for the remote, a
 /// working repository beside it pushes the primary branch there, and the clone is a bare repository where
 /// the core keeps it, holding a remote-tracking ref for the primary branch, with the parcel's branch
 /// checked out in a worktree of it at the flow run's work path. Nothing contacts any other remote.
@@ -75,7 +75,7 @@ public sealed class PushCoandaGitTests : IAsyncLifetime
         await BranchAsync();
         string head = await CommitAsync(work, $"{name}/x", "not the daemon's");
 
-        Push.TracksCoanda refused = Assert.IsType<Push.TracksCoanda>(await clones.PushAsync(target, parcelId, work, None));
+        Push.TracksCoanda refused = Assert.IsType<Push.TracksCoanda>(await clones.PushAsync(target, parcelId, work, null, None));
 
         Assert.StartsWith($"Commit {head} of branch {Branch}'s head tracks .coanda", refused.Reason, StringComparison.Ordinal);
         Assert.Contains("so nothing is pushed", refused.Reason, StringComparison.Ordinal);
@@ -94,7 +94,7 @@ public sealed class PushCoandaGitTests : IAsyncLifetime
         string head = await GitAsync(work, "rev-parse", "HEAD");
         await GitAsync(work, "clean", "-fdxq");
 
-        Push.TracksCoanda refused = Assert.IsType<Push.TracksCoanda>(await clones.PushAsync(target, parcelId, work, None));
+        Push.TracksCoanda refused = Assert.IsType<Push.TracksCoanda>(await clones.PushAsync(target, parcelId, work, null, None));
 
         Assert.StartsWith($"Commit {added} of the commits a push of branch {Branch}'s head {head} would send tracks .coanda", refused.Reason, StringComparison.Ordinal);
         Assert.Contains(".coanda/x", refused.Reason, StringComparison.Ordinal);
@@ -111,7 +111,7 @@ public sealed class PushCoandaGitTests : IAsyncLifetime
         await File.WriteAllTextAsync(Path.Combine(work, ".coanda", "review.diff"), "a later diff", None);
         Assert.NotEmpty(await GitAsync(work, "status", "--porcelain"));
 
-        Push.TracksCoanda refused = Assert.IsType<Push.TracksCoanda>(await clones.PushAsync(target, parcelId, work, None));
+        Push.TracksCoanda refused = Assert.IsType<Push.TracksCoanda>(await clones.PushAsync(target, parcelId, work, null, None));
 
         Assert.StartsWith($"Commit {head} of branch {Branch}'s head tracks .coanda", refused.Reason, StringComparison.Ordinal);
         await NotPushedAsync();
@@ -124,7 +124,7 @@ public sealed class PushCoandaGitTests : IAsyncLifetime
         await BranchAsync();
         string head = await CommitAsync(work, "src/a.txt", "the change");
 
-        Assert.Equal(new Push.Pushed(head), await clones.PushAsync(target, parcelId, work, None));
+        Assert.Equal(new Push.Pushed(head), await clones.PushAsync(target, parcelId, work, null, None));
 
         Assert.Equal(head, await GitAsync(remote, "rev-parse", $"refs/heads/{Branch}"));
         Assert.Equal(head, await GitAsync(clone, "rev-parse", ProjectClones.TrackingRefOf(Branch)));
@@ -143,9 +143,63 @@ public sealed class PushCoandaGitTests : IAsyncLifetime
         await BranchAsync();
         string head = await CommitAsync(work, "src/a.txt", "the change");
 
-        Assert.Equal(new Push.Pushed(head), await clones.PushAsync(target, parcelId, work, None));
+        Assert.Equal(new Push.Pushed(head), await clones.PushAsync(target, parcelId, work, null, None));
 
         Assert.Equal(head, await GitAsync(remote, "rev-parse", $"refs/heads/{Branch}"));
+    }
+
+    [Fact]
+    public async Task A_branch_whose_head_is_not_the_expected_head_is_not_pushed_and_neither_ref_nor_record_moves()
+    {
+        await PrimaryPushedAsync();
+        await BranchAsync();
+        string reviewed = await CommitAsync(work, "src/a.txt", "the reviewed change");
+        string later = await CommitAsync(work, "src/b.txt", "a change made after the diff");
+
+        Assert.Equal(new Push.Unexpected(later, reviewed), await clones.PushAsync(target, parcelId, work, reviewed, None));
+
+        await NotPushedAsync();
+    }
+
+    [Fact]
+    public async Task A_branch_put_back_at_the_expected_head_in_the_work_path_as_the_lever_says_is_pushed_at_it()
+    {
+        await PrimaryPushedAsync();
+        await BranchAsync();
+        string reviewed = await CommitAsync(work, "src/a.txt", "the reviewed change");
+        await CommitAsync(work, "src/b.txt", "a change made after the diff");
+        Assert.IsType<Push.Unexpected>(await clones.PushAsync(target, parcelId, work, reviewed, None));
+
+        // the lever's first recovery, as Levers.ReviewedHeadMoved words it
+        await GitAsync(work, "reset", "--hard", "--quiet", reviewed);
+
+        Assert.Equal(new Push.Pushed(reviewed), await clones.PushAsync(target, parcelId, work, reviewed, None));
+        Assert.Equal(reviewed, await GitAsync(remote, "rev-parse", $"refs/heads/{Branch}"));
+    }
+
+    [Fact]
+    public async Task A_branch_whose_head_is_the_expected_head_is_pushed()
+    {
+        await PrimaryPushedAsync();
+        await BranchAsync();
+        string head = await CommitAsync(work, "src/a.txt", "the change");
+
+        Assert.Equal(new Push.Pushed(head), await clones.PushAsync(target, parcelId, work, head, None));
+
+        Assert.Equal(head, await GitAsync(remote, "rev-parse", $"refs/heads/{Branch}"));
+    }
+
+    [Fact]
+    public async Task A_branch_tracking_coanda_whose_head_is_not_the_expected_head_is_refused_for_coanda()
+    {
+        await PrimaryPushedAsync();
+        await BranchAsync();
+        string reviewed = await CommitAsync(work, "src/a.txt", "the reviewed change");
+        await CommitAsync(work, ".coanda/x", "not the daemon's");
+
+        Assert.IsType<Push.TracksCoanda>(await clones.PushAsync(target, parcelId, work, reviewed, None));
+
+        await NotPushedAsync();
     }
 
     /// <summary>Pushes the pusher's primary branch to the remote and fetches it into the clone's remote-tracking ref for it.</summary>
@@ -163,6 +217,7 @@ public sealed class PushCoandaGitTests : IAsyncLifetime
     {
         Assert.False((await TryGitAsync(remote, "rev-parse", "--verify", "--quiet", $"refs/heads/{Branch}")).Succeeded, "the remote holds no branch");
         Assert.False((await TryGitAsync(clone, "rev-parse", "--verify", "--quiet", ProjectClones.TrackingRefOf(Branch))).Succeeded, "no remote-tracking ref is set");
+        Assert.False((await TryGitAsync(clone, "config", ProjectClones.PushedKeyOf(Branch))).Succeeded, "no pushed commit is recorded");
     }
 
     /// <summary>Writes <paramref name="path"/> in the working tree at <paramref name="directory"/>, commits it, and returns the commit.</summary>

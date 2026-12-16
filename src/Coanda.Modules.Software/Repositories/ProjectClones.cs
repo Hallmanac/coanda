@@ -60,8 +60,8 @@ public abstract record PullRequestCheckout
 
 /// <summary>
 /// What pushing a flow run's branch came to: pushed at a head, or not pushed, because the worktree held
-/// changes, a commit the push would send tracks <c>.coanda</c>, the lease refused it, git failed it, or
-/// the repo has no clone the module can use.
+/// changes, a commit the push would send tracks <c>.coanda</c>, the branch's head is not the head the push
+/// was told to expect, the lease refused it, git failed it, or the repo has no clone the module can use.
 /// </summary>
 public abstract record Push
 {
@@ -81,6 +81,12 @@ public abstract record Push
     /// <paramref name="Reason"/> names the commit and a count and a few of those paths.
     /// </summary>
     public sealed record TracksCoanda(string Reason) : Push;
+
+    /// <summary>
+    /// Nothing was pushed, because the branch's head, <paramref name="Head"/>, the commit the push would
+    /// have sent, is not <paramref name="Expected"/>, the head the push was told to expect.
+    /// </summary>
+    public sealed record Unexpected(string Head, string Expected) : Push;
 
     /// <summary>Git refused the push because the remote's branch did not hold what the lease expected: someone else updated it.</summary>
     public sealed record Stale(string Reason) : Push;
@@ -881,10 +887,13 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
     /// <summary>
     /// Pushes the parcel's branch to the project's remote, after making sure that none of the commits the
     /// push would send tracks <c>.coanda</c> (<see cref="PushCoandaRefusalAsync"/>), which git status does
-    /// not see because the clone excludes it, and then that the flow run's worktree, at
-    /// <paramref name="workPath"/>, has no changes git status reports; a repo with no usable clone pushes
-    /// nothing. The <c>.coanda</c> check comes first because once a commit tracks files there, the
-    /// daemon's own rewrites of them show as changes, and a pause over those would hide the commit. The push names its lease explicitly, expecting the remote's
+    /// not see because the clone excludes it, then that the flow run's worktree, at
+    /// <paramref name="workPath"/>, has no changes git status reports, and then, when
+    /// <paramref name="expectedHead"/> names a commit, that the branch's head is that very commit, which is
+    /// the one the push would name, compared under the same hold of the clone as the push, so the commit
+    /// compared and the commit pushed cannot differ; a repo with no usable clone pushes nothing. The
+    /// <c>.coanda</c> check comes first because once a commit tracks files there, the daemon's own rewrites
+    /// of them show as changes, and a pause over those would hide the commit. The push names its lease explicitly, expecting the remote's
     /// branch to hold what the clone's remote-tracking ref for it holds, or not to exist when the
     /// clone holds no such ref. <see cref="CheckOutAsync"/> refreshed that ref from the remote when the
     /// worktree was made, and once the push succeeds it is set to the pushed commit, so the lease
@@ -892,7 +901,7 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
     /// the one this node last pushed for the branch (<see cref="PushedKeyOf"/>). A failing git command other than the push throws
     /// <see cref="GitCommandException"/>.
     /// </summary>
-    public async Task<Push> PushAsync(RepoTarget project, Guid parcelId, string workPath, CancellationToken cancellationToken)
+    public async Task<Push> PushAsync(RepoTarget project, Guid parcelId, string workPath, string? expectedHead, CancellationToken cancellationToken)
     {
         string clone = ClonePathOf(project);
         string branch = BranchOf(parcelId);
@@ -918,6 +927,11 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
         if (changes.Length > 0)
         {
             return new Push.Unclean(changes);
+        }
+
+        if (expectedHead is not null && !string.Equals(head, expectedHead, StringComparison.Ordinal))
+        {
+            return new Push.Unexpected(head, expectedHead);
         }
 
         string expect = await RefAsync(clone, tracking, cancellationToken);
