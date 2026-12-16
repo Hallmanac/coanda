@@ -92,6 +92,9 @@ public sealed class CheckoutStepTests : IAsyncLifetime
             Assert.Equal("false", settings["core.useReplaceRefs"]);
             Assert.Equal("/dev/null", c.Environment["GIT_GRAFT_FILE"]);
             Assert.Equal("false", settings["core.commitGraph"]);
+            Assert.Equal("false", settings["gc.writeCommitGraph"]);
+            Assert.Equal("false", settings["fetch.writeCommitGraph"]);
+            Assert.Equal("0", c.Environment["GIT_TEST_COMMIT_GRAPH"]);
             if (c.IsGit("rev-parse", "--is-bare-repository") || c.IsGit("worktree", "list") || c.IsGit("ls-tree") || c.IsGit("rev-parse", "--verify"))
             {
                 // a command that reads and writes nothing runs no hook
@@ -423,6 +426,9 @@ public sealed class CheckoutStepTests : IAsyncLifetime
             Assert.Equal("false", settings["core.useReplaceRefs"]);
             Assert.Equal("/dev/null", c.Environment["GIT_GRAFT_FILE"]);
             Assert.Equal("false", settings["core.commitGraph"]);
+            Assert.Equal("false", settings["gc.writeCommitGraph"]);
+            Assert.Equal("false", settings["fetch.writeCommitGraph"]);
+            Assert.Equal("0", c.Environment["GIT_TEST_COMMIT_GRAPH"]);
             if (c.IsGit("rev-parse", "--is-bare-repository") || c.IsGit("worktree", "list") || c.IsGit("ls-tree") || c.IsGit("rev-parse", "--verify"))
             {
                 // a command that reads and writes nothing runs no hook

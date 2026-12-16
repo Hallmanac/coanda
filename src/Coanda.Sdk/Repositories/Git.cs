@@ -26,6 +26,13 @@ namespace Coanda.Sdk.Repositories;
 /// deprecation hint for reading it. The commit-graph is turned off by <c>core.commitGraph=false</c>, given
 /// through <c>GIT_CONFIG_COUNT</c> as well, so git takes no commit's parents from a commit-graph file; a
 /// command that would write a commit-graph then warns that it writes none and still succeeds.
+/// <c>gc.writeCommitGraph=false</c> keeps a gc from trying to write one, so it leaves no such warning on its
+/// standard error, which an automatic gc that detaches writes into the repository's <c>gc.log</c>, where it
+/// makes every later automatic gc skip its work for a day. <c>fetch.writeCommitGraph=false</c> does the same
+/// for a fetch, which a configuration file may otherwise ask to write one.
+/// <c>GIT_TEST_COMMIT_GRAPH=0</c> is set because git reads a commit-graph despite <c>core.commitGraph=false</c>
+/// when the daemon's own environment holds <c>GIT_TEST_COMMIT_GRAPH=1</c>, and a command's value is written
+/// over the process's own.
 /// </para>
 /// <para>
 /// Because every command is given <c>GIT_CONFIG_COUNT</c>, and a command's variables are written over the
@@ -57,6 +64,8 @@ public sealed class Git(ICommandRunner runner)
         ("core.useReplaceRefs", "false"),
         ("advice.graftFileDeprecated", "false"),
         ("core.commitGraph", "false"),
+        ("gc.writeCommitGraph", "false"),
+        ("fetch.writeCommitGraph", "false"),
     ];
 
     /// <summary>
@@ -64,9 +73,9 @@ public sealed class Git(ICommandRunner runner)
     /// <c>core.sshCommand</c> and <c>GIT_SSH</c>, so it overrides any of those the operator set;
     /// ssh's own configuration still applies. <c>LC_ALL=C</c> keeps git's output untranslated, so
     /// what the daemon reads from it, such as a worktree's <c>initializing</c> lock reason, reads the
-    /// same under any locale. <c>GIT_NO_REPLACE_OBJECTS</c>, <c>GIT_GRAFT_FILE</c>, and
-    /// <see cref="Settings"/> turn replacement objects, grafts, and the commit-graph off, as the class's
-    /// summary says.
+    /// same under any locale. <c>GIT_NO_REPLACE_OBJECTS</c>, <c>GIT_GRAFT_FILE</c>,
+    /// <c>GIT_TEST_COMMIT_GRAPH</c>, and <see cref="Settings"/> turn replacement objects, grafts, and the
+    /// commit-graph off, as the class's summary says.
     /// </summary>
     public static readonly IReadOnlyDictionary<string, string> Environment = EnvironmentVariables();
 
@@ -79,6 +88,7 @@ public sealed class Git(ICommandRunner runner)
             ["LC_ALL"] = "C",
             ["GIT_NO_REPLACE_OBJECTS"] = "1",
             ["GIT_GRAFT_FILE"] = "/dev/null",
+            ["GIT_TEST_COMMIT_GRAPH"] = "0",
         };
 
         for (int i = 0; i < Settings.Count; i++)

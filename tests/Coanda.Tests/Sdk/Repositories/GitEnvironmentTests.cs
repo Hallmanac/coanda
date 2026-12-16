@@ -8,7 +8,10 @@ namespace Coanda.Tests.Sdk.Repositories;
 /// The variables every git command <see cref="Git.Against"/> and <see cref="Git.In"/> build is given, which
 /// turn replacement objects off both through <c>GIT_NO_REPLACE_OBJECTS</c> and through the
 /// <c>core.useReplaceRefs</c> setting given by <c>GIT_CONFIG_COUNT</c>, turn grafts off through
-/// <c>GIT_GRAFT_FILE</c>, turn the commit-graph off through the <c>core.commitGraph</c> setting, and give git Coanda's own settings alone, from index 0.
+/// <c>GIT_GRAFT_FILE</c>, turn the commit-graph off through the <c>core.commitGraph</c> setting and
+/// <c>GIT_TEST_COMMIT_GRAPH=0</c>, keep a gc or a fetch from trying to write one through the
+/// <c>gc.writeCommitGraph</c> and <c>fetch.writeCommitGraph</c> settings, and give git Coanda's own settings
+/// alone, from index 0.
 /// </summary>
 public sealed class GitEnvironmentTests
 {
@@ -30,6 +33,9 @@ public sealed class GitEnvironmentTests
         Assert.Equal("false", Assert.Single(settings, s => s.Key == "core.useReplaceRefs").Value);
         Assert.Equal("false", Assert.Single(settings, s => s.Key == "advice.graftFileDeprecated").Value);
         Assert.Equal("false", Assert.Single(settings, s => s.Key == "core.commitGraph").Value);
+        Assert.Equal("false", Assert.Single(settings, s => s.Key == "gc.writeCommitGraph").Value);
+        Assert.Equal("false", Assert.Single(settings, s => s.Key == "fetch.writeCommitGraph").Value);
+        Assert.Equal("0", command.Environment["GIT_TEST_COMMIT_GRAPH"]);
     }
 
     [Fact]
