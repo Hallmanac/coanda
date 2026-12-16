@@ -30,6 +30,23 @@ on the `reviews` step's cap of 3 on its transition to fix, a pause a person sees
 review of nothing. The step's done transition caps at 5, as every build transition other than the
 reviews' to fix does.
 
+The `head` a review diff step records is also what the open-pr step checks its push against. When the latest
+recorded result of a `software/review-diff` visit in the open-pr step's own flow run carries a `head`, and the
+commit the push would send is another one, nothing is pushed: the step pauses naming both heads, so a commit
+made in the work path after the reviewers' diff was taken does not reach the pull request with no gate or
+review run on it. The comparison runs inside the push, under the clone's lock, against the very commit the
+push would name, and after the push's refusal of a commit that tracks `.coanda`. A flow run with no recorded
+review diff result, or whose latest one carries no `head` because no diff was written, is pushed or refused
+exactly as it would be without the check. In `build.json` every pass into the reviews runs `review-diff`
+first, so an honest run's latest review diff head is the head open-pr pushes, and the check never trips on
+it. The check shows only that the commit pushed is the commit the review-diff step recorded as the head of its
+diff, not that the diff the reviewers read is that commit's change. It compares two commit ids and observes
+nothing in between, so a commit made after the diff and then undone passes it, and it cannot tell whether git
+printed the right change under that head when the diff was written. The pause's lever offers two ways on:
+put the branch back at the recorded head in the work path and resume, which drops the later commits, or stop
+the flow run and start a new one, whose build step builds on the later commits before its gates, review
+diff, and reviews run on what the branch then holds.
+
 ## The build flow's reviews
 
 The build flow runs three reviewers on every pass, as one group step named `reviews` whose members are
