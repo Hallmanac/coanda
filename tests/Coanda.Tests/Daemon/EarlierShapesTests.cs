@@ -141,6 +141,38 @@ public sealed class EarlierShapesTests
         Assert.Contains("its 'flow_run_started' names the system step 'worktree' without the 'software/' prefix", refusal, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// A store's disposal does not always checkpoint and delete the write-ahead log: a full test run has seen
+    /// the log and its shared-memory file still beside a record after the store that wrote it was disposed. The
+    /// home here is a copy of the record's files taken while the store held them, which leaves the log the same way.
+    /// </summary>
+    [Fact]
+    public async Task A_home_whose_write_ahead_log_outlived_its_store_is_refused_and_its_record_left_unwritten()
+    {
+        using var source = new TemporaryHome();
+        using var temp = new TemporaryHome();
+        string database = source.Home.EnsureExists().EnsureDatabase().DatabasePath;
+        string copy = temp.Home.EnsureExists().DatabasePath;
+        await using (IDocumentStore store = await SeededStore.OpenAsync(database, SoftwareDefinitions.All))
+        {
+            await RegisteredProjects.AddAsync(store, Project, None);
+            await PreviousFlows.PublishAsync(store, Project, PreviousFlows.Build);
+            Parcel parcel = await new ParcelService(store, TimeProvider.System).AddAsync(Principal.LocalOwner, Project, "task", "Dispatched before the carve-out", null, None);
+            await EarlierFlowRuns.DispatchedAsync(store, Project, parcel.Id, None);
+            foreach (string suffix in (string[])["", "-wal", "-shm"])
+            {
+                using var from = new FileStream(database + suffix, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using FileStream to = File.Create(copy + suffix);
+                from.CopyTo(to);
+            }
+        }
+
+        Assert.True(File.Exists(copy + "-wal"), "the copy holds no write-ahead log");
+        string refusal = await AssertRefusedAsync(temp.Home);
+
+        Assert.Contains("its 'flow_run_started' names the system step 'worktree' without the 'software/' prefix", refusal, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task The_rebuilt_home_is_not_refused()
     {
@@ -196,10 +228,17 @@ public sealed class EarlierShapesTests
         return started.Message;
     }
 
-    /// <summary>The record's database and whichever companion files it has, by name, each with a hash of its content.</summary>
+    /// <summary>
+    /// The record's database and whichever companion files it has, by name, each with a hash of its content but
+    /// the shared-memory file, which is named only. That file is the write-ahead log's index, and every reader of
+    /// a record with a log writes its read marks into it, a read-only reader included, so no read leaves it as it was.
+    /// </summary>
     private static IReadOnlyDictionary<string, string> RecordFiles(NodeHome home)
     {
         HashSet<string> record = [.. ((IEnumerable<string>)[home.DatabasePath, .. home.DatabaseCompanionPaths]).Select(p => Path.GetRelativePath(home.Path, p))];
-        return RecordHomes.Files(home.Path).Where(f => record.Contains(f.Key)).ToDictionary(StringComparer.Ordinal);
+        string sharedMemory = Path.GetRelativePath(home.Path, home.DatabasePath + "-shm");
+        return RecordHomes.Files(home.Path)
+            .Where(f => record.Contains(f.Key))
+            .ToDictionary(f => f.Key, f => f.Key == sharedMemory ? "present" : f.Value, StringComparer.Ordinal);
     }
 }
