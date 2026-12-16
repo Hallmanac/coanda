@@ -8,33 +8,61 @@ namespace Coanda.Core.Projects;
 public static class RemoteCredentials
 {
     /// <summary>
-    /// Whether <paramref name="remote"/> breaks the credentials rule. It does when it is an <c>http</c> or
-    /// <c>https</c> URL, in any letter case, holding an <c>@</c> anywhere after its <c>://</c>, since a token often
-    /// stands alone in the user information and no such remote needs an <c>@</c> elsewhere; or when it is a URL of
-    /// another scheme whose user information holds a password (a <c>:</c>). A user name alone in another scheme's
-    /// URL, such as <c>ssh://git@host/owner/repo.git</c>, and an scp-like address such as
-    /// <c>git@host:owner/repo.git</c>, which has no scheme, break nothing. The remote is read with its surrounding
-    /// whitespace left out, as a repo's name is (<see cref="ProjectRepo.NameOf"/>), and past any of git's
-    /// <c>&lt;transport&gt;::</c> prefixes, so <c>foo::https://token@host/x</c> is read as the URL after the prefix.
+    /// Whether <paramref name="remote"/> breaks the credentials rule. It does when its text holds <c>http://</c> or
+    /// <c>https://</c>, in any letter case, anywhere in it, with an <c>@</c> anywhere after that occurrence, whatever
+    /// comes before it, since a token often stands alone in the user information, no such remote needs an <c>@</c>
+    /// elsewhere, and a leading character (a quote, an angle bracket, a <c>key=</c> prefix, an invisible character
+    /// <see cref="string.Trim()"/> keeps) must not let such a URL past; or when it is a URL of another scheme whose
+    /// user information holds a password (a <c>:</c>). A user name alone in another scheme's URL, such as
+    /// <c>ssh://git@host/owner/repo.git</c>, and an scp-like address such as <c>git@host:owner/repo.git</c>, which
+    /// has no scheme, break nothing. A URL of another scheme is read with the remote's surrounding whitespace left
+    /// out, as a repo's name is (<see cref="ProjectRepo.NameOf"/>), and past any of git's
+    /// <c>&lt;transport&gt;::</c> prefixes whose transport is a scheme, so <c>ext::ssh://user:pw@host/x</c> is read
+    /// as the URL after the prefix.
     /// </summary>
     /// <remarks>
-    /// A stated limit: a URL of a scheme other than <c>http</c> or <c>https</c> whose password holds an unescaped
-    /// <c>/</c>, <c>?</c>, or <c>#</c>, and is all digits up to the first of them, such as
-    /// <c>ssh://user:12/cd@host/x.git</c>, is not refused, because those digits are read as a port (see
-    /// <see cref="PasswordEnd"/>). A password whose text before that character holds anything but digits, such as
-    /// <c>ssh://user:1a/cd@host/x.git</c>, is still refused.
+    /// Stated limits, each for a URL of a scheme other than <c>http</c> or <c>https</c>:
+    /// <list type="bullet">
+    /// <item>A password holding an unescaped <c>/</c>, <c>?</c>, or <c>#</c>, and all digits up to the first of
+    /// them, such as <c>ssh://user:12/cd@host/x.git</c>, is not refused, because those digits are read as a port
+    /// (see <see cref="PasswordEnd"/>). A password whose text before that character holds anything but digits, such
+    /// as <c>ssh://user:1a/cd@host/x.git</c>, is still refused.</item>
+    /// <item>A URL preceded by any character the rule does not read past (anything but surrounding whitespace and
+    /// <c>&lt;transport&gt;::</c> prefixes whose transport is a scheme), such as an <c>ssh</c> URL holding a password
+    /// inside quotes, <c>'ssh://user:pw@host/x.git'</c>, is not read as a URL, so it is not refused.</item>
+    /// <item>A user name holding an unescaped <c>/</c>, such as <c>ssh://us/er:pw@host/x.git</c>, ends the
+    /// authority before the <c>@</c>, so the password is not found and the remote is not refused.</item>
+    /// </list>
     /// </remarks>
     public static bool Carries(string remote) =>
-        Split(remote) switch
-        {
-            ({ } scheme, { } afterScheme) when IsHttp(scheme) => afterScheme.Contains('@', StringComparison.Ordinal),
-            ({ } scheme, { } afterScheme) => UserInformation(scheme, afterScheme)?.Contains(':', StringComparison.Ordinal) ?? false,
-            _ => false,
-        };
+        HoldsHttpWithAt(remote)
+            || Split(remote) switch
+            {
+                ({ } scheme, _) when IsHttp(scheme) => false,
+                ({ } scheme, { } afterScheme) => UserInformation(scheme, afterScheme)?.Contains(':', StringComparison.Ordinal) ?? false,
+                _ => false,
+            };
+
+    /// <summary>
+    /// Whether <paramref name="remote"/>'s text holds <c>http://</c> or <c>https://</c>, in any letter case, at any
+    /// position, with an <c>@</c> anywhere after that occurrence. Only the first occurrence of each needs reading,
+    /// since an <c>@</c> after a later occurrence is also after the first.
+    /// </summary>
+    private static bool HoldsHttpWithAt(string remote) =>
+        HoldsAtAfter(remote, "http://") || HoldsAtAfter(remote, "https://");
+
+    /// <summary>
+    /// Whether <paramref name="remote"/> holds <paramref name="marker"/>, in any letter case, with an <c>@</c> after
+    /// its first occurrence.
+    /// </summary>
+    private static bool HoldsAtAfter(string remote, string marker) =>
+        remote.IndexOf(marker, StringComparison.OrdinalIgnoreCase) is var at and >= 0
+            && remote.IndexOf('@', at + marker.Length) >= 0;
 
     /// <summary>
     /// The scheme of a URL and what follows its <c>://</c>, read without surrounding whitespace and past any
-    /// transport prefixes as <see cref="Carries"/> says; null parts when the remote is no URL with a scheme.
+    /// transport prefixes whose transport is a scheme, as <see cref="Carries"/> says; null parts when the remote is
+    /// no URL with a scheme.
     /// </summary>
     private static (string? Scheme, string? AfterScheme) Split(string remote)
     {
