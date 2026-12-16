@@ -88,8 +88,8 @@ public sealed class OpenPrStep(ProjectClones clones, GitHubToken tokens, Func<Gi
             return await context.PerformAgainAsync($"pushed nothing: no GitHub token is available, because {missing.Message}", cancellationToken);
         }
 
-        string? reviewed = ReviewedHead.Of(await context.FlowRunAsync(cancellationToken));
-        Push push = await clones.PushAsync(target, request.ParcelId, request.WorkPath, reviewed, cancellationToken);
+        ReviewedHead.Recorded? reviewed = ReviewedHead.Of(await context.FlowRunAsync(cancellationToken));
+        Push push = await clones.PushAsync(target, request.ParcelId, request.WorkPath, reviewed?.Head, cancellationToken);
         string head;
         switch (push)
         {
@@ -105,13 +105,13 @@ public sealed class OpenPrStep(ProjectClones clones, GitHubToken tokens, Func<Gi
                 return new DispatchAnswer.Paused(
                     $"Step '{refused}' pushed nothing: {tracks.Reason}",
                     Levers.CoandaPushed(refused, clones.ClonePathOf(target), ProjectClones.BranchOf(request.ParcelId)));
-            case Push.Unexpected unexpected:
+            case Push.Unexpected unexpected when reviewed is not null:
                 string unpushed = await context.StepNameAsync(cancellationToken);
                 string moved = ProjectClones.BranchOf(request.ParcelId);
                 return new DispatchAnswer.Paused(
-                    $"Step '{unpushed}' pushed nothing: branch {moved} is at {unexpected.Head}, not at {unexpected.Expected}, the head the review-diff step of this flow run last recorded as the head of its diff, so the push would have sent a commit other than the head of that diff. "
-                    + "This check shows only that the commit pushed is the commit the review-diff step recorded as the head of its diff, not that the diff the reviewers read is that commit's change.",
-                    Levers.ReviewedHeadMoved(unpushed, request.WorkPath, moved, unexpected.Expected));
+                    $"Step '{unpushed}' pushed nothing: branch {moved} is at {unexpected.Head}, not at {unexpected.Expected}, the head step '{reviewed.Step}' of this flow run last recorded as the head of its diff, so the push would have sent a commit other than the head of that diff. "
+                    + $"This check shows only that the commit pushed is the commit step '{reviewed.Step}' recorded as the head of its diff, not that the diff the reviewers read is that commit's change.",
+                    Levers.ReviewedHeadMoved(unpushed, request.WorkPath, moved, unexpected.Expected, reviewed.Step));
             case Push.Stale stale:
                 string step = await context.StepNameAsync(cancellationToken);
                 return new DispatchAnswer.Paused(

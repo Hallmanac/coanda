@@ -285,7 +285,7 @@ public sealed class PushCoandaGitTests : IAsyncLifetime
         await NotPushedAsync();
 
         string[] recovery = ["checkout", "-B", Branch, reviewed];
-        Assert.Contains($"git -C {work} {string.Join(' ', recovery)}", Levers.ReviewedHeadMoved("open-pr", work, Branch, reviewed), StringComparison.Ordinal);
+        Assert.Contains($"git -C {work} {string.Join(' ', recovery)}", Levers.ReviewedHeadMoved("open-pr", work, Branch, reviewed, "review-diff"), StringComparison.Ordinal);
         await GitAsync(work, recovery);
 
         Assert.Equal(new Push.Pushed(reviewed), await clones.PushAsync(target, parcelId, work, reviewed, None));

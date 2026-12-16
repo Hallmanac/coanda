@@ -90,11 +90,12 @@ public static class Levers
     /// resuming; or stopping the flow run, which removes its worktree but leaves the branch in the clone,
     /// and starting a new one on the parcel, whose build step builds on the parcel's branch as that flow
     /// run's worktree step checks it out before its gates, review diff, and reviews run on what the branch
-    /// then holds.
+    /// then holds. The step that recorded the head is named <paramref name="reviewStep"/>, the flow run's own
+    /// name for it, since a project's flow may name its review-diff step otherwise.
     /// </summary>
-    public static string ReviewedHeadMoved(string step, string workPath, string branch, string reviewed) =>
+    public static string ReviewedHeadMoved(string step, string workPath, string branch, string reviewed, string reviewStep) =>
         $"Performing step '{step}' again as things stand would find the same head and pause the same way. "
-        + $"Either move {branch} to {reviewed}, the head the review-diff step recorded, and check it out in the flow run's work path (git -C {workPath} checkout -B {branch} {reviewed}), which leaves {branch} holding no commit that {reviewed} does not, then resume the flow run to perform step '{step}' again; "
+        + $"Either move {branch} to {reviewed}, the head step '{reviewStep}' recorded, and check it out in the flow run's work path (git -C {workPath} checkout -B {branch} {reviewed}), which leaves {branch} holding no commit that {reviewed} does not, then resume the flow run to perform step '{step}' again; "
         + $"or stop the flow run and start a new one on the parcel, whose build step builds on {branch} as that flow run's worktree step checks it out, before its gates, review diff, and reviews run on what {branch} then holds.";
 
     /// <summary>

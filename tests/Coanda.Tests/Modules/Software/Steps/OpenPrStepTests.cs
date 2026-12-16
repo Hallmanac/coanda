@@ -214,9 +214,9 @@ public sealed class OpenPrStepTests : IAsyncLifetime
 
         SystemStepAnswer.Paused paused = Paused(await DispatchAsync(parcel.Id, flowRunId));
 
-        Assert.StartsWith($"Step 'open-pr' pushed nothing: branch {branch} is at {Moved}, not at {ScriptedCommandRunner.PrimaryHead}, the head the review-diff step", paused.Reason, StringComparison.Ordinal);
-        Assert.Contains("This check shows only that the commit pushed is the commit the review-diff step recorded as the head of its diff, not that the diff the reviewers read is that commit's change.", paused.Reason, StringComparison.Ordinal);
-        Assert.Equal(Levers.ReviewedHeadMoved("open-pr", node.Home.FlowRunWorkPath(Project, flowRunId), branch, ScriptedCommandRunner.PrimaryHead), paused.Lever);
+        Assert.StartsWith($"Step 'open-pr' pushed nothing: branch {branch} is at {Moved}, not at {ScriptedCommandRunner.PrimaryHead}, the head step 'review-diff' of this flow run last recorded", paused.Reason, StringComparison.Ordinal);
+        Assert.Contains("This check shows only that the commit pushed is the commit step 'review-diff' recorded as the head of its diff, not that the diff the reviewers read is that commit's change.", paused.Reason, StringComparison.Ordinal);
+        Assert.Equal(Levers.ReviewedHeadMoved("open-pr", node.Home.FlowRunWorkPath(Project, flowRunId), branch, ScriptedCommandRunner.PrimaryHead, "review-diff"), paused.Lever);
         // performing the step again as things stand would pause the same way, so the lever is not that
         Assert.NotEqual(FlowRunLevers.PerformAgain("open-pr"), paused.Lever);
         Assert.StartsWith("Performing step 'open-pr' again as things stand would find the same head and pause the same way.", paused.Lever, StringComparison.Ordinal);
@@ -261,8 +261,18 @@ public sealed class OpenPrStepTests : IAsyncLifetime
 
         SystemStepAnswer.Paused paused = Paused(await DispatchAsync(parcel.Id, flowRunId));
 
-        Assert.StartsWith($"Step 'open-pr' pushed nothing: branch {branch} is at {Moved}, not at {ScriptedCommandRunner.PrimaryHead}, the head the review-diff step", paused.Reason, StringComparison.Ordinal);
-        Assert.Equal(Levers.ReviewedHeadMoved("open-pr", node.Home.FlowRunWorkPath(Project, flowRunId), branch, ScriptedCommandRunner.PrimaryHead), paused.Lever);
+        string work = node.Home.FlowRunWorkPath(Project, flowRunId);
+        Assert.Equal(
+            $"Step 'open-pr' pushed nothing: branch {branch} is at {Moved}, not at {ScriptedCommandRunner.PrimaryHead}, the head step '{RenamedReviewStep}' of this flow run last recorded as the head of its diff, so the push would have sent a commit other than the head of that diff. "
+            + $"This check shows only that the commit pushed is the commit step '{RenamedReviewStep}' recorded as the head of its diff, not that the diff the reviewers read is that commit's change.",
+            paused.Reason);
+        Assert.Equal(
+            "Performing step 'open-pr' again as things stand would find the same head and pause the same way. "
+            + $"Either move {branch} to {ScriptedCommandRunner.PrimaryHead}, the head step '{RenamedReviewStep}' recorded, and check it out in the flow run's work path (git -C {work} checkout -B {branch} {ScriptedCommandRunner.PrimaryHead}), which leaves {branch} holding no commit that {ScriptedCommandRunner.PrimaryHead} does not, then resume the flow run to perform step 'open-pr' again; "
+            + $"or stop the flow run and start a new one on the parcel, whose build step builds on {branch} as that flow run's worktree step checks it out, before its gates, review diff, and reviews run on what {branch} then holds.",
+            paused.Lever);
+        Assert.DoesNotContain("the review-diff step", paused.Reason, StringComparison.Ordinal);
+        Assert.DoesNotContain("the review-diff step", paused.Lever, StringComparison.Ordinal);
         Assert.DoesNotContain(runner.GitCalls, c => c.StartsWith("push ", StringComparison.Ordinal) || c.StartsWith("update-ref", StringComparison.Ordinal) || c.StartsWith("config ", StringComparison.Ordinal));
         Assert.Null(runner.TrackingRef(Clone, ProjectClones.TrackingRefOf(branch)));
         Assert.Empty(github.Requests);
@@ -310,7 +320,7 @@ public sealed class OpenPrStepTests : IAsyncLifetime
         SystemStepAnswer.Paused paused = Paused(await DispatchAsync(parcel.Id, flowRunId));
 
         Assert.StartsWith($"Step 'open-pr' pushed nothing: branch {branch} is at {Moved}, not at {ScriptedCommandRunner.PrimaryHead}, ", paused.Reason, StringComparison.Ordinal);
-        Assert.Equal(Levers.ReviewedHeadMoved("open-pr", node.Home.FlowRunWorkPath(Project, flowRunId), branch, ScriptedCommandRunner.PrimaryHead), paused.Lever);
+        Assert.Equal(Levers.ReviewedHeadMoved("open-pr", node.Home.FlowRunWorkPath(Project, flowRunId), branch, ScriptedCommandRunner.PrimaryHead, "review-diff"), paused.Lever);
         Assert.DoesNotContain(runner.GitCalls, c => c.StartsWith("push ", StringComparison.Ordinal));
     }
 
