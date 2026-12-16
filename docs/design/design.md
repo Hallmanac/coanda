@@ -380,8 +380,11 @@ reason the push or the fetch failed. Run again, it records nothing new and runs 
 again. A closed parcel is claimed by nobody, and a node that already stores another node's claim on a
 parcel, and has none of its own there, is refused a claim, with a rule naming the node holding the stored
 claim; so any two claims stored on one parcel were made by nodes that had not seen each other's. The claim
-takes the People role set; the Agent role is refused it. A claim counts only when the node that recorded
-it is the node it names.
+takes the People role set, which holds the Owner and Member roles, and the Agent role is refused it. The claim
+is checked by role set alone, and as section 11 (a person's act) says, such a check does not refuse the
+principals the daemon makes for itself that hold a role in the set: the trigger loop's and the
+derive-parcels step's principals, and the principals the definition import and the project upgrade record
+under. A claim counts only when the node that recorded it is the node it names.
 
 The winning claim on a parcel is the one whose ledger line has the lowest line hash, the full SHA-256 the
 line format defines, compared as unsigned bytes: one pure function in the core
@@ -454,14 +457,16 @@ loser recorded its stop against its import of the winner's start, and is adopted
 not always agree on it: a node that had another flow run live when the winner's attach arrived ignored that
 attach, so once its own flow run is released it folds no live flow run while the winner's still runs.
 
-The vouch. `coa node vouch <node-id> <public-key> --project <project>`, open to the Owner role alone,
-records a node vouched event for that node id and that exact key in the project's tenant, then exports
-and pushes the project before it answers, and reports that the vouch is pushed, or that it is recorded but
-not yet pushed with the push's reason. In a project registered with no repos it records the vouch and
-reports that it is not pushed because the project has no repo to push it to, which no later run changes, so
-it does not advise running the command again; either way the command exits 1, as it does whenever the vouch
-is not pushed. When this node's own key may not sign in the project by the
-identity records it holds once the vouch is stored (counting its own records on no line yet, and judged
+The vouch. `coa node vouch <node-id> <public-key> --project <project>` is open to the Owner role alone
+and is checked by role set alone, and as section 11 (a person's act) says, such a check does not refuse
+the principals the daemon makes for itself that hold that role: the principals the definition import and
+the project upgrade record under. It records a node vouched event for that node id and that exact key in
+the project's tenant, then exports and pushes the project before it answers, and reports that the vouch is
+pushed, or that it is recorded but not yet pushed with the push's reason. In a project registered with no
+repos it records the vouch and reports that it is not pushed because the project has no repo to push it
+to, which no later run changes, so it does not advise running the command again; either way the command
+exits 1, as it does whenever the vouch is not pushed. When this node's own key may not sign in the project
+by the identity records it holds once the vouch is stored (counting its own records on no line yet, and judged
 against the key in its root key record for the project), the answer also says that this node's key is not
 yet trusted by the records it holds, because no vouch that counts for it has arrived, and that a node
 counts the vouch recorded here only once that node trusts this node's key; that is the case on a node that
