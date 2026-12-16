@@ -1,4 +1,5 @@
 using Coanda.Core;
+using Coanda.Daemon.Windows;
 using Coanda.Modules.Software.Repositories;
 using Coanda.Modules.Software.Steps;
 using Coanda.Sdk.Commands;
@@ -132,9 +133,9 @@ public sealed class PushCoandaGitTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_branch_built_on_a_commit_a_remote_tracking_ref_reaches_whose_ancestor_tracks_coanda_is_pushed()
+    public async Task A_branch_built_on_a_commit_the_primary_branchs_origin_tracking_ref_reaches_whose_ancestor_tracks_coanda_is_pushed()
     {
-        // The primary branch once tracked .coanda and then stopped; the clone's remote-tracking ref reaches both commits.
+        // The primary branch once tracked .coanda and then stopped; origin's remote-tracking ref for it in the clone reaches both commits.
         await CommitAsync(pusher, ".coanda/x", "someone's");
         await GitAsync(pusher, "rm", "--quiet", "-r", "--cached", "--", ".coanda");
         await GitAsync(pusher, "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "Remove .coanda");
@@ -146,6 +147,59 @@ public sealed class PushCoandaGitTests : IAsyncLifetime
         Assert.Equal(new Push.Pushed(head), await clones.PushAsync(target, parcelId, work, null, None));
 
         Assert.Equal(head, await GitAsync(remote, "rev-parse", $"refs/heads/{Branch}"));
+    }
+
+    [Theory]
+    [InlineData("other")]
+    [InlineData("origin-x")]
+    public async Task A_branch_whose_unpushed_commit_tracking_coanda_another_remotes_tracking_ref_reaches_is_not_pushed(string otherRemote)
+    {
+        await PrimaryPushedAsync();
+        await BranchAsync();
+        string added = await CommitAsync(work, ".coanda/x", "not the daemon's");
+        await GitAsync(work, "rm", "--quiet", "-r", "--", ".coanda");
+        await GitAsync(work, "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "Remove .coanda");
+        string head = await GitAsync(work, "rev-parse", "HEAD");
+        // A remote-tracking ref under a name other than origin's reaches every commit the push would send.
+        await GitAsync(clone, "update-ref", $"refs/remotes/{otherRemote}/{Primary}", head);
+
+        Push.TracksCoanda refused = Assert.IsType<Push.TracksCoanda>(await clones.PushAsync(target, parcelId, work, null, None));
+
+        Assert.StartsWith($"Commit {added} of the commits a push of branch {Branch}'s head {head} would send tracks .coanda", refused.Reason, StringComparison.Ordinal);
+        await NotPushedAsync();
+    }
+
+    [Fact]
+    public async Task A_branch_built_on_a_commit_a_nested_origin_tracking_ref_reaches_whose_ancestor_tracks_coanda_is_pushed()
+    {
+        await PrimaryPushedAsync();
+        // A branch on the remote once tracked .coanda and then stopped; origin's remote-tracking ref for it, two components below origin, reaches both commits.
+        const string feature = "feature/x";
+        await GitAsync(pusher, "checkout", "--quiet", "-b", feature);
+        await CommitAsync(pusher, ".coanda/x", "someone's");
+        await GitAsync(pusher, "rm", "--quiet", "-r", "--", ".coanda");
+        await GitAsync(pusher, "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "Remove .coanda");
+        await GitAsync(pusher, "push", "--quiet", remote, $"HEAD:refs/heads/{feature}");
+        await GitAsync(clone, "fetch", "--quiet", Git.Remote, $"+refs/heads/{feature}:refs/remotes/{Git.Remote}/{feature}");
+        await GitAsync(clone, "worktree", "add", "--quiet", "-b", Branch, work, $"refs/remotes/{Git.Remote}/{feature}");
+        string head = await CommitAsync(work, "src/a.txt", "the change");
+
+        Assert.Equal(new Push.Pushed(head), await clones.PushAsync(target, parcelId, work, null, None));
+
+        Assert.Equal(head, await GitAsync(remote, "rev-parse", $"refs/heads/{Branch}"));
+    }
+
+    [Fact]
+    public void The_lever_for_a_long_clone_path_fits_in_what_the_window_carries_of_one_value()
+    {
+        string longClone = "/" + new string('c', 299);
+        string branch = new('b', 20);
+
+        string lever = Levers.CoandaPushed("open-pr", longClone, branch);
+
+        Assert.True(lever.Length <= WindowEntries.LongestValue, $"the lever is {lever.Length} characters long");
+        Assert.Contains(longClone, lever, StringComparison.Ordinal);
+        Assert.Contains($"git --git-dir=<clone> {string.Join(' ', ProjectClones.UnpushedArguments(branch))} lists", lever, StringComparison.Ordinal);
     }
 
     [Fact]

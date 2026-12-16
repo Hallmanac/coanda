@@ -76,8 +76,8 @@ public abstract record Push
     public sealed record Unclean(IReadOnlyList<string> Changes) : Push;
 
     /// <summary>
-    /// Nothing was pushed, because the branch's head, or a commit the push would send with it that none of the
-    /// clone's remote-tracking refs reaches, tracks <c>.coanda</c> in any letter case, or files under it;
+    /// Nothing was pushed, because the branch's head, or a commit the push would send with it that none of
+    /// origin's remote-tracking refs in the clone reaches, tracks <c>.coanda</c> in any letter case, or files under it;
     /// <paramref name="Reason"/> names the commit and a count and a few of those paths.
     /// </summary>
     public sealed record TracksCoanda(string Reason) : Push;
@@ -842,15 +842,20 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
 
     /// <summary>
     /// Why the push of <paramref name="head"/>, the head of <paramref name="branch"/>, is refused, or null
-    /// when it is not: the head, or a commit reachable from it that none of the clone's remote-tracking
-    /// refs reaches, tracks <c>.coanda</c> (<see cref="CoandaRefusalAsync(string, string, string, string, IReadOnlyDictionary{string, string}, CancellationToken)"/>).
-    /// Those are the commits the push would send; one a remote-tracking ref reaches is on the remote
-    /// already, so apart from the head none is read. A commit that deletes <c>.coanda</c> on top of
-    /// one that added it is no way past this, since the earlier commit would still be sent.
+    /// when it is not: the head, or a commit reachable from it that none of the remote-tracking refs the
+    /// clone keeps for <see cref="Git.Remote"/> (origin) reaches, tracks <c>.coanda</c>
+    /// (<see cref="CoandaRefusalAsync(string, string, string, string, IReadOnlyDictionary{string, string}, CancellationToken)"/>).
+    /// A commit one of origin's remote-tracking refs in the clone reaches is taken to be on origin because
+    /// that ref reaches it, and apart from the head no such commit is read; a ref the clone keeps under any
+    /// other remote's name hides nothing. A commit that deletes <c>.coanda</c> on top of one that added it is no
+    /// way past this, since the earlier commit would still be sent. The check guards against a commit that
+    /// tracks <c>.coanda</c> by a forced add, not against anything that can write the clone's git
+    /// directory, such as its refs or its shallow file; against a step that holds a shell, the boundary
+    /// is the OS user, as section 14.5 of <c>docs/design/design.md</c> says.
     /// </summary>
     private async Task<string?> PushCoandaRefusalAsync(string clone, string branch, string head, CancellationToken cancellationToken)
     {
-        string unpushed = await git.RunAsync(Git.Against(clone, "rev-list", head, "--not", "--remotes"), cancellationToken);
+        string unpushed = await git.RunAsync(Git.Against(clone, UnpushedArguments(head)), cancellationToken);
         foreach (string commit in Lines(unpushed).Prepend(head).Distinct(StringComparer.Ordinal))
         {
             string from = commit == head
@@ -951,6 +956,14 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
         variables["GIT_CONFIG_COUNT"] = count.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return variables;
     }
+
+    /// <summary>
+    /// The arguments of the <c>rev-list</c> that lists the commits reachable from <paramref name="revision"/>
+    /// that none of the clone's remote-tracking refs for <see cref="Git.Remote"/> reaches. With no glob
+    /// characters, <c>--remotes=origin</c> matches <c>refs/remotes/origin/*</c> at any depth below it, and
+    /// neither another remote's refs nor ones under a name that only begins with origin.
+    /// </summary>
+    public static string[] UnpushedArguments(string revision) => ["rev-list", revision, "--not", $"--remotes={Git.Remote}"];
 
     /// <summary>The remote-tracking ref the clone keeps for <paramref name="branch"/> on <see cref="Git.Remote"/>.</summary>
     public static string TrackingRefOf(string branch) => $"refs/remotes/{Git.Remote}/{branch}";

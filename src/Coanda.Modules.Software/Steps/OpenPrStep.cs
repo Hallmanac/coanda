@@ -19,8 +19,8 @@ namespace Coanda.Modules.Software.Steps;
 /// naming that setting; the push itself uses this node's own git credentials whatever profile is selected. A worktree with changes, a remote that is no github.com repository, no
 /// token, no usable clone of the repo, a failed push, and a request GitHub refuses each pause with the perform-again lever; a push
 /// the lease refuses pauses with a lever to stop the flow run, because performing the step again would
-/// be refused the same way. A push whose branch head, or any commit it would send that none of the clone's
-/// remote-tracking refs already reaches, tracks <c>.coanda</c> in any letter case pushes nothing and pauses
+/// be refused the same way. A push whose branch head, or any commit it would send that none of origin's
+/// remote-tracking refs in the clone already reaches, tracks <c>.coanda</c> in any letter case pushes nothing and pauses
 /// quoting the refusal, with a lever to stop the flow run, rewrite or delete the branch in the node's
 /// clone, and start a new flow run, since performing the step again or adding a commit that deletes
 /// <c>.coanda</c> would be refused the same way.

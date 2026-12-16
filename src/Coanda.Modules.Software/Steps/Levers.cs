@@ -1,3 +1,5 @@
+using Coanda.Modules.Software.Repositories;
+
 namespace Coanda.Modules.Software.Steps;
 
 /// <summary>The levers the module's pauses carry: what a person acts on to get a paused flow run moving again.</summary>
@@ -98,25 +100,29 @@ public static class Levers
     /// <summary>
     /// Names the recovery from a push refused because a commit it would send tracks <c>.coanda</c>. Neither
     /// performing the step again nor adding a commit that deletes <c>.coanda</c> is a way out, since the
-    /// push checks every commit it would send and both leave the offending one among them. The person
-    /// stops the flow run, which removes its worktree, then either rewrites the branch in a worktree of
-    /// their own cut from the node's clone, which is bare, editing only the commits that add or change a path
-    /// there, since once the first is rewritten the later ones no longer hold the paths and a
-    /// <c>git rm -r</c> at their stop would fail, and removing the paths with <c>git rm -r</c> rather
-    /// than with <c>--cached</c>, since git refuses to remove a worktree still holding the excluded files,
-    /// and removes that worktree, because one left holding the branch at a path that is no flow run's work
-    /// path pauses the next worktree step, or
-    /// deletes the branch in the clone, so the next worktree starts from the remote's branch when the
-    /// remote holds one and from the primary branch otherwise. The worktree step accepts a rewritten
-    /// branch while the remote still holds the commit this node last pushed for the parcel, and a new
-    /// flow run's gates and reviews run on it before its open-pr pushes it.
+    /// push checks every commit it would send that origin's remote-tracking refs in the clone do not reach,
+    /// and both leave the offending one among them. The person stops the flow run, which removes its
+    /// worktree, then either rewrites the branch in a worktree of their own cut from the node's clone, which
+    /// is bare, editing only the commits that add or change a path there, since once the first is rewritten
+    /// the later ones no longer hold the paths and a <c>git rm -r</c> at their stop would fail, and removing
+    /// the paths with <c>git rm -r</c>, which also deletes them from the worktree, and removes that
+    /// worktree, because one left holding the branch at a path that is no flow run's work path pauses the
+    /// next worktree step, or deletes the branch in the clone, so the next worktree starts from the remote's
+    /// branch when the remote holds one and from the primary branch otherwise. The worktree step accepts a
+    /// rewritten branch while the remote still holds the commit this node last pushed for the parcel, and a
+    /// new flow run's gates and reviews run on it before its open-pr pushes it. The text names the clone's
+    /// path once and every command refers to it as <c>&lt;clone&gt;</c>, as they refer to the worktree's
+    /// path as <c>&lt;path&gt;</c>, so the lever stays within what the window carries of one value however
+    /// long the clone's path is. Its command listing the commits a push would send runs the check's own
+    /// <c>rev-list</c> arguments (<see cref="ProjectClones.UnpushedArguments"/>) with the branch's name in
+    /// place of its head.
     /// </summary>
     public static string CoandaPushed(string step, string clone, string branch) =>
-        $"Performing step '{step}' again, or adding a commit that deletes .coanda, would be refused the same way, since the push checks every commit it would send. "
-        + $"First, stop the flow run. Then rewrite {branch} so that none of the commits a push of it would send tracks .coanda: add a worktree of it from the node's clone at {clone}, at a path outside the daemon's work paths (git --git-dir={clone} worktree add <path> {branch}), "
-        + $"and rewrite there, without pushing, the commits a push would send, which git --git-dir={clone} rev-list {branch} --not --remotes lists (git rebase -i <the oldest of them>^, marking to edit each one that adds or changes a path under .coanda in any letter case, which git log --name-only shows, and at each stop removing with git rm -r whatever is still tracked there, which also deletes it from the worktree; a stop where nothing is left there, because an earlier edit already removed it, needs only git rebase --continue, and a conflict over a path there that an earlier edit deleted is resolved with git rm as well; drop any commit left empty). "
-        + $"Remove that worktree afterwards (git --git-dir={clone} worktree remove <path>). "
-        + $"Alternatively, delete the branch in the clone (git --git-dir={clone} branch -D {branch}); the next worktree then starts from the remote's branch when the remote holds one, and from the primary branch otherwise. "
+        $"Performing step '{step}' again, or adding a commit that deletes .coanda, would be refused the same way, since the push checks every commit it would send that origin's remote-tracking refs in the clone do not reach. "
+        + $"First, stop the flow run. Then rewrite {branch} so that none of the commits a push of it would send tracks .coanda: add a worktree of it from the node's clone at {clone}, called <clone> below, at a path outside the daemon's work paths (git --git-dir=<clone> worktree add <path> {branch}), "
+        + $"and rewrite there, without pushing, the commits a push would send, which git --git-dir=<clone> {string.Join(' ', ProjectClones.UnpushedArguments(branch))} lists (git rebase -i <the oldest of them>^, marking to edit each one that adds or changes a path under .coanda in any letter case, which git log --name-only shows, and at each stop removing with git rm -r whatever is still tracked there, which also deletes it from the worktree; a stop where nothing is left there, because an earlier edit already removed it, needs only git rebase --continue, and a conflict over a path there that an earlier edit deleted is resolved with git rm as well; drop any commit left empty). "
+        + "Remove that worktree afterwards (git --git-dir=<clone> worktree remove <path>). "
+        + $"Alternatively, delete the branch in the clone (git --git-dir=<clone> branch -D {branch}); the next worktree then starts from the remote's branch when the remote holds one, and from the primary branch otherwise. "
         + "Finally, start a new flow run on the parcel, whose gates and reviews run on the rewritten branch.";
 
     /// <summary>
