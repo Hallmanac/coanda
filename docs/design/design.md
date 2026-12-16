@@ -1501,8 +1501,10 @@ decisions and lessons, and checks what the refiner does not: whether the task co
 project has settled, whether its scope holds together, and whether its non-goals bound it. It answers
 clean or not-clean. Whatever the verdicts, the flow run then pauses at a person's step, which attention
 lists, so no refine run ends unseen. The person reads the task's fields as they stand, not only the
-verdicts, and may revise them while the run is paused; the answer recheck runs the refine step again on
-the current fields (and the challenger again on a ready answer), and the answer finish ends the flow run
+verdicts, and may revise them while the run is paused; the answer recheck checks the primary branch out
+again as it stands when the recheck runs and then runs the refine step again on the task's current fields
+(and the challenger again on a ready answer), so a person who waits at the pause for a fix to land gets
+verdicts on the current code, and the answer finish ends the flow run
 with the outcome refined and leaves the task open at refine with its fields as they stand. Neither the
 flow nor any flow that follows it moves the task or starts a build. The person's own move to build after
 that flow run ends is the publish that starts the build flow, through the required-fields gate; the same
@@ -3014,7 +3016,14 @@ repository, beside its `.coanda` folder, each a read-only checkout of that repos
 made as the single checkout is; the step answers done only once every repository is checked out, pauses
 naming the repository it could not check out (or whose name cannot be a folder: one that is not a plain
 directory name, begins with a dot, or equals another's when letter case is ignored), and a performance
-again keeps each checkout already complete. The module removes every one of them at the flow run's end or
+again of the step's first visit keeps each checkout already complete. The step's first visit in a flow run,
+on every performance, answers a checkout already complete at the work path without fetching, so a step
+dispatched again is safe and an unreachable remote does not pause a checkout already made. A later visit of
+the step in the same flow run, which the refine flow's recheck makes, fetches the primary branch on every
+performance and never answers a checkout already there without fetching: once the fetched commit passes the
+`.coanda` check, the checkout at the work path is removed and made again at that commit, and a worktree there
+that another of the project's clones lists (the repo a task's repos field named before a person changed it)
+is removed from that clone first. The module removes every one of them at the flow run's end or
 stop and in its start sweep. In a project with no repository the step makes none, the agent's work path
 holds only its `.coanda` folder, and its persona tells it to report that it could not read the code
 rather than treat the project as empty; its persona also tells it that a folder's AGENTS.md and CLAUDE.md
