@@ -468,6 +468,8 @@ public sealed class NullableRecordsTests
 
         await using RunningDaemon daemon = await Daemons.StartAsync(home, None);
         await using IQuerySession session = daemon.Services.GetRequiredService<IDocumentStore>().QuerySession(Alpha);
+        // This read needs no wait on the trigger loop. The restored fixture's parcel holds a live, paused build flow
+        // run, so its follow queue cannot proceed, and only proceeding deletes the queue.
         DeferredFollows follows = Assert.Single(await session.Query<DeferredFollows>().ToListAsync(None));
         PendingFollow follow = Assert.Single(follows.Pending);
         Assert.Equal(("merge", false), (follow.Flow, follow.Closes));
