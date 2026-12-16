@@ -205,7 +205,9 @@ A build flow run's worktree and gates steps start real processes. The daemon nee
 and the project's build and test tools on its PATH, and it has to reach the project's remote with
 no prompt: every git command runs with `GIT_TERMINAL_PROMPT=0` and `GIT_SSH_COMMAND=ssh -o
 BatchMode=yes`, so an ssh key needs no passphrase or has to be loaded in an agent, and a key named
-only in `core.sshCommand` is not used. The gates step ends a build or test command still running
+only in `core.sshCommand` is not used. Those git commands take an operator's git settings, such as a
+proxy, from git configuration files; settings given through `GIT_CONFIG_COUNT` in the daemon's own
+environment do not reach them. The gates step ends a build or test command still running
 after an hour and fails, as it does for a nonzero exit. The open-pr step needs the project's remote
 to be a github.com repository in one of the forms getting started lists, and the GitHub CLI on the
 daemon's PATH and signed in. These steps are not simulated: a build flow run pushes a real
