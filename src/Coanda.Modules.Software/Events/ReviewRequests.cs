@@ -103,7 +103,7 @@ public sealed partial class ReviewRequests(
     /// </summary>
     public const string HeadInRepoField = "head-in-repo";
 
-    private readonly WatchedChecks checks = new(Kind, clock, interval);
+    private readonly WatchedChecks checks = new(Kind, clock, interval, logger);
     private readonly RepeatedFailures<string> projectFailures = new();
     private readonly RepeatedFailures<(string Project, string Repo)> repoFailures = new();
     private readonly RepeatedFailures<(string Project, string Repo, int Number)> pullRequestFailures = new();
