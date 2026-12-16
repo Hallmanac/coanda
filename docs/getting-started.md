@@ -128,7 +128,9 @@ the defaults). The daemon also has to reach the remote without anyone answering 
 runs every git command with `GIT_TERMINAL_PROMPT=0` and `GIT_SSH_COMMAND=ssh -o BatchMode=yes`. For
 an ssh remote, that means a key without a passphrase or one loaded in an ssh agent the daemon can
 reach. `GIT_SSH_COMMAND` also overrides any `core.sshCommand` or `GIT_SSH` you set, so a key named
-only there is not used; name it in `~/.ssh/config` instead, which still applies. For an https
+only there is not used; name it in `~/.ssh/config` instead, which still applies. Settings you give git
+through `GIT_CONFIG_COUNT` in the daemon's environment still reach every git command it runs, but the daemon adds
+its own after yours (it turns replacement objects off), and its own win over any setting of the same key. For an https
 remote, a credential helper that already holds the credential works. When git or access to the remote
 is missing, a refine flow run pauses at its checkout step, and when any of these is missing, a build
 flow run pauses at its worktree step; either pause quotes git's own error.

@@ -90,6 +90,7 @@ public sealed class CheckoutStepTests : IAsyncLifetime
             // every command, whatever it reads, reads commits with replacement objects off
             Assert.Equal("1", c.Environment["GIT_NO_REPLACE_OBJECTS"]);
             Assert.Equal("false", settings["core.useReplaceRefs"]);
+            Assert.Equal("/dev/null", c.Environment["GIT_GRAFT_FILE"]);
             if (c.IsGit("rev-parse", "--is-bare-repository") || c.IsGit("worktree", "list") || c.IsGit("ls-tree") || c.IsGit("rev-parse", "--verify"))
             {
                 // a command that reads and writes nothing runs no hook

@@ -1259,8 +1259,9 @@ conformance reviewers are the members that hold `shell` and build in the work pa
 holds no shell and carries no session token in its environment, still reads a review diff, a persona file, and a
 prompt file those two can rewrite, so its confinement bounds what it can do and not what it is shown. This is a
 stated limit, not one Coanda closes. Every git command the software module and the daemon run themselves has
-replacement objects turned off, so a replace ref left in the clone, which every flow run of the repo shares, cannot
-change what those commands read of a commit, though a session that runs git itself still reads through one. Under
+replacement objects and grafts turned off, so a replace ref or a graft file left in the clone, which every flow run of
+the repo shares, cannot change what those commands read of a commit or its parents, though a session that runs git
+itself still reads through one. Under
 the limit, the open-pr step pushes nothing and pauses when the commit it would push is not the head the latest
 review-diff result of its own flow run recorded, a check that shows only that the commit pushed is the commit the review-diff step recorded as the head of its diff, not that the diff the reviewers
 read is that commit's change. A pause inside a group, in attention and on the flow run,

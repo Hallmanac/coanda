@@ -197,6 +197,7 @@ public sealed class PullRequestDiffGitTests : IAsyncLifetime
             IReadOnlyDictionary<string, string> settings = Settings(c);
             Assert.Equal("1", c.Environment["GIT_NO_REPLACE_OBJECTS"]);
             Assert.Equal("false", settings["core.useReplaceRefs"]);
+            Assert.Equal("/dev/null", c.Environment["GIT_GRAFT_FILE"]);
             Assert.Equal(noHooks, settings["core.hooksPath"]);
             Assert.All(new[] { "reference-transaction", "post-checkout", "post-index-change", "pre-auto-gc" }, e => Assert.Equal("false", settings[$"hook.{e}.enabled"]));
             Assert.Equal("false", settings["core.fsmonitor"]);
@@ -220,8 +221,8 @@ public sealed class PullRequestDiffGitTests : IAsyncLifetime
         await GitAsync(clone, "fetch", "--quiet", Git.Remote);
         await GitAsync(clone, "update-ref", $"refs/replace/{merge}", replacement);
 
-        // git run without either setting reads the replacement under the head's id
-        string replaced = await ReplacingGitAsync(clone, "log", "--format=%s", "-1", merge);
+        // git run without the guards reads the replacement under the head's id
+        string replaced = await UnguardedGitAsync(clone, "log", "--format=%s", "-1", merge);
         Assert.Equal("Add the replacement", replaced);
         (Guid parcel, Guid flowRun, string work) = await AtStepAsync();
 
@@ -239,6 +240,33 @@ public sealed class PullRequestDiffGitTests : IAsyncLifetime
         Assert.Contains("    Merge the side\n", log, StringComparison.Ordinal);
         Assert.Contains("    Add the feature\n", log, StringComparison.Ordinal);
         Assert.DoesNotContain("Add the replacement", log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_graft_in_the_clone_giving_the_base_branch_the_head_as_a_parent_changes_neither_the_diff_nor_the_log()
+    {
+        // A graft line keeps the base branch's tip under its own id but adds the pull request's head to its parents.
+        await GitAsync(clone, "fetch", "--quiet", Git.Remote, $"refs/pull/{Number}/head", $"+refs/heads/*:refs/remotes/{Git.Remote}/*");
+        string onto = await GitAsync(clone, "rev-parse", $"refs/remotes/{Git.Remote}/{Primary}");
+        string[] parents = (await GitAsync(clone, "rev-parse", $"{onto}^@")).Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        Directory.CreateDirectory(Path.Combine(clone, "info"));
+        await File.WriteAllTextAsync(Path.Combine(clone, "info", "grafts"), string.Join(' ', [onto, .. parents, merge]) + "\n", None);
+
+        // git run without the guards finds the head itself as the merge base, so its diff and log would be empty
+        Assert.Equal(merge, await UnguardedGitAsync(clone, "merge-base", merge, onto));
+        (Guid parcel, Guid flowRun, string work) = await AtStepAsync();
+
+        JsonElement result = Done(await DispatchAsync(parcel, flowRun));
+
+        Assert.Equal(merge, result.GetProperty("head").GetString());
+        Assert.Equal(first, result.GetProperty("base").GetString());
+        string diff = Read(work, PullRequestDiffStep.DiffFileName);
+        Assert.Contains("+the feature", diff, StringComparison.Ordinal);
+        Assert.Contains("+++ b/side.txt", diff, StringComparison.Ordinal);
+        string log = Read(work, PullRequestDiffStep.LogFileName);
+        Assert.Contains($"commit {merge}\n", log, StringComparison.Ordinal);
+        Assert.Contains("    Add the feature\n", log, StringComparison.Ordinal);
+        Assert.Contains("    Add the side\n", log, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -623,13 +651,13 @@ public sealed class PullRequestDiffGitTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// Runs git as <see cref="GitAsync"/> does, but with neither <c>GIT_NO_REPLACE_OBJECTS</c> nor any setting
-    /// given through <c>GIT_CONFIG_COUNT</c>, so a replace ref the repository holds takes effect.
+    /// Runs git as <see cref="GitAsync"/> does, but with none of <c>GIT_NO_REPLACE_OBJECTS</c>, <c>GIT_GRAFT_FILE</c>,
+    /// and the settings given through <c>GIT_CONFIG_COUNT</c>, so a replace ref or graft the repository holds takes effect.
     /// </summary>
-    private static async Task<string> ReplacingGitAsync(string directory, params string[] arguments)
+    private static async Task<string> UnguardedGitAsync(string directory, params string[] arguments)
     {
         Dictionary<string, string> variables = Variables
-            .Where(v => v.Key != "GIT_NO_REPLACE_OBJECTS" && !v.Key.StartsWith("GIT_CONFIG_", StringComparison.Ordinal))
+            .Where(v => v.Key is not ("GIT_NO_REPLACE_OBJECTS" or "GIT_GRAFT_FILE") && !v.Key.StartsWith("GIT_CONFIG_", StringComparison.Ordinal))
             .ToDictionary(StringComparer.Ordinal);
         CommandResult result = await Runner.RunAsync(new CommandLine("git", arguments, directory, variables) { Limit = Git.Limit }, None);
         Assert.True(result.Succeeded, $"git {string.Join(' ', arguments)} exited with code {result.ExitCode}: {result.StandardError}");
