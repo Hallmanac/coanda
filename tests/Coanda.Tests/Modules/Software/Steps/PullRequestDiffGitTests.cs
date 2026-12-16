@@ -198,6 +198,7 @@ public sealed class PullRequestDiffGitTests : IAsyncLifetime
             Assert.Equal("1", c.Environment["GIT_NO_REPLACE_OBJECTS"]);
             Assert.Equal("false", settings["core.useReplaceRefs"]);
             Assert.Equal("/dev/null", c.Environment["GIT_GRAFT_FILE"]);
+            Assert.Equal("false", settings["core.commitGraph"]);
             Assert.Equal(noHooks, settings["core.hooksPath"]);
             Assert.All(new[] { "reference-transaction", "post-checkout", "post-index-change", "pre-auto-gc" }, e => Assert.Equal("false", settings[$"hook.{e}.enabled"]));
             Assert.Equal("false", settings["core.fsmonitor"]);
