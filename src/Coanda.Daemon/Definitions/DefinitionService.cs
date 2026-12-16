@@ -234,6 +234,18 @@ public sealed class DefinitionService(
     }
 
     /// <summary>
+    /// The module, switched off for the project, that ships a published agent named <paramref name="name"/>, or null when
+    /// none does: why <see cref="ResolveAgentAsync"/> returns no agent by that name, when it returns none.
+    /// </summary>
+    public async Task<string?> SwitchedOffAgentModuleAsync(Principal principal, string project, string name, CancellationToken cancellationToken)
+    {
+        CommandRegistry.Require("agent.list", principal);
+        string tenant = Tenants.RequireProject(project);
+        SessionScope.RequireBoundProject(principal, tenant);
+        return await resolver.SwitchedOffModuleOfAsync(tenant, DefinitionKind.Agent, name, cancellationToken);
+    }
+
+    /// <summary>
     /// The agent definition, in the project, owner, or module scope, whose content hash a launch
     /// recorded, retired since or not; null when the store holds none with that hash.
     /// </summary>

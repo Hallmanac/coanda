@@ -1672,11 +1672,13 @@ public sealed class FlowRunAdvancer : IFlowRunAdvancer, IHostedService, IDisposa
         Definition? published = await definitions.ResolveAgentAsync(principal, project, agentName, cancellationToken);
         if (published is null)
         {
-            await PauseAsync(
-                principal, project, flowRun.Id,
-                $"Step '{step.Name}' names the agent '{agentName}', which resolution does not return as a published agent for project '{project}'.",
-                FlowRunLevers.PerformAgain(step.Name),
-                cancellationToken);
+            string? switchedOff = await definitions.SwitchedOffAgentModuleAsync(principal, project, agentName, cancellationToken);
+            (string reason, string lever) = switchedOff is { } module
+                ? ($"Step '{step.Name}' names the agent '{agentName}', which resolution does not return as a published agent for project '{project}'; module '{module}' ships it, and that module is not switched on for the project.",
+                    FlowRunLevers.ModuleSwitchedOff(project, module, step.Name))
+                : ($"Step '{step.Name}' names the agent '{agentName}', which resolution does not return as a published agent for project '{project}'.",
+                    FlowRunLevers.PerformAgain(step.Name));
+            await PauseAsync(principal, project, flowRun.Id, reason, lever, cancellationToken);
             return null;
         }
 

@@ -2914,11 +2914,14 @@ run pauses at the next step that needs the module. A step
 the module provides pauses with a reason that names the module: "Step '<step>' names the system step
 '<name>', which no module switched on for project '<project>' provides; it names module '<module>',
 which is not switched on for the project." An agent step whose agent the module ships pauses because
-the agent no longer resolves, with a reason that does not name the module: "Step '<step>' names the
-agent '<agent>', which resolution does not return as a published agent for project '<project>'." A
-core step that creates a parcel of a type the module ships, as the distill flow's derive-parcels step
-creates lessons, pauses because the type no longer resolves, and its reason does not name the module
-either: "Step '<step>' could not derive parcels: entry <n> of the answer of step '<from>' names the
+the agent no longer resolves, with a reason that names the module and says it is switched off: "Step
+'<step>' names the agent '<agent>', which resolution does not return as a published agent for project
+'<project>'; module '<module>' ships it, and that module is not switched on for the project." Its lever
+says to switch the module on with `coa project module on <project> <module>` and then to resume the flow
+run to perform the step again. An agent that does not resolve for any other reason pauses with the first
+sentence of that reason alone and the perform-again lever. A core step that creates a parcel of a type
+the module ships, as the distill flow's derive-parcels step creates lessons, pauses because the type no
+longer resolves, and its reason does not name the module: "Step '<step>' could not derive parcels: entry <n> of the answer of step '<from>' names the
 type '<type>', which project '<project>' resolves no parcel type of." A retry that resumes a session
 keeps the skills that session launched with: it checks that each still has the content its launch
 recorded, and never whether the module is on. A type source whose type the module ships renders as not
@@ -2928,8 +2931,8 @@ the module is off and the core refuses the module's read of the flow run: the mo
 the sweep its first health call runs, so only once the module is switched on again and the daemon has
 restarted. Before then, a later worktree step on the same parcel, which needs the worktree's branch, takes
 the worktree over as it takes over any ended or stopped flow run's worktree. The worktree left behind,
-the timing of the status ask, and the two pause reasons above that do not name the module are limits of
-the first version and not rules, which a later change may improve (decision 1f9ef060).
+the timing of the status ask, and the one pause reason above that does not name the module, the parcel
+type's, are limits of the first version and not rules, which a later change may improve (decision 1f9ef060).
 
 **Approval** is one signed record: module, version, artifact hash, module API version, source URL
 and commit, signer, issued at, and a review id; signed with ed25519, the primitive the event chain
