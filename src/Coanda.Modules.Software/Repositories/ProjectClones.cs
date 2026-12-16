@@ -31,7 +31,12 @@ public abstract record ReadOnlyCheckout
     /// <summary>The flow run's work path is a worktree with a detached head at <paramref name="Head"/>, on no branch.</summary>
     public sealed record Ready(string Head) : ReadOnlyCheckout;
 
-    /// <summary>No checkout was made, for <paramref name="Reason"/>, and no worktree is left at the work path.</summary>
+    /// <summary>
+    /// No checkout was made, for <paramref name="Reason"/>. A worktree on a branch found at the work path, whether
+    /// this clone or another clone of the project lists it, is left as it is. A later visit that is refused leaves
+    /// the earlier checkout at the work path where it stands. A refusal for a clone the module cannot use leaves
+    /// whatever stands at the work path (<see cref="ProjectClones.CheckOutPrimaryAsync"/>).
+    /// </summary>
     public sealed record Refused(string Reason) : ReadOnlyCheckout;
 }
 
