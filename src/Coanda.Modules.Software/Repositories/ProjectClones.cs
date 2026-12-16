@@ -879,10 +879,12 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
     public static string TrackingRefOf(string branch) => $"refs/remotes/{Git.Remote}/{branch}";
 
     /// <summary>
-    /// Pushes the parcel's branch to the project's remote, after making sure the flow run's worktree, at
-    /// <paramref name="workPath"/>, has no changes git status reports, and that none of the commits the
+    /// Pushes the parcel's branch to the project's remote, after making sure that none of the commits the
     /// push would send tracks <c>.coanda</c> (<see cref="PushCoandaRefusalAsync"/>), which git status does
-    /// not see because the clone excludes it; a repo with no usable clone pushes nothing. The push names its lease explicitly, expecting the remote's
+    /// not see because the clone excludes it, and then that the flow run's worktree, at
+    /// <paramref name="workPath"/>, has no changes git status reports; a repo with no usable clone pushes
+    /// nothing. The <c>.coanda</c> check comes first because once a commit tracks files there, the
+    /// daemon's own rewrites of them show as changes, and a pause over those would hide the commit. The push names its lease explicitly, expecting the remote's
     /// branch to hold what the clone's remote-tracking ref for it holds, or not to exist when the
     /// clone holds no such ref. <see cref="CheckOutAsync"/> refreshed that ref from the remote when the
     /// worktree was made, and once the push succeeds it is set to the pushed commit, so the lease
@@ -903,16 +905,19 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
             return new Push.NoClone(unusable);
         }
 
-        string[] changes = await ChangesAsync(workPath, cancellationToken);
-        if (changes.Length > 0)
-        {
-            return new Push.Unclean(changes);
-        }
-
+        // Checked before the worktree, since the daemon rewrites and deletes its own files under .coanda,
+        // which git status reports as changes once a commit tracks them, and an Unclean pause would hide
+        // the commit that is the actual cause.
         string head = (await git.RunAsync(Git.Against(clone, "rev-parse", "--verify", "--quiet", $"{reference}^{{commit}}"), cancellationToken)).Trim();
         if (await PushCoandaRefusalAsync(clone, branch, head, cancellationToken) is { } tracksCoanda)
         {
             return new Push.TracksCoanda(tracksCoanda);
+        }
+
+        string[] changes = await ChangesAsync(workPath, cancellationToken);
+        if (changes.Length > 0)
+        {
+            return new Push.Unclean(changes);
         }
 
         string expect = await RefAsync(clone, tracking, cancellationToken);

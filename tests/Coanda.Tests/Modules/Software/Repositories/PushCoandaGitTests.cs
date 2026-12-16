@@ -102,6 +102,22 @@ public sealed class PushCoandaGitTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_branch_tracking_coanda_is_refused_for_that_even_when_the_daemon_has_since_changed_the_tracked_files()
+    {
+        await PrimaryPushedAsync();
+        await BranchAsync();
+        string head = await CommitAsync(work, ".coanda/review.diff", "an earlier diff");
+        // the daemon rewrites its own file, which git status reports as a change once a commit tracks it
+        await File.WriteAllTextAsync(Path.Combine(work, ".coanda", "review.diff"), "a later diff", None);
+        Assert.NotEmpty(await GitAsync(work, "status", "--porcelain"));
+
+        Push.TracksCoanda refused = Assert.IsType<Push.TracksCoanda>(await clones.PushAsync(target, parcelId, work, None));
+
+        Assert.StartsWith($"Commit {head} of branch {Branch}'s head tracks .coanda", refused.Reason, StringComparison.Ordinal);
+        await NotPushedAsync();
+    }
+
+    [Fact]
     public async Task A_branch_tracking_nothing_under_coanda_is_pushed_and_its_tracking_ref_and_pushed_record_set()
     {
         await PrimaryPushedAsync();
