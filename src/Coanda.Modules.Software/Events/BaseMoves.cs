@@ -56,7 +56,7 @@ public sealed class BaseMoves(
     /// <summary>The event field holding the primary branch's head as the comparison reported it.</summary>
     public const string BaseField = "base";
 
-    private readonly WatchedChecks checks = new(Kind, clock, interval);
+    private readonly WatchedChecks checks = new(Kind, clock, interval, logger);
 
     /// <summary>
     /// Holds <paramref name="request"/>'s watches as the project's whole set, replacing the set an earlier

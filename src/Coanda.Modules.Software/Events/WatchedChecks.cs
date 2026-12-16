@@ -1,4 +1,5 @@
 using Coanda.Sdk.Contract;
+using Microsoft.Extensions.Logging;
 
 namespace Coanda.Modules.Software.Events;
 
@@ -8,9 +9,11 @@ namespace Coanda.Modules.Software.Events;
 /// <paramref name="interval"/>, timed on <paramref name="clock"/>, and once a later request holds none, or
 /// this is disposed, no check of it runs. A watch for any other kind starts nothing here. It also holds the
 /// project's watches for <paramref name="kind"/> as the last request carried them, which
-/// <see cref="Matches"/> applies to an event the producer is about to record.
+/// <see cref="Matches"/> applies to an event the producer is about to record. A check that fails while no stop
+/// of the project's checks has begun is logged at error on <paramref name="logger"/>, and the project is checked
+/// again one interval later.
 /// </summary>
-internal sealed class WatchedChecks(string kind, TimeProvider clock, TimeSpan interval) : IAsyncDisposable
+internal sealed class WatchedChecks(string kind, TimeProvider clock, TimeSpan interval, ILogger logger) : IAsyncDisposable
 {
     private readonly SemaphoreSlim changing = new(1, 1);
     private readonly Dictionary<string, Checking> checking = new(StringComparer.Ordinal);
@@ -29,7 +32,10 @@ internal sealed class WatchedChecks(string kind, TimeProvider clock, TimeSpan in
     /// Holds <paramref name="request"/>'s watches as the project's whole set, replacing the set an earlier
     /// request carried, and starts the project's checks of <paramref name="check"/> or stops them to match. When
     /// it stops them, it calls <paramref name="stopped"/> with the project once no check of it is running and
-    /// before any later request can start them again.
+    /// before any later request can start them again. A request holding a watch for a project whose checks have
+    /// ended on a failure, which happens only when logging a check's failure itself fails, also calls
+    /// <paramref name="stopped"/> with the project, then starts its checks again and logs that failure; it throws
+    /// neither that failure nor one logging it.
     /// </summary>
     public async Task WatchAsync(
         WatchRequest request,
@@ -63,6 +69,24 @@ internal sealed class WatchedChecks(string kind, TimeProvider clock, TimeSpan in
             {
                 case (true, null):
                     checking[request.Project] = Checking.Start(token => LoopAsync(request.Project, check, token));
+                    break;
+                case (true, { HasEnded: true } ended):
+                    // No stop has begun, so the loop ended on a failure. Forgetting the project before the new
+                    // loop starts keeps the promise that nothing a check remembers outlives its stop.
+                    checking.Remove(request.Project);
+                    Exception? failure = ended.Discard();
+                    stopped(request.Project);
+                    checking[request.Project] = Checking.Start(token => LoopAsync(request.Project, check, token));
+                    try
+                    {
+                        logger.LogError(failure, "The {Kind} checks of project {Project} had ended on a failure; they have started again.", kind, request.Project);
+                    }
+                    catch (Exception)
+                    {
+                        // The loop most likely ended because logging failed, so this may fail too. The checks have
+                        // started again either way, and the caller has further watches to apply.
+                    }
+
                     break;
                 case (false, { } ending):
                     checking.Remove(request.Project);
@@ -179,6 +203,12 @@ internal sealed class WatchedChecks(string kind, TimeProvider clock, TimeSpan in
                 // must not hand that failure to whoever stopped the checks.
                 return;
             }
+            catch (Exception failure)
+            {
+                // A failure that escapes this catch, which only logging can raise, ends the loop until a later
+                // watch request finds it ended and starts it again.
+                logger.LogError(failure, "A {Kind} check of project {Project} failed; the project is checked again after the interval.", kind, project);
+            }
         }
     }
 
@@ -194,6 +224,16 @@ internal sealed class WatchedChecks(string kind, TimeProvider clock, TimeSpan in
             CancellationToken token = checking.stopping.Token;
             checking.running = Task.Run(() => loop(token), CancellationToken.None);
             return checking;
+        }
+
+        /// <summary>Whether the checks have ended without being stopped, as they do only when the loop fails.</summary>
+        public bool HasEnded => running.IsCompleted;
+
+        /// <summary>Releases the checks once they have ended, answering the failure they ended on, if any.</summary>
+        public Exception? Discard()
+        {
+            stopping.Dispose();
+            return running.Exception?.InnerException;
         }
 
         /// <summary>Stops the checks and waits for the one running, if any, to end.</summary>
