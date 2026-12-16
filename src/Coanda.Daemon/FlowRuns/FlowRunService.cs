@@ -34,7 +34,10 @@ namespace Coanda.Daemon.FlowRuns;
 /// <see cref="ParcelFlowRunAttached"/> to the parcel stream in the same unit of work that starts the
 /// flow run stream, through <c>FetchForWriting</c>, so the parcel stream's expected version guards it.
 /// The loser of a race fails the version check, its flow run stream is never written, and it is
-/// refused with the rule. Ending and stopping append <see cref="ParcelFlowRunReleased"/> the same way,
+/// refused with the rule. A stage entry's start that loses its save reads the parcel again instead and
+/// decides again: it starts nothing when the parcel has moved or migrated since the entry, is refused with
+/// the rule when the parcel now holds another live flow run, and otherwise starts the flow run.
+/// Ending and stopping append <see cref="ParcelFlowRunReleased"/> the same way,
 /// and the end of a flow run whose flow declares a closing resolution appends the parcel's
 /// <see cref="ParcelClosed"/> in that same save, running the gates the service is given, so the end,
 /// the release, and the close are recorded together or not at all.
@@ -75,8 +78,11 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
     /// <summary>
     /// Starts the flow on the parcel for its entry into a stage at <paramref name="entryVersion"/> of its stream, or starts
     /// nothing and returns null when the parcel has moved or migrated since that entry, as the same write that would start the
-    /// flow run reads it. The parcel stream's expected version guards the save, so a move recorded after that read refuses the
-    /// start rather than letting it land on a parcel that has left the stage, and the move is an entry of its own.
+    /// flow run reads it. The parcel stream's expected version guards the save, and a write that lands on the parcel's stream
+    /// between that read and the save makes the start read the parcel again and decide again from what it reads: a move or a
+    /// migration that landed makes it return null, since the move is an entry of its own, and any other write (a field set,
+    /// for example) leaves it to start the flow run, unless the parcel now holds another live flow run, which the
+    /// one-live-flow-run rule refuses. Only a run of <see cref="Attempts"/> concurrent writes refuses the start.
     /// </summary>
     public Task<FlowRun?> StartForEntryAsync(
         Principal principal, string project, Guid parcelId, string flowName, long entryVersion, CancellationToken cancellationToken) =>
@@ -92,6 +98,27 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
             ?? throw new DomainException($"'{flowName}' is not a published flow of project '{tenant}'; coa flow list names the ones that are.");
         Flow flow = Flow.FromJson(published.Content);
 
+        // A start for a stage entry reads again when another write lands before its save, so a field set in that window
+        // does not leave the stage without its flow run; a start for no entry is refused by that write, as it always was.
+        return entryVersion is long entered
+            ? await DecidingAgainAsync(
+                token => StartOnceAsync(principal, tenant, parcelId, flow, published.VersionNumber, entered, token),
+                ParcelChanged(parcelId),
+                cancellationToken)
+            : await SaveGuardedAsync(
+                token => StartOnceAsync(principal, tenant, parcelId, flow, published.VersionNumber, entryVersion: null, token),
+                ParcelChanged(parcelId),
+                cancellationToken);
+    }
+
+    /// <summary>
+    /// Reads the parcel, decides the start, and saves it in one session, letting a failed version check escape so the
+    /// caller decides whether to read again. Returns null, recording nothing, when <paramref name="entryVersion"/> is given
+    /// and the parcel has moved or migrated since it.
+    /// </summary>
+    private async Task<FlowRun?> StartOnceAsync(
+        Principal principal, string tenant, Guid parcelId, Flow flow, int flowVersion, long? entryVersion, CancellationToken cancellationToken)
+    {
         await using IDocumentSession session = store.LightweightSession(tenant);
         var parcelStream = await session.Events.FetchForWriting<Parcel>(parcelId, cancellationToken);
         Parcel parcel = parcelStream.Aggregate ?? throw ParcelNotFound(parcelId, tenant);
@@ -106,11 +133,11 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
 
         ClaimDecider.RequireMayStart(parcel.Id, await ParcelClaims.StandingAsync(store, session, parcel, cancellationToken));
         (FlowRunStarted decided, ParcelFlowRunAttached attached) =
-            FlowRunDecider.Start(flow, published.VersionNumber, parcel, principal.Id, clock.GetUtcNow());
+            FlowRunDecider.Start(flow, flowVersion, parcel, principal.Id, clock.GetUtcNow());
         FlowRunStarted started = UnprefixedSoftwareSteps.Current(decided);
         parcelStream.AppendOne(attached);
         session.Events.StartStream<FlowRun>(started.FlowRunId, started);
-        await SaveGuardedAsync(session, ParcelChanged(parcel.Id), cancellationToken);
+        await session.SaveChangesAsync(cancellationToken);
 
         return FlowRun.Create(started);
     }
@@ -1062,6 +1089,23 @@ public sealed class FlowRunService(IDocumentStore store, TimeProvider clock, IFl
         try
         {
             await session.SaveChangesAsync(cancellationToken);
+        }
+        catch (ConcurrencyException)
+        {
+            throw new DomainException(refusal);
+        }
+    }
+
+    /// <summary>
+    /// Reads, decides, and saves once through <paramref name="attempt"/>, turning a failed version check into
+    /// <paramref name="refusal"/> rather than reading again.
+    /// </summary>
+    private static async Task<T> SaveGuardedAsync<T>(
+        Func<CancellationToken, Task<T>> attempt, string refusal, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await attempt(cancellationToken);
         }
         catch (ConcurrencyException)
         {
