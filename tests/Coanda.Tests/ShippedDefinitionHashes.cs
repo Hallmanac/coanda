@@ -33,7 +33,7 @@ public static class ShippedDefinitionHashes
         new(DefinitionKind.Flow, "discovery", Software, "4be87533509f5488"),
         new(DefinitionKind.Flow, "merge", Software, "daf95e36659622d6"),
         new(DefinitionKind.Flow, "rebase", Software, "fcea4a4c035a0144"),
-        new(DefinitionKind.Flow, "refine", Software, "7cf532fffb7faa78"),
+        new(DefinitionKind.Flow, "refine", Software, "dc2c3612e7123a61"),
         new(DefinitionKind.Flow, "review-on-assignment", Software, "632359b350bf4f4e"),
         new(DefinitionKind.Agent, "build", Software, "c90aa95f4f6553cc"),
         new(DefinitionKind.Agent, "challenger", Software, "553f3d84694d6a76"),

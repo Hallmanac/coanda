@@ -102,7 +102,7 @@
       "AnswerSchema": null,
       "SystemStep": "wait-for-human",
       "Arguments": {
-        "lever": "Read the task's objective, criteria, and non-goals as they stand with coa parcel show, not only the two verdicts, then read the refine step's answer, and the challenge step's when it ran, with coa flow-run show. You may revise those fields with coa parcel set while this flow run is paused, then run coa flow-run resume with --answer recheck to check them again: the refine step runs again on the task's current fields, and the challenge step again when the refiner answers ready. Run coa flow-run resume with --answer finish to end the flow run and leave the task at its stage with its fields as they stand; a field changed after that answer is not checked again. Once the flow run has ended, coa parcel move <task> build is the publish that starts the build flow; that move is refused while this flow run is paused."
+        "lever": "Read the task's objective, criteria, and non-goals as they stand with coa parcel show, not only the two verdicts, then read the refine step's answer, and the challenge step's when it ran, with coa flow-run show. You may revise those fields with coa parcel set while this flow run is paused, then run coa flow-run resume with --answer recheck to check them again: the checkout step checks the primary branch out again as it stands when the recheck runs, then the refine step runs again on the task's current fields, and the challenge step again when the refiner answers ready. Run coa flow-run resume with --answer finish to end the flow run and leave the task at its stage with its fields as they stand; a field changed after that answer is not checked again. Once the flow run has ended, coa parcel move <task> build is the publish that starts the build flow; that move is refused while this flow run is paused."
       },
       "Transitions": [
         {
@@ -115,7 +115,7 @@
           "Field": "answer",
           "Value": "recheck",
           "VisitCap": 2,
-          "Target": "refine"
+          "Target": "checkout"
         }
       ],
       "Fields": [],

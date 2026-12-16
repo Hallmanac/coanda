@@ -609,7 +609,7 @@ public sealed class SoftwareFlowsTests
         Assert.Equal(CoreSystemSteps.WaitForHuman, decide.SystemStep);
         Assert.Equal(["lever"], decide.Arguments.Keys);
         Assert.Equal(
-            [(WaitForHumanAnswer.Field, "finish", Flow.End), (WaitForHumanAnswer.Field, "recheck", "refine")],
+            [(WaitForHumanAnswer.Field, "finish", Flow.End), (WaitForHumanAnswer.Field, "recheck", "checkout")],
             decide.Transitions.Select(t => (t.Field, t.Value.GetString(), t.Target)));
         // the ending answer leaves the task at its stage: it closes nothing and the flow closes nothing
         FlowTransition finish = decide.Transitions.Single(t => t.Value.GetString() == "finish");
@@ -648,22 +648,23 @@ public sealed class SoftwareFlowsTests
         Assert.True(Interpreter.Allows(recheck, c));
         Assert.False(Interpreter.Allows(recheck, c + 1));
         Assert.True(finish.VisitCap >= c + 1);
-        // each agent step is visited at most c + 1 times, and each visit's transitions fire
+        // the checkout and each agent step are visited at most c + 1 times, and each visit's transitions fire
         Assert.All(
-            refine.Step("refine")!.Transitions.Concat(refine.Step("challenge")!.Transitions),
+            refine.Step("checkout")!.Transitions.Concat(refine.Step("refine")!.Transitions).Concat(refine.Step("challenge")!.Transitions),
             t => Assert.True(t.VisitCap >= c + 1, $"{t.Value} to {t.Target}"));
         // each of the c + 1 passes spawns at most two agents, and the cap leaves room for agent steps performed again after a resume
         Assert.True(refine.SpawnCap >= 2 * (c + 1) + RefineRespawns);
 
-        // walked as the interpreter routes it: every pass answers ready then not-clean, the most a pass spawns
+        // walked as the interpreter routes it: every pass checks the primary branch out, then answers ready then not-clean, the most a pass spawns
         using JsonDocument done = JsonDocument.Parse("""{"verdict":"done"}""");
         using JsonDocument ready = JsonDocument.Parse("""{"verdict":"ready"}""");
         using JsonDocument notClean = JsonDocument.Parse("""{"verdict":"not-clean"}""");
         FlowRunPosition position = Interpreter.Start(refine);
-        position = Interpreter.Apply(refine, position, Assert.IsType<FlowRunMove.GoTo>(Interpreter.Decide(refine, position, done)));
         for (int visit = 1; visit <= c + 1; visit++)
         {
-            Assert.Equal("refine", position.Step);
+            Assert.Equal(("checkout", visit), (position.Step, position.VisitsTo("checkout")));
+            position = Interpreter.Apply(refine, position, Assert.IsType<FlowRunMove.GoTo>(Interpreter.Decide(refine, position, done)));
+            Assert.Equal(("refine", visit), (position.Step, position.VisitsTo("refine")));
             // a resume of the first pass's refine step spawns it again for the same visit, as FlowRun.Apply counts AgentStepRespawned
             position = visit == 1
                 ? position with { Spawns = position.Spawns + respawns }
@@ -690,6 +691,33 @@ public sealed class SoftwareFlowsTests
         }
     }
 
+    [Fact]
+    public void A_recheck_answered_at_the_spawn_cap_is_accepted_and_runs_the_checkout_and_the_flow_run_then_pauses_on_the_spawn_cap_before_the_refine_step_spawns()
+    {
+        Flow refine = SoftwareFlows.Refine;
+        FlowStep decide = refine.Step("decide")!;
+        using JsonDocument done = JsonDocument.Parse("""{"verdict":"done"}""");
+        using JsonDocument ready = JsonDocument.Parse("""{"verdict":"ready"}""");
+        using JsonDocument notClean = JsonDocument.Parse("""{"verdict":"not-clean"}""");
+        FlowRunPosition position = Interpreter.Start(refine);
+        position = Interpreter.Apply(refine, position, Assert.IsType<FlowRunMove.GoTo>(Interpreter.Decide(refine, position, done)));
+        position = Interpreter.Apply(refine, position, Assert.IsType<FlowRunMove.GoTo>(Interpreter.Decide(refine, position, ready)));
+        position = Interpreter.Apply(refine, position, Assert.IsType<FlowRunMove.GoTo>(Interpreter.Decide(refine, position, notClean)));
+        // agent steps performed again after resumes have brought the flow run's spawns to its cap, as FlowRunDecider.Respawn allows
+        position = position with { Spawns = refine.SpawnCap };
+        Assert.Equal(("decide", 1), (position.Step, position.VisitsTo("decide")));
+
+        // the person's step accepts the recheck, since its target is the checkout, a system step that spawns nothing
+        Assert.Equal(["finish", "recheck"], WaitForHumanAnswer.Accepted(refine, decide, 1, position.Spawns));
+        using JsonDocument recheck = AnswerOf("recheck");
+        position = Interpreter.Apply(refine, position, Assert.IsType<FlowRunMove.GoTo>(Interpreter.Decide(refine, position, recheck)));
+        Assert.Equal(("checkout", 2), (position.Step, position.VisitsTo("checkout")));
+
+        // the checkout runs, and its done pauses the flow run on the spawn cap rather than going to the refine step
+        FlowRunMove.Pause paused = Assert.IsType<FlowRunMove.Pause>(Interpreter.Decide(refine, position, done));
+        Assert.Equal($"Flow 'refine' reached its spawn cap of {refine.SpawnCap}; going to agent step 'refine' would spawn another agent.", paused.Reason);
+    }
+
     /// <summary>The result a wait-for-human step records for a person's <paramref name="answer"/>.</summary>
     private static JsonDocument AnswerOf(string answer) =>
         JsonDocument.Parse($$"""{"verdict":"done","systemStep":"{{CoreSystemSteps.WaitForHuman}}","{{WaitForHumanAnswer.Field}}":"{{answer}}"}""");
@@ -704,6 +732,7 @@ public sealed class SoftwareFlowsTests
         Assert.Contains("Read the task's objective, criteria, and non-goals as they stand", lever, StringComparison.Ordinal);
         Assert.Contains("not only the two verdicts", lever, StringComparison.Ordinal);
         Assert.Contains("You may revise those fields with coa parcel set while this flow run is paused", lever, StringComparison.Ordinal);
+        Assert.Contains("the checkout step checks the primary branch out again as it stands when the recheck runs, then the refine step runs again on the task's current fields", lever, StringComparison.Ordinal);
         Assert.Contains("a field changed after that answer is not checked again", lever, StringComparison.Ordinal);
         Assert.Contains("Once the flow run has ended, coa parcel move <task> build is the publish that starts the build flow", lever, StringComparison.Ordinal);
         Assert.DoesNotContain("\u2014", lever, StringComparison.Ordinal);
