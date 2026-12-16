@@ -162,19 +162,36 @@ public sealed class PushCoandaGitTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_branch_put_back_at_the_expected_head_in_the_work_path_as_the_lever_says_is_pushed_at_it()
+    public async Task A_branch_with_a_commit_after_the_expected_head_is_pushed_at_it_after_the_levers_first_recovery()
     {
         await PrimaryPushedAsync();
         await BranchAsync();
         string reviewed = await CommitAsync(work, "src/a.txt", "the reviewed change");
         await CommitAsync(work, "src/b.txt", "a change made after the diff");
-        Assert.IsType<Push.Unexpected>(await clones.PushAsync(target, parcelId, work, reviewed, None));
 
-        // the lever's first recovery, as Levers.ReviewedHeadMoved words it
-        await GitAsync(work, "reset", "--hard", "--quiet", reviewed);
+        await RecoveredAndPushedAsync(reviewed);
+    }
 
-        Assert.Equal(new Push.Pushed(reviewed), await clones.PushAsync(target, parcelId, work, reviewed, None));
-        Assert.Equal(reviewed, await GitAsync(remote, "rev-parse", $"refs/heads/{Branch}"));
+    [Fact]
+    public async Task A_work_path_whose_head_was_detached_is_pushed_at_the_expected_head_after_the_levers_first_recovery()
+    {
+        await PrimaryPushedAsync();
+        await BranchAsync();
+        await GitAsync(work, "checkout", "--quiet", "--detach");
+        string reviewed = await CommitAsync(work, "src/a.txt", "the reviewed change, made on a detached head");
+
+        await RecoveredAndPushedAsync(reviewed);
+    }
+
+    [Fact]
+    public async Task A_work_path_on_a_branch_a_session_made_is_pushed_at_the_expected_head_after_the_levers_first_recovery()
+    {
+        await PrimaryPushedAsync();
+        await BranchAsync();
+        await GitAsync(work, "checkout", "--quiet", "-b", "session/own");
+        string reviewed = await CommitAsync(work, "src/a.txt", "the reviewed change, made on the session's branch");
+
+        await RecoveredAndPushedAsync(reviewed);
     }
 
     [Fact]
@@ -200,6 +217,27 @@ public sealed class PushCoandaGitTests : IAsyncLifetime
         Assert.IsType<Push.TracksCoanda>(await clones.PushAsync(target, parcelId, work, reviewed, None));
 
         await NotPushedAsync();
+    }
+
+    /// <summary>
+    /// Asserts that a push expecting <paramref name="reviewed"/> pauses and pushes nothing, that the first
+    /// recovery <see cref="Levers.ReviewedHeadMoved"/> names is the git command these arguments make, then
+    /// runs it in the work path and asserts that the same push now sends <paramref name="reviewed"/>, with the
+    /// parcel's branch checked out there and nothing changed in its worktree.
+    /// </summary>
+    private async Task RecoveredAndPushedAsync(string reviewed)
+    {
+        Assert.IsType<Push.Unexpected>(await clones.PushAsync(target, parcelId, work, reviewed, None));
+        await NotPushedAsync();
+
+        string[] recovery = ["checkout", "-B", Branch, reviewed];
+        Assert.Contains($"git -C {work} {string.Join(' ', recovery)}", Levers.ReviewedHeadMoved("open-pr", work, Branch, reviewed), StringComparison.Ordinal);
+        await GitAsync(work, recovery);
+
+        Assert.Equal(new Push.Pushed(reviewed), await clones.PushAsync(target, parcelId, work, reviewed, None));
+        Assert.Equal(reviewed, await GitAsync(remote, "rev-parse", $"refs/heads/{Branch}"));
+        Assert.Equal($"refs/heads/{Branch}", await GitAsync(work, "symbolic-ref", "HEAD"));
+        Assert.Equal("", await GitAsync(work, "status", "--porcelain"));
     }
 
     /// <summary>Pushes the pusher's primary branch to the remote and fetches it into the clone's remote-tracking ref for it.</summary>
