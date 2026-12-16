@@ -80,7 +80,9 @@ public static class Levers
     /// performing the step again nor adding a commit that deletes <c>.coanda</c> is a way out, since the
     /// push checks every commit it would send and both leave the offending one among them. The person
     /// stops the flow run, which removes its worktree, then either rewrites the branch in a worktree of
-    /// their own cut from the node's clone, which is bare, removing the paths with <c>git rm -r</c> rather
+    /// their own cut from the node's clone, which is bare, editing only the commits that add or change a path
+    /// there, since once the first is rewritten the later ones no longer hold the paths and a
+    /// <c>git rm -r</c> at their stop would fail, and removing the paths with <c>git rm -r</c> rather
     /// than with <c>--cached</c>, since git refuses to remove a worktree still holding the excluded files,
     /// and removes that worktree, because one left holding the branch at a path that is no flow run's work
     /// path pauses the next worktree step, or
@@ -92,7 +94,7 @@ public static class Levers
     public static string CoandaPushed(string step, string clone, string branch) =>
         $"Performing step '{step}' again, or adding a commit that deletes .coanda, would be refused the same way, since the push checks every commit it would send. "
         + $"First, stop the flow run. Then rewrite {branch} so that none of the commits a push of it would send tracks .coanda: add a worktree of it from the node's clone at {clone}, at a path outside the daemon's work paths (git --git-dir={clone} worktree add <path> {branch}), "
-        + $"and rewrite there, without pushing, the commits a push would send, which git --git-dir={clone} rev-list {branch} --not --remotes lists (git rebase -i <the oldest of them>^, marking each one that tracks .coanda in any letter case to edit, removing those paths from it with git rm -r, which also deletes them from the worktree, and dropping any commit left empty). "
+        + $"and rewrite there, without pushing, the commits a push would send, which git --git-dir={clone} rev-list {branch} --not --remotes lists (git rebase -i <the oldest of them>^, marking to edit each one that adds or changes a path under .coanda in any letter case, which git log --name-only shows, and at each stop removing with git rm -r whatever is still tracked there, which also deletes it from the worktree; a stop where nothing is left there, because an earlier edit already removed it, needs only git rebase --continue, and a conflict over a path there that an earlier edit deleted is resolved with git rm as well; drop any commit left empty). "
         + $"Remove that worktree afterwards (git --git-dir={clone} worktree remove <path>). "
         + $"Alternatively, delete the branch in the clone (git --git-dir={clone} branch -D {branch}); the next worktree then starts from the remote's branch when the remote holds one, and from the primary branch otherwise. "
         + "Finally, start a new flow run on the parcel, whose gates and reviews run on the rewritten branch.";
