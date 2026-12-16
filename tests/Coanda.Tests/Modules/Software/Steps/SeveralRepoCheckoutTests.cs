@@ -241,6 +241,83 @@ public sealed class SeveralRepoCheckoutTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_later_visit_after_the_tasks_repos_field_changed_removes_the_earlier_repos_worktree_and_checks_the_newly_named_repo_out_at_the_work_path()
+    {
+        await RegisterMultiAsync();
+        Parcel task = await node.TaskAsync("Read web, then api", Multi);
+        await node.Parcels.SetFieldAsync(Principal.LocalOwner, Multi, task.Id, SoftwareSettings.ReposField, FieldValue.OfItems(Web), None);
+        (Guid flowRunId, Guid dispatchId) = await node.HeldAsync(task.Id, Step, Multi);
+        string workPath = node.Home.FlowRunWorkPath(Multi, flowRunId);
+        Done(await node.DispatchAsync(SoftwareSteps.Checkout, task.Id, flowRunId, dispatchId, Multi));
+        Assert.Equal([workPath], runner.Worktrees(WebClone));
+        // a person names the other repo during the pause
+        await node.Parcels.SetFieldAsync(Principal.LocalOwner, Multi, task.Id, SoftwareSettings.ReposField, FieldValue.OfItems(Api), None);
+        int before = runner.Commands.Count;
+
+        JsonElement result = Done(await node.DispatchAsync(SoftwareSteps.Checkout, task.Id, flowRunId, null, Multi, visit: 2));
+
+        Assert.Equal(Head, result.GetProperty("head").GetString());
+        Assert.Empty(runner.Worktrees(WebClone));
+        Assert.Equal([workPath], runner.Worktrees(ApiClone));
+        List<CommandLine> ran = [.. runner.Commands.Skip(before)];
+        int removed = ran.FindIndex(c => c.GitDirectory() == WebClone && c.IsGit("worktree", "remove"));
+        int added = ran.FindIndex(c => c.GitDirectory() == ApiClone && c.IsGit("worktree", "add"));
+        Assert.True(removed >= 0 && removed < added, string.Join("\n", ran.Select(c => string.Join(' ', c.GitArguments()))));
+        // the earlier repo's clone removes it with no hook run, as the checkout's own commands run
+        CommandLine release = Assert.Single(ran, c => c.GitDirectory() == WebClone && c.IsGit("worktree", "remove"));
+        Assert.Contains("core.hooksPath", release.Environment.Values);
+        Assert.Contains("core.fsmonitor", release.Environment.Values);
+    }
+
+    [Fact]
+    public async Task A_later_visit_whose_work_path_another_repos_clone_holds_on_a_branch_pauses_and_leaves_it_as_it_is()
+    {
+        await RegisterMultiAsync();
+        Parcel task = await node.TaskAsync("Read api", Multi);
+        await node.Parcels.SetFieldAsync(Principal.LocalOwner, Multi, task.Id, SoftwareSettings.ReposField, FieldValue.OfItems(Api), None);
+        (Guid flowRunId, Guid dispatchId) = await node.HeldAsync(task.Id, Step, Multi);
+        string workPath = node.Home.FlowRunWorkPath(Multi, flowRunId);
+        runner.AddWorktree(WebClone, workPath, "coanda/abcdef12", Head);
+
+        SystemStepAnswer.Paused paused = Paused(await node.DispatchAsync(SoftwareSteps.Checkout, task.Id, flowRunId, dispatchId, Multi, visit: 2));
+
+        Assert.StartsWith($"Step '{Step}' made no checkout:", paused.Reason, StringComparison.Ordinal);
+        Assert.Contains("on refs/heads/coanda/abcdef12", paused.Reason, StringComparison.Ordinal);
+        Assert.Equal(FlowRunLevers.PerformAgain(Step), paused.Lever);
+        Assert.Equal("coanda/abcdef12", runner.CheckedOut(WebClone, workPath));
+        Assert.DoesNotContain(runner.Commands, c => c.IsGit("fetch") || c.IsGit("worktree", "add") || c.IsGit("worktree", "remove"));
+    }
+
+    [Fact]
+    public async Task A_later_visit_for_a_parcel_naming_no_repo_fetches_each_repo_and_makes_each_checkout_again()
+    {
+        await RegisterMultiAsync();
+        Idea idea = await IdeaAsync();
+        Done(await DispatchAsync(idea));
+        const string fetched = "fedcba9876543210fedcba9876543210fedcba98";
+        runner.On(c => c.IsGit("rev-parse", "--verify") && c.Arguments[^1].StartsWith("refs/remotes/", StringComparison.Ordinal), ScriptedCommandRunner.Ok(fetched + "\n"));
+        int before = runner.Commands.Count;
+
+        JsonElement result = Done(await node.DispatchAsync(SoftwareSteps.Checkout, idea.ParcelId, idea.FlowRunId, idea.DispatchId, Multi, visit: 2));
+
+        Assert.Equal(
+            new Dictionary<string, string> { [Api] = fetched, [Web] = fetched },
+            result.GetProperty("heads").Deserialize<Dictionary<string, string>>());
+        List<CommandLine> ran = [.. runner.Commands.Skip(before)];
+        foreach ((string clone, string folder) in new[] { (ApiClone, idea.Folder(Api)), (WebClone, idea.Folder(Web)) })
+        {
+            List<string> own = [.. ran.Where(c => c.GitDirectory() == clone || c.WorkingDirectory == folder).Select(c => string.Join(' ', c.GitArguments()))];
+            int fetchedAt = own.FindIndex(c => c.StartsWith("fetch ", StringComparison.Ordinal));
+            int removed = own.FindIndex(c => c == $"worktree remove --force --force {folder}");
+            int added = own.FindIndex(c => c.StartsWith("worktree add", StringComparison.Ordinal) && c.EndsWith($"{folder} {fetched}", StringComparison.Ordinal));
+            Assert.True(fetchedAt >= 0 && fetchedAt < removed && removed < added, string.Join("\n", own));
+        }
+
+        Assert.Equal([idea.Folder(Api)], runner.Worktrees(ApiClone));
+        Assert.Equal([idea.Folder(Web)], runner.Worktrees(WebClone));
+    }
+
+    [Fact]
     public async Task A_task_whose_repos_field_names_none_in_a_project_with_two_repos_pauses_with_the_lever_naming_the_field()
     {
         await RegisterMultiAsync();

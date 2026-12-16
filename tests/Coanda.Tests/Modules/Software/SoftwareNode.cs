@@ -247,14 +247,22 @@ internal sealed class SoftwareNode : IAsyncDisposable
     /// Dispatches the module's step <paramref name="step"/> for the flow run <paramref name="flowRunId"/>
     /// on the parcel <paramref name="parcelId"/>, under <paramref name="dispatchId"/> or a new id, and
     /// gives its answer as the daemon records it. The daemon's own module performs the step unless
-    /// <paramref name="module"/> names another.
+    /// <paramref name="module"/> names another. The dispatch is of the step's first visit unless
+    /// <paramref name="visit"/> names a later one, as a flow run that enters the step again dispatches.
     /// </summary>
     public async Task<SystemStepAnswer> DispatchAsync(
-        string step, Guid parcelId, Guid flowRunId, Guid? dispatchId = null, string project = Project, CancellationToken? cancellationToken = null, SoftwareModule? module = null)
+        string step,
+        Guid parcelId,
+        Guid flowRunId,
+        Guid? dispatchId = null,
+        string project = Project,
+        CancellationToken? cancellationToken = null,
+        SoftwareModule? module = null,
+        int visit = 1)
     {
         await EnsureTaskAsync(project, parcelId);
         var request = new DispatchRequest(
-            project, parcelId, flowRunId, step, Visit: 1, dispatchId ?? Ids.New(), Resumed: false,
+            project, parcelId, flowRunId, step, visit, dispatchId ?? Ids.New(), Resumed: false,
             Home.FlowRunWorkPath(project, flowRunId), new Dictionary<string, JsonElement>());
         DispatchAnswer answer = await (module ?? Services.GetRequiredService<SoftwareModule>()).DispatchAsync(request, cancellationToken ?? None);
         return answer switch
