@@ -16,16 +16,22 @@ it proves the store, the definitions-as-data loop layer, the transport, and the 
 Everything after it is parity work in the order of section 8.
 
 Exit scenario. On the Mac, from a cold install of one binary, a project is registered on the coanda
-repository with nothing configured. An idea parcel goes through a flow run of the discovery flow and
-derives a task parcel at refine with criteria. The build flow is read from the stored shipped
-definition, and a flow run of it runs the task: worktree, build agent step, gates system step, two review
-agent steps, and a fix lap; it opens the pull request, moves the task to review, and ends with the
-outcome pr-opened. The merge flow follows that outcome: its flow run performs the gated merge with
-the head-commit guard, and the parcel closes with resolution completed. A second node joins by
-cloning the repository, verifies the hash chain, claims a parcel through hash arbitration, and runs
-the same flows. The window, launched from its stored recipe, rules on one pause. Every spawn has
-its measurement events, and its prompt and transcript are kept as files whose hashes its events
-record. No file in a project home is edited by hand.
+repository with nothing configured. An idea parcel waits at its entry stage open until a person moves it to
+discovery, which starts a flow run of the discovery flow. That flow run pauses at its gate step, and a
+person's answer pursue derives a task parcel at refine with criteria and closes the idea as split. The task's
+creation starts a flow run of the refine flow, which pauses at its decide step for a person's answer; once
+that flow run has ended, a person moves the task to build, which starts a flow run of the build flow. The
+build flow is read from the stored shipped definition, and its flow run runs the task: the worktree step, the
+build agent step, the gates system step, the review-diff system step, and the review group step, which runs
+the adversarial, conformance, and security review agent steps together. A failed gate or a review that is not
+clean sends the flow run on a fix lap, a fix agent step that leads back to the gates. Once the reviews are
+clean, it opens the pull request, moves the task to review, and ends with the outcome pr-opened. The merge
+flow follows that outcome: its flow run waits at its hold step for a person's merge answer, then performs the
+gated merge with the head-commit guard, and the parcel closes with resolution completed. A second node joins
+by cloning the repository, verifies the hash chain, claims a parcel through hash arbitration, and runs the
+same flows. The window, launched from its stored recipe, rules on one pause. Every spawn has its measurement
+events, and its prompt and transcript are kept as files whose hashes its events record. No file in a project
+home is edited by hand.
 
 The first real outside project is the NTSS platform repository, started fresh in Coanda with no import
 of hall9k's decisions, lessons, ideas, or tasks.
