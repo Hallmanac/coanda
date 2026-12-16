@@ -11,13 +11,19 @@ public sealed class FlowRunListSettings : ProjectSettings
 {
     [CommandOption("--parcel <ID>")]
     [Description("The parcel whose flow runs to list: its id or the short form coa parcel show accepts.")]
-    public required string Parcel { get; init; }
+    public string? Parcel { get; init; }
 }
 
 public sealed class FlowRunListCommand : AsyncCommand<FlowRunListSettings>
 {
     protected override async Task<int> ExecuteAsync(CommandContext context, FlowRunListSettings settings, CancellationToken cancellationToken)
     {
+        // Checked before any daemon is contacted, so a missing or blank value never starts one.
+        if (string.IsNullOrWhiteSpace(settings.Parcel))
+        {
+            throw new DomainException("Give --parcel the parcel's id or its short form, the last eight characters.");
+        }
+
         using var client = new DaemonClient(NodeHome.Resolve());
         string project = settings.ResolveProject();
         ParcelView parcel = await ParcelLookup.FindAsync(client, project, settings.Parcel, cancellationToken);
