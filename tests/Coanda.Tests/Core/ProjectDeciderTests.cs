@@ -90,7 +90,7 @@ public sealed class ProjectDeciderTests
     }
 
     private static string CredentialsRule(string position) =>
-        $"Project 'coanda' cannot be registered: the {position} remote it was given breaks the credentials rule, which refuses a URL whose user information holds a password and any http or https remote holding an @ anywhere after its ://. A project's remotes are recorded exactly as given and replicated to every repo's remote, so give that remote without credentials and let git's credential helper supply them.";
+        $"Project 'coanda' cannot be registered: the {position} remote it was given breaks the credentials rule, which refuses any remote whose text holds http:// or https://, in any letter case, anywhere in it, with an @ anywhere after that occurrence, and a URL of another scheme whose user information holds a password. A project's remotes are recorded exactly as given and replicated to every repo's remote, so give that remote without credentials and let git's credential helper supply them.";
 
     [Theory]
     [InlineData("https://someone:s3cr3t@github.com/team/site.git")]
@@ -123,6 +123,15 @@ public sealed class ProjectDeciderTests
     [InlineData("https://example.invalid:8443/@acme.dev/site.git")]
     [InlineData("hTTpS://example.invalid/team/site.git#a@b")]
     [InlineData(" foo::https://example.invalid/team/site@v2.git ")]
+    // The text holding http:// or https:// with an @ after it is refused whatever precedes it, even when that keeps it from reading as a URL.
+    [InlineData("'https://tok@host/x.git'")]
+    [InlineData("\"https://user:pw@host/x.git\"")]
+    [InlineData("<https://user:pw@host/x.git>")]
+    [InlineData("url=https://user:pw@host/x.git")]
+    [InlineData("url=HTTPS://tok@host/x.git")]
+    [InlineData("\uFEFFhttps://user:pw@host/x.git")]
+    [InlineData("\u200Bhttps://user:pw@host/x.git")]
+    [InlineData("9p::https://tok@host/x")]
     public void A_remote_breaking_the_credentials_rule_is_refused_alone_or_among_several_naming_only_its_position(string remote)
     {
         DomainException alone = Assert.Throws<DomainException>(() => ProjectDecider.Register("coanda", [remote], null, "brian", Now));
@@ -191,6 +200,9 @@ public sealed class ProjectDeciderTests
     [InlineData("/srv/git/site.git")]
     // The stated limit: another scheme's password that is all digits up to an unescaped /, ?, or # reads as a port.
     [InlineData("ssh://user:12/cd@example.invalid/team/site.git")]
+    // Stated limits: another scheme's URL behind a character the rule does not read past, and a user name holding a /.
+    [InlineData("'ssh://deploy:pa55word@example.invalid/team/site.git'")]
+    [InlineData("ssh://us/er:pw@example.invalid/team/site.git")]
     public void A_remote_keeping_the_credentials_rule_is_registered_exactly_as_given(string remote)
     {
         ProjectRegistered registered = ProjectDecider.Register("coanda", [remote], null, "brian", Now);

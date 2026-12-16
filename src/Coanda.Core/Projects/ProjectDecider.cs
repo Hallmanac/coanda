@@ -78,7 +78,7 @@ public static class ProjectDecider
         if (remotes.Index().FirstOrDefault(r => RemoteCredentials.Carries(r.Item)) is (int index, { }))
         {
             throw new DomainException(
-                $"Project '{project}' cannot be registered: the {Ordinal(index + 1)} remote it was given breaks the credentials rule, which refuses a URL whose user information holds a password and any http or https remote holding an @ anywhere after its ://. A project's remotes are recorded exactly as given and replicated to every repo's remote, so give that remote without credentials and let git's credential helper supply them.");
+                $"Project '{project}' cannot be registered: the {Ordinal(index + 1)} remote it was given breaks the credentials rule, which refuses any remote whose text holds http:// or https://, in any letter case, anywhere in it, with an @ anywhere after that occurrence, and a URL of another scheme whose user information holds a password. A project's remotes are recorded exactly as given and replicated to every repo's remote, so give that remote without credentials and let git's credential helper supply them.");
         }
 
         List<ProjectRepo> repos = [];
