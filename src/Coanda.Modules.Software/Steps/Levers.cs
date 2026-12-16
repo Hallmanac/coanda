@@ -77,19 +77,23 @@ public static class Levers
 
     /// <summary>
     /// Names the recoveries from a push refused because the branch's head is not <paramref name="reviewed"/>,
-    /// the head the flow run's latest review-diff result recorded. Performing the step again as things stand
-    /// would find the same head and pause the same way, so the lever offers two ways that pass the check:
-    /// putting the branch back at the recorded head in the flow run's work path, which drops the later
-    /// commits and leaves the branch holding what the reviewers' diff was taken from, then resuming; or
-    /// stopping the flow run, which removes its worktree but leaves the branch in the clone, and starting a
-    /// new one on the parcel, whose worktree step checks out the branch as the clone holds it, so its build
-    /// step builds on the later commit before its gates, review diff, and reviews run on what the branch
+    /// the head the flow run's latest review-diff result recorded. The review-diff step records the work
+    /// path's HEAD, while the push sends <paramref name="branch"/> as the clone holds it, so the two differ
+    /// when a commit was made on the branch after the diff, and also when the work path's HEAD was detached
+    /// or on a branch a session made, where the parcel's branch is behind the recorded head. Performing the
+    /// step again as things stand would find the same head and pause the same way, so the lever offers two
+    /// ways that pass the check, true in each of those states: moving the parcel's branch to the recorded
+    /// head and checking it out in the flow run's work path with one git command, which leaves the branch
+    /// holding what the reviewers' diff was taken from and no commit the recorded head does not, then
+    /// resuming; or stopping the flow run, which removes its worktree but leaves the branch in the clone,
+    /// and starting a new one on the parcel, whose build step builds on the parcel's branch as that flow
+    /// run's worktree step checks it out before its gates, review diff, and reviews run on what the branch
     /// then holds.
     /// </summary>
     public static string ReviewedHeadMoved(string step, string workPath, string branch, string reviewed) =>
         $"Performing step '{step}' again as things stand would find the same head and pause the same way. "
-        + $"Either put {branch} back at {reviewed}, the head the review-diff step recorded, in the flow run's work path (git -C {workPath} reset --hard {reviewed}), which drops the later commits, then resume the flow run to perform step '{step}' again; "
-        + $"or stop the flow run and start a new one on the parcel, whose build step builds on the later commits before its gates, review diff, and reviews run on what {branch} then holds.";
+        + $"Either move {branch} to {reviewed}, the head the review-diff step recorded, and check it out in the flow run's work path (git -C {workPath} checkout -B {branch} {reviewed}), which leaves {branch} holding no commit that {reviewed} does not, then resume the flow run to perform step '{step}' again; "
+        + $"or stop the flow run and start a new one on the parcel, whose build step builds on {branch} as that flow run's worktree step checks it out, before its gates, review diff, and reviews run on what {branch} then holds.";
 
     /// <summary>
     /// Names the recovery from a push refused because a commit it would send tracks <c>.coanda</c>. Neither
