@@ -92,7 +92,11 @@ public sealed class FollowQueueTests
         await FlowRunDriver.MergedAsync(client, Project, parcelId, buildId);
         await AssertEachFollowerOnceAsync(client, parcelId, buildId);
         Assert.Equal("closed", (await client.GetAsync<ParcelView>($"/parcels/{parcelId}?project={Project}", None)).Stage);
-        Assert.Null(await QueueAsync(second.Services.GetRequiredService<IDocumentStore>(), parcelId));
+        FlowRunView also = await FlowRunDriver.FollowerAsync(client, Project, parcelId, buildId, AlsoAfterBuild.Name);
+        IDocumentStore store = second.Services.GetRequiredService<IDocumentStore>();
+        long alsoReleased = await ReleaseSequenceAsync(store, parcelId, also.Id);
+        await FlowRunDriver.UntilAsync(async () => await PositionAsync(store) >= alsoReleased, $"the trigger loop handles the release of flow run {also.Id}");
+        Assert.Null(await QueueAsync(store, parcelId));
 
         await second.StopAsync(None);
     }

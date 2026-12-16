@@ -94,7 +94,11 @@ public sealed class FollowFailureTests
                 decisions.Where(d => d.ParentFlowRunId == build.Id).Select(d => (d.Flow, d.Waits)));
         }
 
-        Assert.Null(await QueueAsync(daemon.Services.GetRequiredService<IDocumentStore>(), parcelId));
+        IDocumentStore store = daemon.Services.GetRequiredService<IDocumentStore>();
+        Guid alsoId = flowRuns.Single(f => f.FlowName == AlsoAfterBuild.Name).Id;
+        long alsoReleased = await ReleaseSequenceAsync(store, parcelId, alsoId);
+        await FlowRunDriver.UntilAsync(async () => await PositionAsync(store) >= alsoReleased, $"the trigger loop handles the release of flow run {alsoId}");
+        Assert.Null(await QueueAsync(store, parcelId));
 
         await daemon.StopAsync(None);
     }
@@ -156,7 +160,11 @@ public sealed class FollowFailureTests
         Assert.Equal(["build", AlsoAfterBuild.Name, Merge], flowRuns.OrderBy(f => f.StartedAt).Select(f => f.FlowName));
         Assert.All(flowRuns.Where(f => f.FlowName != "build"), f => Assert.Equal(buildId, f.ParentFlowRunId));
         Assert.Equal("closed", (await again.GetAsync<ParcelView>($"/parcels/{parcelId}?project={Project}", None)).Stage);
-        Assert.Null(await QueueAsync(second.Services.GetRequiredService<IDocumentStore>(), parcelId));
+        IDocumentStore secondStore = second.Services.GetRequiredService<IDocumentStore>();
+        Guid alsoId = flowRuns.Single(f => f.FlowName == AlsoAfterBuild.Name).Id;
+        long alsoReleased = await ReleaseSequenceAsync(secondStore, parcelId, alsoId);
+        await FlowRunDriver.UntilAsync(async () => await PositionAsync(secondStore) >= alsoReleased, $"the trigger loop handles the release of flow run {alsoId}");
+        Assert.Null(await QueueAsync(secondStore, parcelId));
 
         await second.StopAsync(None);
     }
