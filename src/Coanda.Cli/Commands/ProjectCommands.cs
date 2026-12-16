@@ -18,7 +18,7 @@ public class ProjectNameSettings : CommandSettings
 public sealed class ProjectAddSettings : ProjectNameSettings
 {
     [CommandOption("--repo <URL>")]
-    [Description("The remote of one of the project's repos, recorded exactly as given; repeat it for each repo. Each repo is named after its remote's last path segment, and two remotes naming the same repo are refused, as is a remote carrying credentials. Every repo's remote receives the project's whole ledger, so register repos together only when everyone who can read one of them may read all of it. Leaving it out registers the project with no repos, and a parcel of a project with no repos cannot be claimed.")]
+    [Description("The remote of one of the project's repos, recorded exactly as given; repeat it for each repo. Each repo is named after its remote's last path segment, and two remotes naming the same repo are refused, as are a remote carrying credentials and an http or https remote with an @ anywhere after its scheme, even one carrying no credentials. Every repo's remote receives the project's whole ledger, so register repos together only when everyone who can read one of them may read all of it. Leaving it out registers the project with no repos, and a parcel of a project with no repos cannot be claimed.")]
     public string[]? Repos { get; init; }
 
     [CommandOption("--setting <MODULE/NAME=VALUE>")]

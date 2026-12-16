@@ -6,8 +6,9 @@ namespace Coanda.Daemon.Api.Endpoints;
 /// <summary>
 /// Registers a project with one repo at each of <see cref="Remotes"/>, or with no repos when it is absent, null,
 /// or empty, and records <see cref="Settings"/>, each a replicated setting of a module the registration switches
-/// on, in the same save. An empty, blank, or null remote, one carrying credentials, and two remotes naming the
-/// same repo are refused (<see cref="ProjectDecider.Register"/>). Every setting is checked against its module's
+/// on, in the same save. An empty, blank, or null remote, one carrying credentials, an <c>http</c> or <c>https</c> remote with an
+/// <c>@</c> anywhere after its scheme even when it carries none (<see cref="RemoteCredentials.Carries"/>), and two
+/// remotes naming the same repo are refused (<see cref="ProjectDecider.Register"/>). Every setting is checked against its module's
 /// settings schema, and one that fails registers nothing.
 /// </summary>
 public sealed record ProjectAddRequest(string Name, IReadOnlyList<string>? Remotes = null, IReadOnlyList<ModuleSettingValue>? Settings = null);

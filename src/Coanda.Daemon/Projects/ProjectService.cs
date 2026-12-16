@@ -59,8 +59,9 @@ public sealed class ProjectService(
 
     /// <summary>
     /// Registers a project with one repo at each of <paramref name="remotes"/>, or with no repos when it is null or
-    /// empty (<see cref="ProjectDecider.Register"/>, which refuses a blank remote, one carrying credentials, and
-    /// two naming the same repo, each before anything is saved), switching on for it the modules
+    /// empty (<see cref="ProjectDecider.Register"/>, which refuses a blank remote, one carrying credentials, an
+    /// <c>http</c> or <c>https</c> remote with an <c>@</c> anywhere after its scheme even when it carries none
+    /// (<see cref="RemoteCredentials.Carries"/>), and two naming the same repo, each before anything is saved), switching on for it the modules
     /// the host names as the node's defaults (<see cref="DefaultModules"/>), and records
     /// <paramref name="settings"/>, each a replicated setting of one of those modules, in the same save.
     /// Each setting is decided against its module's settings schema and the switch-on this registration
