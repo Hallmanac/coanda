@@ -26,13 +26,14 @@ namespace Coanda.Modules.Software.Steps;
 /// <c>.coanda</c> would be refused the same way.
 /// When the latest recorded result of a review-diff visit in the dispatch's own flow run carries a
 /// <c>head</c> (<see cref="ReviewedHead"/>), and the commit the push would send is another one, nothing is
-/// pushed: the step pauses naming both heads, with a lever to put the branch back at the recorded head
-/// and resume, or to stop the flow run and start a new one. That check runs after the <c>.coanda</c>
-/// refusal and the worktree's changes, under the same hold of the clone as the push itself. It shows only
-/// that the commit pushed is the commit the review-diff step recorded as the head of its diff, not that the
-/// diff the reviewers read is that commit's change. A flow run with no recorded review-diff result, or
-/// whose latest one carries no head, as the one the review-diff step gives when it writes no diff does not,
-/// pushes, or is refused, exactly as it would be without the check.
+/// pushed: the step pauses naming both heads, with a lever to move the parcel's branch to the recorded
+/// head and check it out in the work path, then resume, or to stop the flow run and start a new one.
+/// That check runs after the <c>.coanda</c> refusal and the worktree's changes, under the same hold of
+/// the clone as the push itself. It shows only that the commit pushed is the commit the review-diff step
+/// recorded as the head of its diff, not that the diff the reviewers read is that commit's change. A flow
+/// run with no recorded review-diff result, or whose latest one carries no head, as the one the
+/// review-diff step gives when it writes no diff does not, pushes, or is refused, exactly as it would be
+/// without the check.
 /// </summary>
 public sealed class OpenPrStep(ProjectClones clones, GitHubToken tokens, Func<GitHubClient> github) : ISoftwareStep
 {

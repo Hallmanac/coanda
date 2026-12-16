@@ -42,10 +42,15 @@ first, so an honest run's latest review diff head is the head open-pr pushes, an
 it. The check shows only that the commit pushed is the commit the review-diff step recorded as the head of its
 diff, not that the diff the reviewers read is that commit's change. It compares two commit ids and observes
 nothing in between, so a commit made after the diff and then undone passes it, and it cannot tell whether git
-printed the right change under that head when the diff was written. The pause's lever offers two ways on:
-put the branch back at the recorded head in the work path and resume, which drops the later commits, or stop
-the flow run and start a new one, whose build step builds on the later commits before its gates, review
-diff, and reviews run on what the branch then holds.
+printed the right change under that head when the diff was written. The review-diff step records the work path's HEAD
+while the push sends the parcel's branch as the clone holds it, so the two also differ when a session detached
+HEAD, or made a branch of its own and switched to it, and committed there; the parcel's branch is then behind
+the recorded head. The pause's lever offers two ways on that hold in each of those states: move the parcel's
+branch to the recorded head and check it out in the work path with one git command (`git -C <work path>
+checkout -B <branch> <head>`), which leaves the branch holding no commit the recorded head does not, and
+resume; or stop the flow run and start a new one, whose build step builds on the parcel's branch as that flow
+run's worktree step checks it out, before its gates, review diff, and reviews run on what the branch then
+holds.
 
 ## The build flow's reviews
 
