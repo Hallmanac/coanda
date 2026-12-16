@@ -5,8 +5,9 @@ public static class TestPatience
 {
     /// <summary>
     /// The bound for the test-side waits on daemon and flow-run work that used to wait a fixed 15
-    /// seconds, so a wait whose condition never holds still fails, only later. Waits that had some
-    /// other bound, such as 30 seconds, keep it, even though it is now shorter than this one.
+    /// seconds, so a wait whose condition never holds still fails, only later. The waits in
+    /// DaemonStartTests and WatchedChecksTests, which had bounds of their own, use it too. Other waits
+    /// that had some other bound, such as 30 seconds, keep it, even though it is shorter than this one.
     /// </summary>
     /// <remarks>
     /// It is far longer than the work takes on an idle machine because xUnit runs test classes in
