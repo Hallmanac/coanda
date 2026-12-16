@@ -25,7 +25,7 @@ public sealed class ParcelBindingTests
     }
 
     [Fact]
-    public async Task On_a_fresh_node_home_the_daemon_resolves_both_shipped_types_at_the_versions_carrying_their_bindings()
+    public async Task On_a_fresh_node_home_the_daemon_resolves_the_shipped_task_and_idea_types_at_the_versions_carrying_their_bindings()
     {
         using var temp = new TemporaryHome();
         await using RunningDaemon daemon = await Daemons.StartOnNewHomeAsync(temp.Home, new DaemonOptions(), new SoftwareHosting { ModulePath = SoftwareModules.Shipped }, None);
