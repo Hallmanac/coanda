@@ -211,9 +211,11 @@ whether or not the project has repos), and its parcels cannot be claimed, becaus
 carried it (section 14.9). In phase 3 the ledger home has one kind, the project's own repos, and no setting names
 it, and none will name the relay, whose address is node configuration and never a replicated setting
 (the message lane, below), and which never carries a chain that has no git carrier, so a project with no
-repos keeps its team chain on the node once the relay is built too. Because every node can regenerate its segments for any destination from its own
-table, a hosting repo is a mailbox, not an archive: a move command pushes to the new home, writes
-the new location, and leaves a forwarding ref in the old one. Runbook rule: move before you
+repos keeps its team chain on the node once the relay is built too. Because every node holds its own
+lines in its own table and writes them from there to every repo the project registers, a hosting repo is
+a mailbox, not an archive. A move command that pushes to a new home, writes the new location, and leaves a
+forwarding ref in the old one is designed and not built: section 15's fold-in list places the ledger move
+and the forwarding ref after the first version. Runbook rule, once that command is built: move before you
 archive.
 
 Trust lives on the event, not the carrier. Each exported event carries origin, sequence, the hash
@@ -3105,10 +3107,12 @@ project-wide events (membership, definitions, settings, and the events of parcel
 tag field, decisions among them) plus the events whose tag names that repo. A node pushes to and
 imports from every repo it holds; import is idempotent on origin plus sequence, so an event that
 arrives through two repos is stored once. An archived or removed repo loses nothing project-wide,
-and a node regenerates that repo's own events to any destination from its own table: move before you
-archive. The tag on an event holds repo names, read at export from the field the parcel's type
-declares as its tag field (the software module's task type marks its module-owned `repos` field); a
-parcel with no value in it, and every event of no parcel, is project-wide. A retag is a field set on
+since every node holds its own lines in its own table and writes them from there to every repo the
+project registers. Writing them to a home the project does not register is the ledger move of section 6,
+designed and not built; once it is built, move before you archive. The tag on an event holds repo
+names, read at export from the field the parcel's type declares as its tag field (the software
+module's task type marks its module-owned `repos` field); a parcel with no value in it, and every event
+of no parcel, is project-wide. A retag is a field set on
 the tag field, not an event of its own, and carries the union of the old and the new repos. Every repo
 of a project carries the whole chain, tags included, until multi-repo push filters by tag, which is
 designed and not built.
