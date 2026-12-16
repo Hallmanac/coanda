@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Text.Json;
 using Coanda.Core;
 using Coanda.Core.Registry;
@@ -9,6 +8,7 @@ using Coanda.Sdk.Commands;
 using Coanda.Sdk.Repositories;
 using Coanda.Tests.Daemon;
 using Coanda.Tests.Daemon.FlowRuns;
+using Coanda.Tests.Sdk.Repositories;
 
 namespace Coanda.Tests.Modules.Software.Steps;
 
@@ -327,9 +327,9 @@ public sealed class ReviewDiffStepTests : IAsyncLifetime
 
         // The clone, which holds no grafts file, gets a commit-graph whose entry for the head names the older commit as its first parent.
         Assert.False(File.Exists(Path.Combine(clone, "info", "grafts")));
-        IReadOnlyDictionary<string, string> reading = CommitGraphReadingVariables();
+        IReadOnlyDictionary<string, string> reading = RealGit.EnvironmentWithout("core.commitGraph");
         await GitWithAsync(reading, clone, "commit-graph", "write", "--reachable");
-        ForgeFirstParent(Path.Combine(clone, "objects", "info", "commit-graph"), head, older);
+        RealGit.ForgeFirstParent(Path.Combine(clone, "objects", "info", "commit-graph"), head, older);
 
         // git run with every shipped guard but the commit-graph setting finds the older commit as the merge base
         Assert.Equal(older, await GitWithAsync(reading, clone, "merge-base", head, cut));
@@ -410,74 +410,6 @@ public sealed class ReviewDiffStepTests : IAsyncLifetime
                 .ToDictionary(StringComparer.Ordinal),
             directory,
             arguments);
-
-    /// <summary>
-    /// <see cref="Git.Environment"/> with only the <c>core.commitGraph</c> setting left out and <c>GIT_CONFIG_COUNT</c>
-    /// counting what is left, so git writes and reads a commit-graph while every other shipped guard stays in place.
-    /// </summary>
-    private static Dictionary<string, string> CommitGraphReadingVariables()
-    {
-        Dictionary<string, string> variables = Git.Environment
-            .Where(v => !v.Key.StartsWith("GIT_CONFIG_", StringComparison.Ordinal))
-            .ToDictionary(StringComparer.Ordinal);
-        (string Key, string Value)[] settings = [.. Git.Settings.Where(s => s.Key != "core.commitGraph")];
-        Assert.Equal(Git.Settings.Count - 1, settings.Length);
-        for (int i = 0; i < settings.Length; i++)
-        {
-            variables[$"GIT_CONFIG_KEY_{i}"] = settings[i].Key;
-            variables[$"GIT_CONFIG_VALUE_{i}"] = settings[i].Value;
-        }
-
-        variables["GIT_CONFIG_COUNT"] = settings.Length.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        return variables;
-    }
-
-    /// <summary>
-    /// Rewrites the entry for <paramref name="commit"/> in the commit-graph file at <paramref name="path"/> so that its
-    /// first parent is <paramref name="parent"/>: it finds both in the object id lookup chunk, through the chunk table
-    /// and the fanout's commit count, and writes the parent's position over the first-parent position in the commit's
-    /// entry in the commit data chunk, as git's commit-graph format lays them out. Git does not check the file's checksum when it reads it.
-    /// </summary>
-    private static void ForgeFirstParent(string path, string commit, string parent)
-    {
-        Assert.True(File.Exists(path), $"git wrote no commit-graph at {path}.");
-        byte[] graph = File.ReadAllBytes(path);
-        Assert.Equal("CGPH"u8.ToArray(), graph[..4]);
-        int hashLength = graph[5] switch
-        {
-            1 => 20,
-            2 => 32,
-            byte other => throw new InvalidOperationException($"The commit-graph names hash version {other}."),
-        };
-
-        long fanout = -1;
-        long lookup = -1;
-        long data = -1;
-        for (int chunk = 0; chunk < graph[6]; chunk++)
-        {
-            int entry = 8 + (chunk * 12);
-            uint id = BinaryPrimitives.ReadUInt32BigEndian(graph.AsSpan(entry));
-            long offset = (long)BinaryPrimitives.ReadUInt64BigEndian(graph.AsSpan(entry + 4));
-            (fanout, lookup, data) = id switch
-            {
-                0x4F494446 => (offset, lookup, data), // OIDF
-                0x4F49444C => (fanout, offset, data), // OIDL
-                0x43444154 => (fanout, lookup, offset), // CDAT
-                _ => (fanout, lookup, data),
-            };
-        }
-
-        Assert.True(fanout >= 0 && lookup >= 0 && data >= 0, "The commit-graph lacks its fanout, object id lookup, or commit data chunk.");
-        int count = (int)BinaryPrimitives.ReadUInt32BigEndian(graph.AsSpan((int)fanout + (255 * 4)));
-        int Position(string id) => Enumerable.Range(0, count)
-            .Single(i => Convert.ToHexStringLower(graph, (int)lookup + (i * hashLength), hashLength) == id);
-        int at = (int)data + (Position(commit) * (hashLength + 16)) + hashLength;
-        BinaryPrimitives.WriteUInt32BigEndian(graph.AsSpan(at), (uint)Position(parent));
-
-        // git writes the file read-only
-        File.SetAttributes(path, File.GetAttributes(path) & ~FileAttributes.ReadOnly);
-        File.WriteAllBytes(path, graph);
-    }
 
     /// <summary>Runs git in <paramref name="directory"/> with exactly <paramref name="variables"/> and returns its trimmed output; a failure fails the test.</summary>
     private static async Task<string> GitWithAsync(IReadOnlyDictionary<string, string> variables, string directory, params string[] arguments)
