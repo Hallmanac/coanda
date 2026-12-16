@@ -460,25 +460,45 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
     /// commands it runs runs a hook or a configured clean, smudge, or process filter
     /// (<see cref="UnhookedEnvironment"/>, <see cref="UnfilteredEnvironmentAsync"/>). A clone that is
     /// missing or is not a repository refuses the checkout and makes nothing (<see cref="UnusableAsync"/>).
-    /// A work path that already holds the checkout, detached and fully written, is answered with its
-    /// commit as it stands, without fetching. One holding a worktree on a branch is refused and left as it
-    /// is, since this method made no such worktree. Any other entry at the work path, a stale one or one
-    /// whose making was interrupted, is removed first, and the checkout is made as on a first run.
+    /// A work path holding a worktree on a branch is refused and left as it is, since this method made no
+    /// such worktree. When <paramref name="refresh"/> is false, as for a step's first visit in a flow run, a
+    /// work path that already holds the checkout, detached and fully written, is answered with its commit as
+    /// it stands, without fetching, so a performance again of that visit neither moves the checkout nor
+    /// pauses on an unreachable remote; any other entry at the work path, a stale one or one whose making
+    /// was interrupted, is removed first, and the checkout is made as on a first run. When
+    /// <paramref name="refresh"/> is true, as for a later visit, the primary branch is always fetched and
+    /// no checkout already at the work path is ever answered without fetching: whatever entry stands
+    /// there is removed only once the fetched commit has passed the <c>.coanda</c> check, and the
+    /// checkout is made again at that commit, so it holds exactly the fetched commit's files. Before
+    /// that, a worktree at the work path that another clone of the project lists, as the clone of a repo
+    /// the task named before a person changed its repos field, is removed from that clone
+    /// (<see cref="ReleaseFromOtherClonesAsync"/>).
     /// </summary>
     /// <remarks>
     /// The primary branch is fetched by an explicit refspec into the clone's remote-tracking ref for it,
     /// whatever refspec the clone's configuration holds, and a fetch that fails refuses the checkout
     /// quoting git, with any URL's user information removed. A commit that tracks <c>.coanda</c> in any
     /// letter case, or files under it, is refused naming the paths, as <see cref="CheckOutAsync"/>
-    /// refuses one. The worktree is added with no files and locked as <see cref="PopulatingReason"/>,
-    /// its files are written from the commit by <c>git read-tree</c>, and it is unlocked only once they
-    /// all are, so a daemon stop at any point leaves either the whole checkout or an entry the next
-    /// performance removes. A failing git command other than the fetch throws
-    /// <see cref="GitCommandException"/>. Every command runs in the clone's one turn at git.
+    /// refuses one, before any of its files is written; a refresh refused this way, or by its fetch,
+    /// leaves the earlier checkout where it stands, and the step's pause keeps any agent from reading it.
+    /// The worktree is added with no files and locked as <see cref="PopulatingReason"/>, its files are
+    /// written from the commit by <c>git read-tree</c>, and it is unlocked only once they all are, so a
+    /// daemon stop at any point leaves the earlier checkout, part of its directory with or without the entry
+    /// for it, no entry, the whole checkout, or an entry the next performance removes, and a performance
+    /// again of a refresh removes whatever is left at the work path and answers a whole checkout of the
+    /// commit it fetched.
+    /// A failing git command other than the fetch throws <see cref="GitCommandException"/>. Every command
+    /// runs in the clone's one turn at git, and another clone's commands in that clone's turn, never
+    /// while this clone's is held.
     /// </remarks>
-    public async Task<ReadOnlyCheckout> CheckOutPrimaryAsync(RepoTarget project, string workPath, CancellationToken cancellationToken)
+    public async Task<ReadOnlyCheckout> CheckOutPrimaryAsync(RepoTarget project, string workPath, bool refresh, CancellationToken cancellationToken)
     {
         string clone = ClonePathOf(project);
+        if (refresh && await ReleaseFromOtherClonesAsync(project, clone, workPath, cancellationToken) is { } elsewhere)
+        {
+            return new ReadOnlyCheckout.Refused(elsewhere);
+        }
+
         using Held held = await LockAsync(clone, cancellationToken);
         if (await UnusableAsync(project, cancellationToken) is { } unusable)
         {
@@ -490,12 +510,12 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
         ListedWorktree? here = (await ListAsync(clone, cancellationToken)).FirstOrDefault(w => !w.Bare && RealPath.Same(w.Path, workPath));
         switch (here)
         {
-            case { Stale: false, Locked: null, Branch: null, Head: { } checkedOut }:
-                return new ReadOnlyCheckout.Ready(checkedOut);
             case { Stale: false, Branch: { } branch }:
                 return new ReadOnlyCheckout.Refused(
                     $"The work path {workPath} already holds a worktree of the node's clone of project '{project.Project}' on {branch}, which is no read-only checkout, so none is made there.");
-            case not null:
+            case { Stale: false, Locked: null, Head: { } checkedOut } when !refresh:
+                return new ReadOnlyCheckout.Ready(checkedOut);
+            case not null when !refresh:
                 await RemoveEntryAsync(clone, here, cancellationToken);
                 break;
         }
@@ -516,8 +536,59 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
             return new ReadOnlyCheckout.Refused(tracksCoanda);
         }
 
+        if (refresh)
+        {
+            if (here is not null)
+            {
+                await RemoveEntryAsync(clone, here, unhooked, cancellationToken);
+            }
+
+            // A stop during an earlier performance's removal can leave part of the checkout's directory with no
+            // entry, or with one git lists as prunable, which a prune leaves standing; git adds no worktree there.
+            if (Directory.Exists(workPath))
+            {
+                Directory.Delete(workPath, recursive: true);
+            }
+        }
+
         await WriteCheckoutAsync(clone, workPath, tip, unhooked, [], cancellationToken);
         return new ReadOnlyCheckout.Ready(tip);
+    }
+
+    /// <summary>
+    /// Removes the worktree at <paramref name="workPath"/>, and only there, from every clone of
+    /// <paramref name="project"/>'s project but <paramref name="clone"/>, each in that clone's own turn at git
+    /// with no hook run, so a checkout made from another repo's clone, before a person changed the task's
+    /// repos field, does not keep this clone's worktree from being added there. A clone git does not
+    /// recognize as a repository lists no worktree and is passed over. Returns why nothing is made when another
+    /// clone lists a worktree on a branch there, which is no read-only checkout and is left as it is, or null.
+    /// </summary>
+    private async Task<string?> ReleaseFromOtherClonesAsync(RepoTarget project, string clone, string workPath, CancellationToken cancellationToken)
+    {
+        foreach (string other in ClonesOf(project.Project).Where(c => !RealPath.Same(c, clone)))
+        {
+            using Held held = await LockAsync(other, cancellationToken);
+            IReadOnlyDictionary<string, string> unhooked = UnhookedEnvironment(other);
+            if (!(await git.TryRunAsync(Git.Against(other, "rev-parse", "--is-bare-repository") with { Environment = unhooked }, cancellationToken)).Succeeded)
+            {
+                continue;
+            }
+
+            ListedWorktree? there = (await ListAsync(other, unhooked, cancellationToken)).FirstOrDefault(w => !w.Bare && RealPath.Same(w.Path, workPath));
+            switch (there)
+            {
+                case { Stale: false, Branch: { } branch }:
+                    return $"The work path {workPath} already holds a worktree of the node's clone at {other} on {branch}, which is no read-only checkout, so none is made there.";
+                case not null:
+                    await RemoveEntryAsync(other, there, unhooked, cancellationToken);
+                    logger.LogInformation(
+                        "Removed the read-only checkout at {Path} that the clone at {Other} listed, so the clone of repo '{Repo}' of project '{Project}' can check its primary branch out there.",
+                        workPath, other, project.Repo, project.Project);
+                    break;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

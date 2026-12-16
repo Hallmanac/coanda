@@ -18,6 +18,17 @@ namespace Coanda.Modules.Software.Steps;
 /// same way, and the step answers done with the <c>heads</c>, each repo's commit by its name, only once
 /// every repo is checked out. Such a parcel in a project with no repos has nothing to check out, so the
 /// step answers done with a <c>reason</c> and makes no checkout.
+/// <para>
+/// The step's first visit in a flow run, on its first performance and on every performance again, answers a
+/// checkout already complete at the work path with its commit as it stands, without fetching, so a step
+/// dispatched again is safe and an unreachable remote does not pause a checkout already made. A later visit
+/// of the step in the same flow run (a dispatch whose visit is greater than 1, as the refine flow's recheck
+/// makes) fetches the primary branch on every performance, its first and every one again, and never answers a
+/// checkout already at the work path without fetching: once the fetched commit has passed the checks below,
+/// the checkout standing there is removed and made again at that commit, so a recheck reads the primary
+/// branch as it stands when the recheck runs. A later visit for a task whose repos field a person changed
+/// during a pause first removes the work path's worktree from the clone of the repo the field named before.
+/// </para>
 /// </summary>
 /// <remarks>
 /// "Read-only" names what a checkout lacks; the files are writable, and the agent's tool list is what
@@ -27,7 +38,8 @@ namespace Coanda.Modules.Software.Steps;
 /// primary branch that fails, a commit tracking <c>.coanda</c> in any letter case or files under it, a work
 /// path holding a worktree on a branch, no clone at the clone's path, or something there that is no
 /// repository), pauses with the perform-again lever; with several repos the pause names the repo, a
-/// performance again keeps each checkout already complete, and no primary branch known for a repo pauses
+/// performance again of a first visit keeps each checkout already complete (one of a later visit makes each
+/// again at the commit it fetches), and no primary branch known for a repo pauses
 /// with the primary-branch setting's lever. A repo whose name cannot be a folder of the work path (one that
 /// is not a plain directory name, begins with a dot, or equals another repo's name when letter case is
 /// ignored) pauses before any git command runs, with a lever that stops the flow run, since a repo's name
@@ -63,7 +75,7 @@ public sealed class CheckoutStep(ProjectClones clones) : ISoftwareStep
             return pause;
         }
 
-        ReadOnlyCheckout checkout = await clones.CheckOutPrimaryAsync(target, context.Request.WorkPath, cancellationToken);
+        ReadOnlyCheckout checkout = await clones.CheckOutPrimaryAsync(target, context.Request.WorkPath, Refreshes(context), cancellationToken);
         return checkout switch
         {
             ReadOnlyCheckout.Ready ready => Results.DoneWith(Name, ("head", ready.Head)),
@@ -71,6 +83,14 @@ public sealed class CheckoutStep(ProjectClones clones) : ISoftwareStep
             _ => throw new InvalidOperationException($"A checkout ended in a way the checkout step does not know: {checkout.GetType().Name}."),
         };
     }
+
+    /// <summary>
+    /// Whether the dispatch is of a later visit of the step in its flow run, which fetches the primary branch
+    /// and makes each checkout again at the fetched commit, rather than its first visit, which keeps a
+    /// checkout already complete. The visit is the same for every performance of one visit, a performance
+    /// again included, and grows only when the flow run enters the step again, as the refine flow's recheck does.
+    /// </summary>
+    private static bool Refreshes(StepContext context) => context.Request.Visit > 1;
 
     /// <summary>
     /// Checks every repo of <paramref name="project"/> out into the folder of the work path named after
@@ -92,7 +112,7 @@ public sealed class CheckoutStep(ProjectClones clones) : ISoftwareStep
                 return pause;
             }
 
-            ReadOnlyCheckout checkout = await clones.CheckOutPrimaryAsync(target, Path.Combine(context.Request.WorkPath, repo.Name), cancellationToken);
+            ReadOnlyCheckout checkout = await clones.CheckOutPrimaryAsync(target, Path.Combine(context.Request.WorkPath, repo.Name), Refreshes(context), cancellationToken);
             switch (checkout)
             {
                 case ReadOnlyCheckout.Ready ready:
