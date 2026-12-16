@@ -20,8 +20,10 @@ internal static class ModuleComposition
     public static readonly TimeSpan DefaultGatesCommandLimit = TimeSpan.FromMinutes(60);
 
     /// <summary>
-    /// The name the record module is hosted as, which ships the decision and lesson parcel types and no
-    /// code: the name its <c>module.json</c> gives it, and the name a project switches it on by.
+    /// The name the record module is hosted as, which ships the decision and lesson parcel types and the distill
+    /// definitions (the distillation parcel type, the distill flow and agent, and the distill-on-build-end trigger,
+    /// which creates at most 4 distillations an hour in a project), and no code: the name its <c>module.json</c>
+    /// gives it, and the name a project switches it on by.
     /// </summary>
     public const string RecordModule = "record";
 

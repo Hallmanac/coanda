@@ -37,11 +37,12 @@ record fills with the id and date it had there.
 
 ## Distilling lessons from a build
 
-While the module is on for a project, a distill flow run starts by itself at the end of every build flow run on
-a task. The `distill-on-build-end` trigger creates a `distillation` parcel titled with the task's title, derived
-from the task and from that build flow run, and starts the `distill` flow on it. The flow's one agent step reads
-the task's fields and the build flow run's latest recording of each step through the origin source, and answers
-either with up to five proposed lessons or with none. Proposing none ends the flow run with the outcome
+While the module is on for a project, a distill flow run starts by itself at the end of a build flow run on a
+task, as often as the trigger's cap allows. The `distill-on-build-end` trigger creates a `distillation`
+parcel titled with the task's title, derived from the task and from that build flow run, and starts the
+`distill` flow on it. The flow's one agent step reads the task's fields and the build flow run's latest
+recording of each step through the origin source, and answers either with up to five proposed lessons or
+with none. Proposing none ends the flow run with the outcome
 `nothing-to-distill`. A proposal pauses it for a person, whose `pursue` records each proposed lesson as a
 `lesson` parcel at `recorded`, derived from the distillation, and whose `stop` records none. Every end closes the
 distillation as `distilled`; a person who declines answers `stop`, since stopping the flow run with
@@ -49,7 +50,8 @@ distillation as `distilled`; a person who declines answers `stop`, since stoppin
 
 Each distill flow run spends one agent session, on the model and effort the software module's `fix` agent
 names. The trigger creates at most 4 distillations an hour in a project; a build flow run that ends past that cap
-is not distilled, then or later. The flow's budget caps each flow run at 2 US dollars and 2 agent spawns. A task
+is not distilled, then or later. The flow's budget caps each flow run at 2 US dollars and 2 agent spawns, so the
+trigger's daily ceiling in a project is about 96 distill flow runs and about 192 dollars. A task
 whose build flow run ends again after rework is distilled again, and that is wanted: rework is where a lesson
 usually is. Switching the module off for the project stops it, since a module's trigger fires only in a project
 the module is on for; there is no separate setting that turns distillation off while the module stays on.
