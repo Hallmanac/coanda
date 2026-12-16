@@ -28,90 +28,21 @@ public sealed class ModuleImportTests
 {
     private static readonly CancellationToken None = CancellationToken.None;
 
-    /// <summary>
-    /// The refine agent's hash since its answer was bounded as the challenger's is (the hash it first shipped
-    /// with is pinned in <see cref="Coanda.Tests.Core.SoftwareAgentsTests"/>).
-    /// </summary>
-    public const string RefineHash = "19cd15945ec16dfe";
-
-    /// <summary>
-    /// The challenger's hash since its rules said what a context the cap cut asks of it (the hash it first
-    /// shipped with is pinned in <see cref="Coanda.Tests.Core.SoftwareAgentsTests"/>).
-    /// </summary>
-    public const string ChallengerHash = "553f3d84694d6a76";
-
-    /// <summary>
-    /// Each definition the software module brings, with the content hash its C# definition had on main at
-    /// e86428f, but for the task type, which has since gained the repos field the module owns and marked
-    /// it as the type's tag field, and bound the refine flow at refine, the five agents, which have since come to carry their answer
-    /// schema as content, and whose two reviewers have since been told to read the review diff (the
-    /// hashes they had before are pinned in <see cref="Coanda.Tests.Core.SoftwareAgentsTests"/>), the
-    /// build flow, which has since gained its review diff step, come to run its two reviews as one group step, and added a security reviewer to that group, the merge flow, which has since come to
-    /// hold for a person's merge answer before its gated merge (the hashes they had before are pinned in
-    /// <see cref="Coanda.Tests.Core.SoftwareFlowsTests"/>), and the three discovery definitions, which have
-    /// since come to derive tasks: the idea type declares the task type in its derive list, the discovery
-    /// flow's derive-parcels step names the step it derives from and waits behind a gate where a person
-    /// answers pursue or stop, and whose carry-forward and stop transitions name the outcomes
-    /// carried-forward and stopped, so its three endings record three outcomes, and which now checks the primary branch out read-only before its agent step, and the discovery agent, which is now confined, holds only the read and search tools, and is told of the checkout it reads, and whose answer lists the parcels it derives, each with the objective, criteria, and non-goals of its task, and whose discover step, like the build flow's build, conformance-review, and fix steps, reads the project's decisions and lessons, which the personas of the agents those steps run are told how to read, and whose gate's lever says a pursue starts a refine flow run on each derived task (the hashes
-    /// they had before are pinned in
-    /// <see cref="Coanda.Tests.Core.ParcelTypeFieldTests"/>, <see cref="Coanda.Tests.Core.SoftwareFlowsTests"/>,
-    /// and <see cref="Coanda.Tests.Core.SoftwareAgentsTests"/>). The rebase flow, which main did not
-    /// have, carries the hash it first shipped with, and so do the trigger on a moved base that starts it, the
-    /// window, the recipe a project's window is launched from, and the
-    /// courier: the window delivery type, the courier flow, and the trigger on attention that starts it. So do
-    /// the review type and the confined reviewer-assigned agent, the trigger on a review request that starts review-on-assignment,
-    /// and the confined reviewer-security agent, and the review-on-assignment flow carries the hash it
-    /// has had since it came to run the pull request diff step before that agent on a review parcel, and the refine
-    /// flow the hash it has had since it came to challenge a ready task and pause for a person (the hashes they had
-    /// before are pinned in <see cref="Coanda.Tests.Core.SoftwareFlowsTests"/>). The refine agent and the challenger
-    /// carry <see cref="RefineHash"/> and <see cref="ChallengerHash"/>.
-    /// </summary>
-    public static TheoryData<DefinitionKind, string, string> HashesOnMain() => new()
+    /// <summary>Each definition the software module ships, with its current hash from <see cref="ShippedDefinitionHashes"/>.</summary>
+    public static TheoryData<DefinitionKind, string, string> SoftwareHashes()
     {
-        { DefinitionKind.ParcelType, "idea", "ba8ba31be0a921be" },
-        { DefinitionKind.ParcelType, "review", "be27e48b6741c3c1" },
-        { DefinitionKind.ParcelType, "task", "49dcf001fe68dc79" },
-        { DefinitionKind.ParcelType, "window-delivery", "d12a452ded141b5b" },
-        { DefinitionKind.Flow, "build", "c6dd9bb5e57de3cd" },
-        { DefinitionKind.Flow, "merge", "daf95e36659622d6" },
-        { DefinitionKind.Flow, "rebase", "fcea4a4c035a0144" },
-        { DefinitionKind.Flow, "discovery", "4be87533509f5488" },
-        { DefinitionKind.Flow, "review-on-assignment", "632359b350bf4f4e" },
-        { DefinitionKind.Flow, "refine", Coanda.Tests.Core.SoftwareFlowsTests.RefineHash },
-        { DefinitionKind.Flow, "courier", "f2c6797c8d7b1dcb" },
-        { DefinitionKind.Agent, "build", "c90aa95f4f6553cc" },
-        { DefinitionKind.Agent, "reviewer-adversarial", "282d8d44b1c51255" },
-        { DefinitionKind.Agent, "reviewer-conformance", "71a385135f95cdac" },
-        { DefinitionKind.Agent, "reviewer-security", "f97e5a9d455e1ba5" },
-        { DefinitionKind.Agent, "fix", "0baad9fa364f3d0a" },
-        { DefinitionKind.Agent, "discovery", "d49367b45706d281" },
-        { DefinitionKind.Agent, "refine", RefineHash },
-        { DefinitionKind.Agent, "reviewer-assigned", "fd3f81be2003cf3e" },
-        { DefinitionKind.Agent, "challenger", ChallengerHash },
-        { DefinitionKind.Agent, "window", "62ca336e1191acaa" },
-        { DefinitionKind.Trigger, "rebase-on-base-moved", "a206f63bacc89ce3" },
-        { DefinitionKind.Trigger, "courier-on-attention", "68ccd14739654178" },
-        { DefinitionKind.Trigger, "review-on-review-requested", "1a4b1b0e246b2858" },
-    };
+        TheoryData<DefinitionKind, string, string> rows = [];
+        foreach (ShippedDefinitionHashes.Entry entry in ShippedDefinitionHashes.OfModule(SoftwareDefinitions.Manifest.Name))
+        {
+            rows.Add(entry.Kind, entry.Name, entry.Hash);
+        }
 
-    /// <summary>The definitions the record module brings, with the content hashes they first shipped with.</summary>
-    public static TheoryData<DefinitionKind, string, string> RecordHashes() => new()
-    {
-        { DefinitionKind.ParcelType, "decision", "a39649b5102b7b29" },
-        { DefinitionKind.ParcelType, "lesson", "c61c50dacf582721" },
-        { DefinitionKind.ParcelType, "distillation", "05a1997cc1bc44d1" },
-        { DefinitionKind.Flow, "distill", "95dbe3d50829251d" },
-        { DefinitionKind.Agent, "distill", "11026ccf1be354b0" },
-        { DefinitionKind.Trigger, "distill-on-build-end", "2da831d671071398" },
-    };
+        return rows;
+    }
 
-    public static TheoryData<DefinitionKind, string, string> EvalsHashes() => new()
-    {
-        { DefinitionKind.ParcelType, "evaluation", "6c135858807159b8" },
-        { DefinitionKind.Flow, "judge", "c10bad5b8ed7ff96" },
-        { DefinitionKind.Agent, "judge", "79ea31495e252f86" },
-        { DefinitionKind.Trigger, "judge-on-end", "ccd804385279a3d1" },
-    };
+    /// <summary>The kind, name, and current hash of each definition the module named <paramref name="module"/> ships.</summary>
+    private static IEnumerable<(DefinitionKind, string, string)> Shipped(string module) =>
+        ShippedDefinitionHashes.OfModule(module).Select(e => (e.Kind, e.Name, e.Hash));
 
     private static async Task StartAndStopAsync(NodeHome home, DaemonOptions? options = null) =>
         await StartAndStopAsync(home, options ?? new DaemonOptions(), new SoftwareHosting { ModulePath = SoftwareModules.Shipped });
@@ -149,8 +80,8 @@ public sealed class ModuleImportTests
     private static ParcelType Article(params FieldDeclaration[] fields) => SoftwareTypes.UnownedTask with { Name = "article", FlowBindings = [], Fields = [.. SoftwareTypes.UnownedTask.Fields, .. fields] };
 
     [Theory]
-    [MemberData(nameof(HashesOnMain))]
-    public async Task Each_imported_definition_carries_the_hash_its_csharp_definition_had_on_main_or_the_task_has_now(DefinitionKind kind, string name, string hash)
+    [MemberData(nameof(SoftwareHashes))]
+    public async Task Each_imported_software_definition_carries_its_shipped_hash_in_module_scope_as_its_first_published_version(DefinitionKind kind, string name, string hash)
     {
         using var temp = new TemporaryHome();
         await StartAndStopAsync(temp.Home);
@@ -164,25 +95,25 @@ public sealed class ModuleImportTests
     }
 
     [Fact]
-    public async Task The_software_module_brings_exactly_the_twenty_four_definitions_the_record_module_its_six_the_evals_module_its_four_and_nothing_else_is_imported()
+    public async Task The_software_record_and_evals_modules_bring_exactly_the_definitions_they_ship_at_their_shipped_hashes_and_nothing_else_is_imported()
     {
         using var temp = new TemporaryHome();
         await StartAndStopAsync(temp.Home);
 
         List<Definition> held = await InNodeAsync(temp.Home);
         Assert.Equivalent(
-            HashesOnMain().Select(row => ((DefinitionKind)row[0], (string)row[1], (string)row[2])),
+            Shipped(SoftwareDefinitions.Manifest.Name),
             held.Where(d => d.Module == SoftwareDefinitions.Manifest.Name).Select(d => (d.Kind, d.Name, d.ContentHash)),
             strict: true);
         Assert.Equivalent(
-            RecordHashes().Select(row => ((DefinitionKind)row[0], (string)row[1], (string)row[2])),
+            Shipped(RecordDefinitions.Manifest.Name),
             held.Where(d => d.Module == RecordDefinitions.Manifest.Name).Select(d => (d.Kind, d.Name, d.ContentHash)),
             strict: true);
         Assert.Equivalent(
-            EvalsHashes().Select(row => ((DefinitionKind)row[0], (string)row[1], (string)row[2])),
+            Shipped(EvalsDefinitions.Manifest.Name),
             held.Where(d => d.Module == EvalsDefinitions.Manifest.Name).Select(d => (d.Kind, d.Name, d.ContentHash)),
             strict: true);
-        Assert.Equal(HashesOnMain().Count + RecordHashes().Count + EvalsHashes().Count, held.Count);
+        Assert.Equal(ShippedDefinitionHashes.All.Count, held.Count);
         Assert.All(
             held.Where(d => d.Module == RecordDefinitions.Manifest.Name),
             d => Assert.Equal((DefinitionScope.Module, DefinitionStatus.Published, 1, RecordDefinitions.Manifest.Version), (d.Scope, d.Status, d.VersionNumber, d.ModuleVersion)));
@@ -234,7 +165,7 @@ public sealed class ModuleImportTests
         await StartAndStopAsync(temp.Home, options);
 
         List<Definition> held = await InNodeAsync(temp.Home);
-        Assert.Equal(HashesOnMain().Count + RecordHashes().Count + EvalsHashes().Count + 1, held.Count);
+        Assert.Equal(ShippedDefinitionHashes.All.Count + 1, held.Count);
         Definition next = Assert.Single(held, d => d.Name == "review-on-assignment" && d.VersionNumber == 2);
         Assert.Equal((SoftwareFlows.ReviewOnAssignment with { Budget = 4m }).Hash, next.ContentHash);
         Assert.Equal(("software", SoftwareDefinitions.Manifest.Version), (next.Module, next.ModuleVersion));
@@ -261,7 +192,7 @@ public sealed class ModuleImportTests
         await StartAndStopAsync(temp.Home, options);
 
         List<Definition> held = await InNodeAsync(temp.Home);
-        Assert.Equal(HashesOnMain().Count + RecordHashes().Count + EvalsHashes().Count + 1, held.Count);
+        Assert.Equal(ShippedDefinitionHashes.All.Count + 1, held.Count);
         Assert.DoesNotContain(held, d => d.Name == "review-on-assignment" && d.VersionNumber == 3);
         await using IDocumentStore store = StoreConfiguration.Open(temp.Home.DatabasePath);
         await RegisteredProjects.AddAsync(store, "alpha", None);
@@ -395,7 +326,7 @@ public sealed class ModuleImportTests
         List<Definition> held = await InNodeAsync(temp.Home);
         Definition article = Assert.Single(held, d => d.Module == "cms");
         Assert.Equal(("article", 1, "1.0.0", DefinitionScope.Module), (article.Name, article.VersionNumber, article.ModuleVersion, article.Scope));
-        Assert.Equal(HashesOnMain().Count + RecordHashes().Count + EvalsHashes().Count + 1, held.Count);
+        Assert.Equal(ShippedDefinitionHashes.All.Count + 1, held.Count);
     }
 
     [Fact]
@@ -426,7 +357,7 @@ public sealed class ModuleImportTests
         Assert.All(
             held.Where(d => d.Module == "tracker"),
             d => Assert.Equal((DefinitionScope.Module, DefinitionStatus.Published, 1, "2.1.0"), (d.Scope, d.Status, d.VersionNumber, d.ModuleVersion)));
-        Assert.Equal(HashesOnMain().Count + RecordHashes().Count + EvalsHashes().Count + 2, held.Count);
+        Assert.Equal(ShippedDefinitionHashes.All.Count + 2, held.Count);
     }
 
     [Fact]

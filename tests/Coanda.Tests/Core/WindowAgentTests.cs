@@ -1,5 +1,6 @@
 using Coanda.Cli.Commands;
 using Coanda.Core.Agents;
+using Coanda.Core.Definitions;
 using Coanda.Daemon.Attention;
 using Coanda.Daemon.Executors;
 using Coanda.Daemon.Executors.ClaudeCode;
@@ -22,7 +23,7 @@ public sealed class WindowAgentTests
     public void The_window_is_named_as_the_launch_resolves_it_and_passes_the_validation_a_draft_or_an_import_applies()
     {
         Assert.Equal(WindowLaunch.AgentName, Window.Name);
-        Assert.Equal("62ca336e1191acaa", Window.Hash);
+        Assert.Equal(ShippedDefinitionHashes.Of(DefinitionKind.Agent, "window"), Window.Hash);
         Window.Validate();
         Assert.Equal(Window.Hash, AgentDefinition.FromJson(AgentDefinition.CanonicalJson(Window)).Hash);
     }

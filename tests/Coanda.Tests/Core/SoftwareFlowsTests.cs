@@ -8,9 +8,6 @@ namespace Coanda.Tests.Core;
 
 public sealed class SoftwareFlowsTests
 {
-    /// <summary>The refine flow's hash since it came to challenge a ready task and pause for a person.</summary>
-    public const string RefineHash = "7cf532fffb7faa78";
-
     /// <summary>
     /// Routes the way the interpreter will, with equality only: the first transition of the step
     /// whose field equals the value. Test scaffolding only; the interpreter is a later task.
@@ -38,7 +35,7 @@ public sealed class SoftwareFlowsTests
     }
 
     [Fact]
-    public void The_seven_shipped_flows_pass_validation_with_the_known_system_step_names()
+    public void The_shipped_flows_pass_validation_with_the_known_system_step_names()
     {
         Assert.Equal(["build", "merge", "rebase", "discovery", "review-on-assignment", "refine", "courier"], SoftwareFlows.All.Select(f => f.Name));
         foreach (Flow flow in SoftwareFlows.All)
@@ -454,9 +451,9 @@ public sealed class SoftwareFlowsTests
     }
 
     [Fact]
-    public void The_build_discovery_merge_review_on_assignment_and_refine_flows_hash_to_literals()
+    public void The_build_discovery_merge_review_on_assignment_and_refine_flows_hash_to_their_shipped_hashes_and_their_earlier_versions_to_literals()
     {
-        Assert.Equal("c6dd9bb5e57de3cd", SoftwareFlows.Build.Hash);
+        Assert.Equal(ShippedDefinitionHashes.Of(DefinitionKind.Flow, "build"), SoftwareFlows.Build.Hash);
         // the build flow as main shipped it before its review group ran a security reviewer
         Assert.Equal("982097cda73c4652", PreviousFlows.BuildBeforeSecurity.Hash);
         // the build flow as main shipped it before its two reviews ran as one group step
@@ -465,7 +462,7 @@ public sealed class SoftwareFlowsTests
         Assert.Equal("96172170513f94b9", PreviousFlows.BuildBeforeRecord.Hash);
         // the build flow as main shipped it before its review diff step
         Assert.Equal("728a81e81272ed5e", PreviousFlows.BuildBeforeReviewDiff.Hash);
-        Assert.Equal("4be87533509f5488", SoftwareFlows.Discovery.Hash);
+        Assert.Equal(ShippedDefinitionHashes.Of(DefinitionKind.Flow, "discovery"), SoftwareFlows.Discovery.Hash);
         // the discovery flow as main shipped it before its gate's lever said a pursue starts a refine flow run per derived task
         Assert.Equal("46c7a4f9dd04e1ca", PreviousFlows.DiscoveryBeforeRefineLever.Hash);
         // the discovery flow as main shipped it before its discover step read the project's decisions and lessons
@@ -482,13 +479,13 @@ public sealed class SoftwareFlowsTests
         Assert.Equal("abe00b1f353b1872", PreviousFlows.DiscoveryBeforeGate.Hash);
         // the discovery flow as main shipped it before its derive-parcels step named the step it derives from
         Assert.Equal("c8b01e99a6cc7916", PreviousFlows.DiscoveryBeforeDerive.Hash);
-        Assert.Equal("632359b350bf4f4e", SoftwareFlows.ReviewOnAssignment.Hash);
+        Assert.Equal(ShippedDefinitionHashes.Of(DefinitionKind.Flow, "review-on-assignment"), SoftwareFlows.ReviewOnAssignment.Hash);
         // the review-on-assignment flow as main shipped it before it ran the pull request diff step
         Assert.Equal("fabaabb2eb82ff10", PreviousFlows.ReviewOnAssignmentBeforeDiff.Hash);
-        Assert.Equal("daf95e36659622d6", SoftwareFlows.Merge.Hash);
+        Assert.Equal(ShippedDefinitionHashes.Of(DefinitionKind.Flow, "merge"), SoftwareFlows.Merge.Hash);
         // the merge flow as main shipped it before its hold
         Assert.Equal("3ea9bf7b75a6e9f4", PreviousFlows.MergeBeforeHold.Hash);
-        Assert.Equal(RefineHash, SoftwareFlows.Refine.Hash);
+        Assert.Equal(ShippedDefinitionHashes.Of(DefinitionKind.Flow, "refine"), SoftwareFlows.Refine.Hash);
         // the refine flow as main shipped it before its challenge and its person's step
         Assert.Equal("234c40c4476b19d7", PreviousFlows.RefineBeforeChallenge.Hash);
     }
