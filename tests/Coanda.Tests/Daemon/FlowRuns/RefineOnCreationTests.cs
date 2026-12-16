@@ -94,10 +94,11 @@ public sealed class RefineOnCreationTests
             async () =>
             {
                 rechecked = await FlowRunDriver.ShowAsync(client, Project, paused.Id);
-                return rechecked is { Status: "paused", CurrentStep: "decide" } && rechecked.Steps.Count == 6;
+                return rechecked is { Status: "paused", CurrentStep: "decide" } && rechecked.Steps.Count == 7;
             },
             "the recheck runs both agent steps and pauses at the person's step again");
         Assert.NotNull(rechecked);
+        Assert.Equal(["checkout", "refine", "decide", "checkout", "refine", "challenge", "decide"], rechecked.Steps.Select(s => s.Step));
         Assert.Equal(("ready", "clean"), (VerdictOf(rechecked, "refine"), VerdictOf(rechecked, "challenge")));
 
         // the ending answer ends the run, and only then does the move to build go through and start the build flow

@@ -24,8 +24,8 @@ namespace Coanda.Tests.Daemon.FlowRuns;
 /// it checks the task's repo out read-only, runs the confined refine agent with the task's objective,
 /// criteria, non-goals, and origin, runs the confined challenger after a <c>ready</c> answer, and then
 /// pauses at the person's step whatever the verdicts were. The person's <c>finish</c> ends the flow run with
-/// <c>refined</c>, leaving the task open at refine with its fields as they stand, and <c>recheck</c> runs the
-/// refine step again on the task's current fields. A person's own move to build after the flow run has ended
+/// <c>refined</c>, leaving the task open at refine with its fields as they stand, and <c>recheck</c> checks the
+/// primary branch out again and runs the refine step again on the task's current fields. A person's own move to build after the flow run has ended
 /// starts the build flow, and the same move during the pause is refused.
 /// </summary>
 public sealed class RefineFlowRunTests
@@ -235,7 +235,7 @@ public sealed class RefineFlowRunTests
             await client.PostAsync<ParcelView>("/parcels/set-field", new ParcelSetFieldRequest(Project, task.Id, TaskFields.NonGoals, nonGoals), None);
             await FlowRunDriver.ResumeAsync(client, Project, paused.Id, null, "recheck");
 
-            string[] twice = ["checkout", "refine", "decide", "refine", "challenge", "decide"];
+            string[] twice = ["checkout", "refine", "decide", "checkout", "refine", "challenge", "decide"];
             FlowRunView? again = null;
             await FlowRunDriver.UntilAsync(
                 async () =>

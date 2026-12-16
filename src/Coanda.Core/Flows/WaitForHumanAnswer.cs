@@ -9,8 +9,11 @@ namespace Coanda.Core.Flows;
 /// <c>done</c> and <c>systemStep</c> naming the step, and the flow routes on it through its
 /// transition table. An answer is accepted only when the transition the interpreter would take at the
 /// visit, for that result, is a transition on <see cref="Field"/> that fires there: its visit cap
-/// allows the visit, and its target is no agent step the flow run's spawn cap forbids. So an accepted
-/// answer never records and then pauses on a cap. The check asks the interpreter
+/// allows the visit, and its target is no agent step the flow run's spawn cap forbids. The spawn cap is
+/// checked only against the transition's own target: an answer whose target is a system step is accepted
+/// at the cap, and the flow run then pauses on the cap when that step's transition goes on to an agent
+/// step, as the refine flow's recheck, which goes to its checkout step, does once agent steps performed
+/// again after resumes have used the spawns the cap allows. The check asks the interpreter
 /// (<see cref="Interpreter.Considered"/>, <see cref="Interpreter.Allows"/>,
 /// <see cref="Interpreter.SpawnCapped"/>) rather than copying how it compares, so a transition whose
 /// value is a number or a boolean matches no answer.
