@@ -16,7 +16,7 @@ namespace Coanda.Tests.Cli;
 /// </summary>
 public sealed partial class DaemonStartTests
 {
-    private static readonly TimeSpan Bound = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan Bound = TestPatience.Bound;
 
     private static readonly TimeSpan FailureBound = TimeSpan.FromSeconds(10);
 

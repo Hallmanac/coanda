@@ -22,8 +22,8 @@ public sealed class WatchedChecksTests
         var second = new HeldCheck();
         await checks.WatchAsync(Watching("first"), first.RunAsync, None);
         await checks.WatchAsync(Watching("second"), second.RunAsync, None);
-        await first.Started.WaitAsync(TimeSpan.FromSeconds(10), None);
-        await second.Started.WaitAsync(TimeSpan.FromSeconds(10), None);
+        await first.Started.WaitAsync(TestPatience.Bound, None);
+        await second.Started.WaitAsync(TestPatience.Bound, None);
 
         await checks.DisposeAsync();
 
@@ -37,7 +37,7 @@ public sealed class WatchedChecksTests
         await using var checks = new WatchedChecks(Kind, TimeProvider.System, TimeSpan.Zero);
         var held = new HeldCheck();
         await checks.WatchAsync(Watching("first"), held.RunAsync, None);
-        await held.Started.WaitAsync(TimeSpan.FromSeconds(10), None);
+        await held.Started.WaitAsync(TestPatience.Bound, None);
 
         await checks.WatchAsync(new WatchRequest("first", []), held.RunAsync, None);
 
