@@ -64,7 +64,8 @@ Phase 0: build from source with the .NET 11 SDK (`dotnet build`), then run
   goes through `coa project module`. Given no `--repo`, it registers the project with no repos and
   switches on the same default modules. A project with no repos has no repo to carry its ledger, so
   its record stays on the node and its parcels cannot be claimed. Two remotes that name the same repo,
-  and a remote carrying credentials, are refused, and nothing is registered. Every repo's remote
+  a remote carrying credentials, and an http or https remote with an `@` anywhere after its scheme, even
+  one carrying no credentials, are refused, and nothing is registered. Every repo's remote
   receives the project's whole ledger, so register repos together only when everyone who can read one
   of them may read all of it.
 - `coa project module on <project> <module>`, `coa project module off <project> <module>`,
