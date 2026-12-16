@@ -79,7 +79,7 @@ public static class CommandRegistry
         new("daemon.status", EntryKind.Query, "Report the daemon's state.", Everyone),
         new("daemon.stop", EntryKind.Command, "Stop the daemon.", People),
         new("portal.open", EntryKind.Command, "Mint a one-time code a browser exchanges for a portal session of the node's owner; only the daemon token itself is given one.", OwnerOnly),
-        new("portal.close", EntryKind.Command, "End every live portal session; only the daemon token itself may.", OwnerOnly),
+        new("portal.close", EntryKind.Command, "End every live portal session and remove every portal code not yet presented, so none can still be exchanged; only the daemon token itself may.", OwnerOnly),
     ];
 
     public static RegistryEntry Require(string name, Principal principal)
