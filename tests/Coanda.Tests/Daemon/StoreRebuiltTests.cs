@@ -70,6 +70,9 @@ public sealed class StoreRebuiltTests
     /// </summary>
     private const string OwnerFixHash = "173a17648aba437b";
 
+    /// <summary>How many definitions the fixture's database holds, in every scope, before a start imports anything.</summary>
+    private const int FixtureDefinitions = 15;
+
     private static readonly Guid BuildFlowRun = Guid.Parse("01a1ad6c-bc0b-727b-a228-9e5042800001");
 
     private static readonly Guid GatedFlowRun = Guid.Parse("01a1ad6c-bc0b-727b-a228-9e5042800011");
@@ -93,7 +96,7 @@ public sealed class StoreRebuiltTests
         .. SoftwareTypes.All.OrderBy(t => t.Name, StringComparer.Ordinal).Select(t => (DefinitionKind.ParcelType, t.Name, t.Hash)),
         .. SoftwareFlows.All.Select(f => f.Name == "build" ? build : f).Concat(more).OrderBy(f => f.Name, StringComparer.Ordinal).Select(f => (DefinitionKind.Flow, f.Name, f.Hash)),
         .. SoftwareAgents.All.OrderBy(a => a.Name, StringComparer.Ordinal).Select(a => (DefinitionKind.Agent, a.Name, a.Name == "fix" ? OwnerFixHash : a.Hash)),
-        .. new[] { SoftwareDefinitions.CourierOnAttention, SoftwareDefinitions.RebaseOnBaseMoved, SoftwareDefinitions.ReviewOnReviewRequested }.Select(t => (DefinitionKind.Trigger, t.Name, t.Hash)),
+        .. SoftwareDefinitions.Triggers.OrderBy(t => t.Name, StringComparer.Ordinal).Select(t => (t.Kind, t.Name, t.ContentHash)),
     ];
 
     private static async Task<List<(DefinitionKind Kind, string Name, string Hash)>> ResolvedAsync(IDocumentStore store, string project)
@@ -149,31 +152,11 @@ public sealed class StoreRebuiltTests
         Assert.Equal(Expected(AlphaBuild, GatedBuild), await ResolvedAsync(store, Alpha));
         Assert.Equal(Expected(SoftwareFlows.Build), await ResolvedAsync(store, "beta"));
 
-        // The fixture's fifteen definitions, and these that a start imports beside them:
-        // - the task type as its next version, since it has gained the repos field and the refine binding since main wrote the home;
-        // - the five agents as their next versions, since they have come to carry their answer schema
-        //   content (the discovery agent's listing the parcels it derives), and the discovery agent has
-        //   also come to be confined to the read and search tools;
-        // - the build flow as its next version, since it has gained the review diff step;
-        // - the merge flow as its next version, since it has gained the hold before its gated merge;
-        // - the idea type as its next version, since the idea has come to derive tasks;
-        // - the discovery flow as its next version, since it has gained the checkout step it runs first,
-        //   the gate step, and the carried-forward and stopped end outcomes, and its derive-parcels step
-        //   has come to name the step it derives from;
-        // - the rebase flow and its trigger, which main never shipped, as their first versions;
-        // - the refine flow, the refine agent, and the challenger, which main never shipped, as their first versions;
-        // - the window agent, which main never shipped, as its first version;
-        // - the window delivery type, the courier flow, and the courier trigger, which main never shipped, as their first versions;
-        // - the review-on-assignment flow as its next version, since it has come to run the pull request diff step before the
-        //   confined reviewer on a review parcel, and the review type and that reviewer, which main never shipped, as their first versions;
-        // - the confined security reviewer the build flow's review group runs, which main never shipped, as its first version;
-        // - the trigger that starts review-on-assignment on an admitted review request, which main never shipped, as its first version;
-        // - the record module's decision, lesson, and distillation types, its distill flow and agent, and its trigger,
-        //   which main never shipped, as their first versions;
-        // - and the evals module's evaluation type, judge flow, judge agent, and judge-on-end trigger, which main never shipped,
-        //   as their first versions.
+        // The fixture holds fifteen definitions and none of the shipped ones at its current hash, so a start
+        // imports each definition the software, record, and evals modules ship beside them: as its next
+        // version when the fixture holds an earlier one, and as its first when it holds none.
         List<Definition> held = await HeldAsync(store);
-        Assert.Equal(49, held.Count);
+        Assert.Equal(FixtureDefinitions + SoftwareDefinitions.All.Count + RecordDefinitions.All.Count + EvalsDefinitions.All.Count, held.Count);
         Definition task = held.Where(d => d.Kind == DefinitionKind.ParcelType && d.Name == "task").MaxBy(d => d.VersionNumber)
             ?? throw new InvalidOperationException("No task type.");
         Assert.Equal((DefinitionScope.Module, SoftwareTypes.Task.Hash, DefinitionStatus.Published), (task.Scope, task.ContentHash, task.Status));
@@ -236,7 +219,13 @@ public sealed class StoreRebuiltTests
             EvalsDefinitions.All.Select(d => (d.Kind, d.Name, d.ContentHash, 1, DefinitionScope.Module)),
             evals.Select(d => (d.Kind, d.Name, d.ContentHash, d.VersionNumber, d.Scope)),
             strict: true);
-        Definition[] started = [task, build, merge, rebase, refineFlow, refineAgent, challenger, trigger, windowDelivery, courier, courierTrigger, ideas[1], discoveries[1], reviewFlows[1], reviewType, reviewerAssigned, reviewerSecurity, reviewTrigger, .. agents.Where(d => d.VersionNumber == 2), window, .. record, .. evals];
+        // What the start imported: the latest module-scope version of each definition the three modules ship.
+        Definition[] started =
+        [
+            .. SoftwareDefinitions.All.Concat(RecordDefinitions.All).Concat(EvalsDefinitions.All).Select(shipped =>
+                held.Where(d => d.Scope == DefinitionScope.Module && d.Kind == shipped.Kind && d.Name == shipped.Name).MaxBy(d => d.VersionNumber)
+                ?? throw new InvalidOperationException($"No {shipped.Kind} named '{shipped.Name}' in module scope.")),
+        ];
 
         // What main recorded in shipped scope the rebuild wrote as the software module's, at version 0.1.0, with the content and hash it was stored with.
         List<Definition> recorded = [.. held.Where(d => !started.Contains(d) && d.Scope == DefinitionScope.Module)];

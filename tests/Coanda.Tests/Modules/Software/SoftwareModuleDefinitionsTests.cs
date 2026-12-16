@@ -49,7 +49,7 @@ public sealed class SoftwareModuleDefinitionsTests
     }
 
     [Fact]
-    public async Task The_definitions_folder_holds_the_four_types_seven_flows_nine_agents_and_three_triggers_one_per_file_named_for_it()
+    public async Task The_definitions_folder_holds_the_shipped_types_flows_agents_and_triggers_one_per_file_named_for_it()
     {
         ModuleArtifact artifact = await ModuleArtifact.ReadAsync(SoftwareDefinitions.ProjectPath, CancellationToken.None);
 

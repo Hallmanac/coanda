@@ -88,7 +88,7 @@ public sealed class AgentListTests
     }
 
     [Fact]
-    public async Task The_agent_list_endpoint_shows_exactly_the_seven_shipped_agents_on_a_fresh_node_home()
+    public async Task The_agent_list_endpoint_shows_exactly_the_shipped_agents_on_a_fresh_node_home()
     {
         using var temp = new TemporaryHome();
 
