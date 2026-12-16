@@ -9,18 +9,23 @@ namespace Coanda.Sdk.Repositories;
 /// is also ended once it has run for <see cref="Limit"/>, so a fetch from a remote that stops
 /// answering cannot hold the step, or the clone's turn at git, without end.
 /// <para>
-/// Every one also reads commits with replacement objects and grafts turned off, whatever replace refs or
-/// graft file the repository holds or its configuration says. A replace ref makes git show one commit's
-/// content under another commit's id, and a graft line in the repository's <c>info/grafts</c> gives a
-/// commit other parents under its own id. Both live in the bare clone every flow run of a repo shares, so
-/// one planted from a work path would otherwise change what a later merge base, diff, log, or checkout
-/// reads of a commit while its id stays the same. Replacement is turned off in two ways:
+/// Every one also reads commits with replacement objects and grafts turned off, and without the
+/// commit-graph, whatever replace refs, graft file, or commit-graph file the repository holds or its
+/// configuration says. A replace ref makes git show one commit's content under another commit's id, a
+/// graft line in the repository's <c>info/grafts</c> gives a commit other parents under its own id, and a
+/// commit-graph file (<c>objects/info/commit-graph</c>, or a chain under <c>objects/info/commit-graphs</c>,
+/// in the repository's object directory or an alternate's) gives git a commit's parents without its
+/// checking them against the commit. All three can live in the bare clone every flow run of a repo shares, so
+/// one planted from a work path would otherwise change what a later merge base, diff, log, checkout, or
+/// ancestry check reads of a commit while its id stays the same. Replacement is turned off in two ways:
 /// <c>GIT_NO_REPLACE_OBJECTS=1</c>, and <c>core.useReplaceRefs=false</c> given through
 /// <c>GIT_CONFIG_COUNT</c>, which outranks every configuration file, so a release that reads a
 /// repository's own <c>core.useReplaceRefs</c> after the variable still keeps replacement off. Grafts
 /// are turned off by <c>GIT_GRAFT_FILE</c>, which points git at the null device in place of the
 /// repository's own graft file, with <c>advice.graftFileDeprecated=false</c> so git does not print its
-/// deprecation hint for reading it.
+/// deprecation hint for reading it. The commit-graph is turned off by <c>core.commitGraph=false</c>, given
+/// through <c>GIT_CONFIG_COUNT</c> as well, so git takes no commit's parents from a commit-graph file; a
+/// command that would write a commit-graph then warns that it writes none and still succeeds.
 /// </para>
 /// <para>
 /// Because every command is given <c>GIT_CONFIG_COUNT</c>, and a command's variables are written over the
@@ -51,6 +56,7 @@ public sealed class Git(ICommandRunner runner)
     [
         ("core.useReplaceRefs", "false"),
         ("advice.graftFileDeprecated", "false"),
+        ("core.commitGraph", "false"),
     ];
 
     /// <summary>
@@ -59,7 +65,8 @@ public sealed class Git(ICommandRunner runner)
     /// ssh's own configuration still applies. <c>LC_ALL=C</c> keeps git's output untranslated, so
     /// what the daemon reads from it, such as a worktree's <c>initializing</c> lock reason, reads the
     /// same under any locale. <c>GIT_NO_REPLACE_OBJECTS</c>, <c>GIT_GRAFT_FILE</c>, and
-    /// <see cref="Settings"/> turn replacement objects and grafts off, as the class's summary says.
+    /// <see cref="Settings"/> turn replacement objects, grafts, and the commit-graph off, as the class's
+    /// summary says.
     /// </summary>
     public static readonly IReadOnlyDictionary<string, string> Environment = EnvironmentVariables();
 

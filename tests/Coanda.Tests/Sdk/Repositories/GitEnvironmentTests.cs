@@ -8,7 +8,7 @@ namespace Coanda.Tests.Sdk.Repositories;
 /// The variables every git command <see cref="Git.Against"/> and <see cref="Git.In"/> build is given, which
 /// turn replacement objects off both through <c>GIT_NO_REPLACE_OBJECTS</c> and through the
 /// <c>core.useReplaceRefs</c> setting given by <c>GIT_CONFIG_COUNT</c>, turn grafts off through
-/// <c>GIT_GRAFT_FILE</c>, and give git Coanda's own settings alone, from index 0.
+/// <c>GIT_GRAFT_FILE</c>, turn the commit-graph off through the <c>core.commitGraph</c> setting, and give git Coanda's own settings alone, from index 0.
 /// </summary>
 public sealed class GitEnvironmentTests
 {
@@ -16,7 +16,7 @@ public sealed class GitEnvironmentTests
 
     [Theory]
     [MemberData(nameof(Builders))]
-    public void A_built_command_turns_replacement_objects_and_grafts_off(string builder)
+    public void A_built_command_turns_replacement_objects_grafts_and_the_commit_graph_off(string builder)
     {
         CommandLine command = builder switch
         {
@@ -29,6 +29,7 @@ public sealed class GitEnvironmentTests
         IReadOnlyList<KeyValuePair<string, string>> settings = Settings(command.Environment);
         Assert.Equal("false", Assert.Single(settings, s => s.Key == "core.useReplaceRefs").Value);
         Assert.Equal("false", Assert.Single(settings, s => s.Key == "advice.graftFileDeprecated").Value);
+        Assert.Equal("false", Assert.Single(settings, s => s.Key == "core.commitGraph").Value);
     }
 
     [Fact]

@@ -87,10 +87,11 @@ public sealed class CheckoutStepTests : IAsyncLifetime
             Assert.Equal("C", c.Environment["LC_ALL"]);
             IReadOnlyDictionary<string, string> settings = Settings(c);
 
-            // every command, whatever it reads, reads commits with replacement objects off
+            // every command, whatever it reads, reads commits with replacement objects, grafts, and the commit-graph off
             Assert.Equal("1", c.Environment["GIT_NO_REPLACE_OBJECTS"]);
             Assert.Equal("false", settings["core.useReplaceRefs"]);
             Assert.Equal("/dev/null", c.Environment["GIT_GRAFT_FILE"]);
+            Assert.Equal("false", settings["core.commitGraph"]);
             if (c.IsGit("rev-parse", "--is-bare-repository") || c.IsGit("worktree", "list") || c.IsGit("ls-tree") || c.IsGit("rev-parse", "--verify"))
             {
                 // a command that reads and writes nothing runs no hook
@@ -415,13 +416,19 @@ public sealed class CheckoutStepTests : IAsyncLifetime
         Assert.All(ran, c =>
         {
             Assert.Equal("0", c.Environment["GIT_TERMINAL_PROMPT"]);
+            IReadOnlyDictionary<string, string> settings = Settings(c);
+
+            // every command, whatever it reads, reads commits with replacement objects, grafts, and the commit-graph off
+            Assert.Equal("1", c.Environment["GIT_NO_REPLACE_OBJECTS"]);
+            Assert.Equal("false", settings["core.useReplaceRefs"]);
+            Assert.Equal("/dev/null", c.Environment["GIT_GRAFT_FILE"]);
+            Assert.Equal("false", settings["core.commitGraph"]);
             if (c.IsGit("rev-parse", "--is-bare-repository") || c.IsGit("worktree", "list") || c.IsGit("ls-tree") || c.IsGit("rev-parse", "--verify"))
             {
                 // a command that reads and writes nothing runs no hook
                 return;
             }
 
-            IReadOnlyDictionary<string, string> settings = Settings(c);
             Assert.Equal(noHooks, settings["core.hooksPath"]);
             Assert.All(new[] { "reference-transaction", "post-checkout", "post-index-change", "pre-auto-gc" }, e => Assert.Equal("false", settings[$"hook.{e}.enabled"]));
             Assert.Equal("false", settings["core.fsmonitor"]);
