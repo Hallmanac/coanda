@@ -11,7 +11,7 @@ namespace Coanda.Tests.Core;
 public sealed class SoftwareAgentsTests
 {
     [Fact]
-    public void The_ten_shipped_agents_exist_and_pass_validation()
+    public void The_shipped_agents_exist_and_pass_validation()
     {
         Assert.Equal(["build", "reviewer-adversarial", "reviewer-conformance", "reviewer-security", "fix", "discovery", "refine", "reviewer-assigned", "challenger", "window"], SoftwareAgents.All.Select(a => a.Name));
         foreach (AgentDefinition agent in SoftwareAgents.All)
@@ -416,22 +416,22 @@ public sealed class SoftwareAgentsTests
     /// <summary>
     /// The hash of each shipped agent before it carried its schema content, as the store fixtures and
     /// every node's earlier module versions hold it, and after, both as it was then (<see cref="Earlier"/>),
-    /// and its hash as it ships now.
+    /// and its hash as it ships now, from <see cref="ShippedDefinitionHashes"/>.
     /// </summary>
     [Theory]
-    [InlineData("build", "37dd84328f49ca25", "039f9385559d36aa", "c90aa95f4f6553cc")]
-    [InlineData("reviewer-adversarial", "4ff7ac20b180df0d", "a05d63d65709b916", "282d8d44b1c51255")]
-    [InlineData("reviewer-conformance", "9f867144783e855c", "be473f662ee5093e", "71a385135f95cdac")]
-    [InlineData("fix", "4ca4afe60ac4e100", "6052573ca3d9be35", "0baad9fa364f3d0a")]
-    [InlineData("discovery", "e99e12f13d399792", "a22ef13e3dcd2ab0", "d49367b45706d281")]
-    public void Each_agent_hashes_as_before_without_its_schema_content_and_anew_with_it(string agent, string before, string after, string now)
+    [InlineData("build", "37dd84328f49ca25", "039f9385559d36aa")]
+    [InlineData("reviewer-adversarial", "4ff7ac20b180df0d", "a05d63d65709b916")]
+    [InlineData("reviewer-conformance", "9f867144783e855c", "be473f662ee5093e")]
+    [InlineData("fix", "4ca4afe60ac4e100", "6052573ca3d9be35")]
+    [InlineData("discovery", "e99e12f13d399792", "a22ef13e3dcd2ab0")]
+    public void Each_agent_hashes_as_before_without_its_schema_content_and_anew_with_it(string agent, string before, string after)
     {
         AgentDefinition shipped = SoftwareAgents.All.Single(a => a.Name == agent);
         AgentDefinition earlier = Earlier(agent);
 
         Assert.Equal(before, (earlier with { AnswerSchemaContent = null }).Hash);
         Assert.Equal(after, earlier.Hash);
-        Assert.Equal(now, shipped.Hash);
+        Assert.Equal(ShippedDefinitionHashes.Of(DefinitionKind.Agent, agent), shipped.Hash);
     }
 
     /// <summary>The <c>fields</c> member of a discovery answer's entry, holding an objective, one criterion, and one non-goal.</summary>

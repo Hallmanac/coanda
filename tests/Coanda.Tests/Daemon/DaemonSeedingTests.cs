@@ -19,20 +19,15 @@ namespace Coanda.Tests.Daemon;
 
 public sealed class DaemonSeedingTests
 {
-    /// <summary>The shipped build flow's hash, its security reviewer included.</summary>
-    private const string BuildHash = "c6dd9bb5e57de3cd";
+    /// <summary>The current hash of the shipped flow <paramref name="name"/>.</summary>
+    private static string FlowHash(string name) => ShippedDefinitionHashes.Of(DefinitionKind.Flow, name);
 
-    /// <summary>The shipped merge flow's hash, its hold included.</summary>
-    private const string MergeHash = "daf95e36659622d6";
-
-    /// <summary>The shipped discovery flow's hash, which a start publishes as the newest discovery version.</summary>
-    private const string DiscoveryHash = "4be87533509f5488";
-
-    /// <summary>The shipped refine flow's hash, since it came to challenge a ready task and pause for a person.</summary>
-    private const string RefineHash = Coanda.Tests.Core.SoftwareFlowsTests.RefineHash;
-
-    /// <summary>The shipped review-on-assignment flow's hash, since it came to run the pull request diff step before the confined reviewer.</summary>
-    private const string ReviewOnAssignmentHash = "632359b350bf4f4e";
+    /// <summary>
+    /// Each software definition of <paramref name="kind"/> but the one named <paramref name="but"/>, as a start
+    /// leaves it when the store held it at its current content or not at all: at version 1 with its current hash.
+    /// </summary>
+    private static IEnumerable<(string Name, int Version, string Hash)> FirstVersionsBut(DefinitionKind kind, string but) =>
+        ShippedDefinitionHashes.OfModule(SoftwareSteps.Module).Where(e => e.Kind == kind && e.Name != but).Select(e => (e.Name, 1, e.Hash));
 
     private static async Task<List<TypeView>> TypesAsync(DaemonClient client, string project) =>
         await client.GetAsync<List<TypeView>>($"/types?project={Uri.EscapeDataString(project)}", CancellationToken.None);
@@ -121,7 +116,7 @@ public sealed class DaemonSeedingTests
         await client.GetAsync<List<FlowView>>($"/flows?project={Uri.EscapeDataString(project)}", CancellationToken.None);
 
     [Fact]
-    public async Task Starting_the_daemon_seeds_the_four_shipped_flows_as_published_shipped_scope_definitions_and_a_second_start_appends_nothing()
+    public async Task Starting_the_daemon_seeds_the_shipped_flows_as_published_module_scope_definitions_and_a_second_start_appends_nothing()
     {
         using var temp = new TemporaryHome();
 
@@ -145,7 +140,7 @@ public sealed class DaemonSeedingTests
     }
 
     [Fact]
-    public async Task The_flow_list_endpoint_returns_exactly_the_seven_shipped_flows_on_a_fresh_node_home()
+    public async Task The_flow_list_endpoint_returns_exactly_the_shipped_flows_on_a_fresh_node_home()
     {
         using var temp = new TemporaryHome();
 
@@ -302,22 +297,14 @@ public sealed class DaemonSeedingTests
         Assert.Equal(
             [
                 (1, "3ea9bf7b75a6e9f4", DefinitionStatus.Published),
-                (2, MergeHash, DefinitionStatus.Published),
+                (2, FlowHash("merge"), DefinitionStatus.Published),
             ],
             flows.Where(d => d.Name == "merge").OrderBy(d => d.VersionNumber).Select(d => (d.VersionNumber, d.ContentHash, d.Status)));
         Assert.Equal(
             [CoreSystemSteps.WaitForHuman, SoftwareSteps.GatedMerge, CoreSystemSteps.Timer, SoftwareSteps.Worktree, SoftwareSteps.Rebase],
             Flow.FromJson(flows.Single(d => d.Name == "merge" && d.VersionNumber == 2).Content).Steps.Select(s => s.SystemStep));
         Assert.Equivalent(
-            new[]
-            {
-                ("build", 1, BuildHash),
-                ("rebase", 1, "fcea4a4c035a0144"),
-                ("discovery", 1, DiscoveryHash),
-                ("review-on-assignment", 1, ReviewOnAssignmentHash),
-                ("refine", 1, RefineHash),
-                ("courier", 1, "f2c6797c8d7b1dcb"),
-            },
+            FirstVersionsBut(DefinitionKind.Flow, "merge"),
             flows.Where(d => d.Name != "merge").Select(d => (d.Name, d.VersionNumber, d.ContentHash)),
             strict: true);
     }
@@ -341,22 +328,14 @@ public sealed class DaemonSeedingTests
         Assert.Equal(
             [
                 (1, "234c40c4476b19d7", DefinitionStatus.Published),
-                (2, RefineHash, DefinitionStatus.Published),
+                (2, FlowHash("refine"), DefinitionStatus.Published),
             ],
             flows.Where(d => d.Name == "refine").OrderBy(d => d.VersionNumber).Select(d => (d.VersionNumber, d.ContentHash, d.Status)));
         Assert.Equal(
             [SoftwareSteps.Checkout, "refine", "challenger", CoreSystemSteps.WaitForHuman],
             Flow.FromJson(flows.Single(d => d.Name == "refine" && d.VersionNumber == 2).Content).Steps.Select(s => s.SystemStep ?? s.Agent));
         Assert.Equivalent(
-            new[]
-            {
-                ("build", 1, BuildHash),
-                ("merge", 1, MergeHash),
-                ("rebase", 1, "fcea4a4c035a0144"),
-                ("discovery", 1, DiscoveryHash),
-                ("review-on-assignment", 1, ReviewOnAssignmentHash),
-                ("courier", 1, "f2c6797c8d7b1dcb"),
-            },
+            FirstVersionsBut(DefinitionKind.Flow, "refine"),
             flows.Where(d => d.Name != "refine").Select(d => (d.Name, d.VersionNumber, d.ContentHash)),
             strict: true);
     }
@@ -380,22 +359,14 @@ public sealed class DaemonSeedingTests
         Assert.Equal(
             [
                 (1, "fabaabb2eb82ff10", DefinitionStatus.Published),
-                (2, ReviewOnAssignmentHash, DefinitionStatus.Published),
+                (2, FlowHash("review-on-assignment"), DefinitionStatus.Published),
             ],
             flows.Where(d => d.Name == "review-on-assignment").OrderBy(d => d.VersionNumber).Select(d => (d.VersionNumber, d.ContentHash, d.Status)));
         Flow published = Flow.FromJson(flows.Single(d => d.Name == "review-on-assignment" && d.VersionNumber == 2).Content);
         Assert.Equal(["review"], published.Accepts);
         Assert.Equal([SoftwareSteps.PullRequestDiff, "reviewer-assigned"], published.Steps.Select(s => s.SystemStep ?? s.Agent));
         Assert.Equivalent(
-            new[]
-            {
-                ("build", 1, BuildHash),
-                ("merge", 1, MergeHash),
-                ("rebase", 1, "fcea4a4c035a0144"),
-                ("discovery", 1, DiscoveryHash),
-                ("refine", 1, RefineHash),
-                ("courier", 1, "f2c6797c8d7b1dcb"),
-            },
+            FirstVersionsBut(DefinitionKind.Flow, "review-on-assignment"),
             flows.Where(d => d.Name != "review-on-assignment").Select(d => (d.Name, d.VersionNumber, d.ContentHash)),
             strict: true);
     }
@@ -423,22 +394,14 @@ public sealed class DaemonSeedingTests
             [
                 (1, PreviousFlows.DiscoveryBeforeDerive.Hash, DefinitionStatus.Published),
                 (2, "95e0c2cb2e8aeb43", DefinitionStatus.Published),
-                (3, DiscoveryHash, DefinitionStatus.Published),
+                (3, FlowHash("discovery"), DefinitionStatus.Published),
             ],
             flows.Where(d => d.Name == "discovery").OrderBy(d => d.VersionNumber).Select(d => (d.VersionNumber, d.ContentHash, d.Status)));
         Assert.Equal(
             [SoftwareSteps.Checkout, "discovery", CoreSystemSteps.WaitForHuman, CoreSystemSteps.DeriveParcels],
             Flow.FromJson(flows.Single(d => d.Name == "discovery" && d.VersionNumber == 3).Content).Steps.Select(s => s.SystemStep ?? s.Agent));
         Assert.Equivalent(
-            new[]
-            {
-                ("build", 1, BuildHash),
-                ("merge", 1, MergeHash),
-                ("rebase", 1, "fcea4a4c035a0144"),
-                ("review-on-assignment", 1, ReviewOnAssignmentHash),
-                ("refine", 1, RefineHash),
-                ("courier", 1, "f2c6797c8d7b1dcb"),
-            },
+            FirstVersionsBut(DefinitionKind.Flow, "discovery"),
             flows.Where(d => d.Name != "discovery").Select(d => (d.Name, d.VersionNumber, d.ContentHash)),
             strict: true);
     }
@@ -469,7 +432,7 @@ public sealed class DaemonSeedingTests
                 (1, PreviousFlows.DiscoveryBeforeDerive.Hash, DefinitionStatus.Published),
                 (2, "95e0c2cb2e8aeb43", DefinitionStatus.Published),
                 (3, "f0e7d2556f20559e", DefinitionStatus.Published),
-                (4, DiscoveryHash, DefinitionStatus.Published),
+                (4, FlowHash("discovery"), DefinitionStatus.Published),
             ],
             flows.Where(d => d.Name == "discovery").OrderBy(d => d.VersionNumber).Select(d => (d.VersionNumber, d.ContentHash, d.Status)));
         FlowStep derive = Flow.FromJson(flows.Single(d => d.Name == "discovery" && d.VersionNumber == 4).Content).Step("derive-parcels")
@@ -505,7 +468,7 @@ public sealed class DaemonSeedingTests
                 (2, "95e0c2cb2e8aeb43", DefinitionStatus.Published),
                 (3, "f0e7d2556f20559e", DefinitionStatus.Published),
                 (4, "bbd29ddf11661414", DefinitionStatus.Published),
-                (5, DiscoveryHash, DefinitionStatus.Published),
+                (5, FlowHash("discovery"), DefinitionStatus.Published),
             ],
             flows.Where(d => d.Name == "discovery").OrderBy(d => d.VersionNumber).Select(d => (d.VersionNumber, d.ContentHash, d.Status)));
         Flow published = Flow.FromJson(flows.Single(d => d.Name == "discovery" && d.VersionNumber == 5).Content);
@@ -531,7 +494,7 @@ public sealed class DaemonSeedingTests
         Assert.Equal(
             [
                 (1, "99394fe8fe3dc80e", DefinitionStatus.Published),
-                (2, DiscoveryHash, DefinitionStatus.Published),
+                (2, FlowHash("discovery"), DefinitionStatus.Published),
             ],
             flows.Where(d => d.Name == "discovery").OrderBy(d => d.VersionNumber).Select(d => (d.VersionNumber, d.ContentHash, d.Status)));
         Flow published = Flow.FromJson(flows.Single(d => d.Name == "discovery" && d.VersionNumber == 2).Content);
@@ -587,19 +550,7 @@ public sealed class DaemonSeedingTests
         Assert.True(latest.Confined);
         Assert.Equal(["read", "search"], latest.Tools);
         Assert.Equivalent(
-            new[]
-            {
-                ("build", 1, "c90aa95f4f6553cc"),
-                ("reviewer-adversarial", 1, "282d8d44b1c51255"),
-                ("reviewer-conformance", 1, "71a385135f95cdac"),
-                ("fix", 1, "0baad9fa364f3d0a"),
-                // the refine agent, the window, the two confined reviewers, and the challenger, which the store did not hold, as their first versions
-                ("refine", 1, Coanda.Tests.Daemon.Modules.ModuleImportTests.RefineHash),
-                ("window", 1, "62ca336e1191acaa"),
-                ("reviewer-assigned", 1, "fd3f81be2003cf3e"),
-                ("reviewer-security", 1, SoftwareAgents.ReviewerSecurity.Hash),
-                ("challenger", 1, Coanda.Tests.Daemon.Modules.ModuleImportTests.ChallengerHash),
-            },
+            FirstVersionsBut(DefinitionKind.Agent, "discovery"),
             agents.Where(d => d.Name != "discovery").Select(d => (d.Name, d.VersionNumber, d.ContentHash)),
             strict: true);
     }

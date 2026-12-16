@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Coanda.Cli;
 using Coanda.Cli.Commands;
+using Coanda.Core.Definitions;
 using Coanda.Core.FlowRuns.Events;
 using Coanda.Core.Flows;
 using Coanda.Core.Parcels;
@@ -168,7 +169,7 @@ public sealed class DiscoveryFlowRunTests
                 IReadOnlyList<IEvent> stream = await session.Events.FetchStreamAsync(flowRunId, token: None);
                 AgentStepSpawned spawned = Assert.Single(stream.Select(e => e.Data).OfType<AgentStepSpawned>());
                 Assert.Equal(("discover", "discovery"), (spawned.Step, spawned.Agent));
-                Assert.Equal("d49367b45706d281", spawned.AgentHash);
+                Assert.Equal(ShippedDefinitionHashes.Of(DefinitionKind.Agent, "discovery"), spawned.AgentHash);
                 Assert.Equal(SoftwareAgents.Discovery.Hash, spawned.AgentHash);
             }
 

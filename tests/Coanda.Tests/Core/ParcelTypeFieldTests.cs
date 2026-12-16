@@ -11,17 +11,17 @@ public sealed class ParcelTypeFieldTests
     private static readonly IReadOnlySet<string> Gates = GateSet.Shipped.Names;
 
     [Fact]
-    public void The_shipped_idea_declares_no_field_and_hashes_to_a_literal()
+    public void The_shipped_idea_declares_no_field_and_hashes_to_its_shipped_hash()
     {
         Assert.Empty(SoftwareTypes.Idea.Fields);
         // the idea declares no field, so its hash covers its stages, transitions, flow bindings, and derive list alone
-        Assert.Equal("ba8ba31be0a921be", SoftwareTypes.Idea.Hash);
+        Assert.Equal(ShippedDefinitionHashes.Of(DefinitionKind.ParcelType, "idea"), SoftwareTypes.Idea.Hash);
         // the idea as main shipped it before its derive list
         Assert.Equal("e6c4447a6bc6586d", PreviousTypes.IdeaBeforeDerive.Hash);
     }
 
     [Fact]
-    public void The_shipped_task_names_the_software_module_as_the_owner_of_its_repos_field_alone_and_hashes_to_its_literal()
+    public void The_shipped_task_names_the_software_module_as_the_owner_of_its_repos_field_alone_and_hashes_to_its_shipped_hash()
     {
         Assert.Equal([("repos", "software")], SoftwareTypes.Task.Fields.Where(f => f.Owner is not null).Select(f => (f.Name, f.Owner)));
         // without the repos field or its releasing list, the task's hash is the one it had before a field could name an owner
@@ -29,7 +29,7 @@ public sealed class ParcelTypeFieldTests
         // the task as main shipped it before its releasing list, before it bound the refine flow at refine, and as it ships now
         Assert.Equal("3e16509d2543dbb9", PreviousTypes.TaskBeforeRelease.Hash);
         Assert.Equal("2a4ba0903f0321be", PreviousTypes.TaskBeforeRefineBinding.Hash);
-        Assert.Equal("49dcf001fe68dc79", SoftwareTypes.Task.Hash);
+        Assert.Equal(ShippedDefinitionHashes.Of(DefinitionKind.ParcelType, "task"), SoftwareTypes.Task.Hash);
         Assert.DoesNotContain("\"Owner\"", ParcelType.CanonicalJson(SoftwareTypes.UnownedTask), StringComparison.Ordinal);
     }
 
