@@ -1253,7 +1253,10 @@ or Write inside the work directory and refuses only the session's own skills roo
 conformance reviewers are the members that hold `shell` and build in the work path; the security reviewer, which
 holds no shell and carries no session token in its environment, still reads a review diff, a persona file, and a
 prompt file those two can rewrite, so its confinement bounds what it can do and not what it is shown. This is a
-stated limit, not one Coanda closes. A pause inside a group, in attention and on the flow run,
+stated limit, not one Coanda closes. Under it, the open-pr step pushes nothing and pauses when the commit it would
+push is not the head the latest review-diff result of its own flow run recorded, a check that shows only that the
+commit pushed is the commit the review-diff step recorded as the head of its diff, not that the diff the reviewers
+read is that commit's change. A pause inside a group, in attention and on the flow run,
 names the group as its step, and `coa flow-run show` lists each member visit indented under its group with what
 that member spent. A daemon that restarts mid-group
 reattaches every member whose session was running, launches none of them again, runs no member that already
