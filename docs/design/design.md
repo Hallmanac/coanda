@@ -2871,15 +2871,22 @@ module's `repos` field, and its `primary-branch` setting are all keyed by that n
 whose remotes give two repos one name, whether two repositories on different hosts or owners, one
 remote in two spellings, or one remote given twice, is refused naming both remotes, and registers
 nothing. A remote is recorded exactly as given and replicated to every repo's remote, so a registration
-refuses a remote that may carry credentials: an `http` or `https` remote holding an `@` anywhere after
-its scheme's `://`, and a URL of another scheme whose user information holds a password. The refusal
+refuses a remote that may carry credentials: any remote whose text holds `http://` or `https://`, in
+any letter case, anywhere in it, with an `@` anywhere after that occurrence, whatever comes before it
+(a quote, an angle bracket, a `key=` prefix, or an invisible character); and a URL of another scheme whose
+user information holds a password, read past surrounding whitespace and git's `<transport>::` prefixes
+whose transport is a scheme. The refusal
 names the remote by its position among the remotes given, counted from one, and quotes nothing from any
 of them. A user name alone in another scheme, as in `ssh://git@host/owner/repo.git`, or in an scp-like
-address such as `git@host:owner/repo.git`, is not a credential. The rule has a stated limit: a URL of
-another scheme whose password holds an unescaped `/`, `?`, or `#` and is all digits up to the first of
-them, such as `ssh://user:12/cd@host/x.git`, is not refused, because those digits read as a port; a
-password whose text before that character holds anything but digits, such as
-`ssh://user:1a/cd@host/x.git`, is still refused (`RemoteCredentials.Carries`). Every repo's remote
+address such as `git@host:owner/repo.git`, is not a credential. The rule has three stated limits, each
+for a URL of a scheme other than `http` or `https`. A password that holds an unescaped `/`, `?`, or `#`
+and is all digits up to the first of them, such as `ssh://user:12/cd@host/x.git`, is not refused, because
+those digits read as a port; a password whose text before that character holds anything but digits, such
+as `ssh://user:1a/cd@host/x.git`, is still refused. A URL preceded by any character the rule does not read
+past (anything but surrounding whitespace and those transport prefixes), such as an `ssh` URL holding a
+password inside quotes, `'ssh://user:pw@host/x.git'`, is not read as a URL and is not refused. A user name
+holding an unescaped `/`, as in `ssh://us/er:pw@host/x.git`, ends the authority before the `@`, so the
+password is not found and the remote is not refused (`RemoteCredentials.Carries`). Every repo's remote
 receives the project's whole ledger (section 6), so repos should be registered together only when
 everyone who can read one of them may read all of it. Adding a repo to a project already registered
 waits for a replicated event of its own, and a repo's name is not chosen by hand. A project may have
