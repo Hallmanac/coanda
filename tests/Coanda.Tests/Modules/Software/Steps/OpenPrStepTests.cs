@@ -37,6 +37,15 @@ public sealed class OpenPrStepTests : IAsyncLifetime
     private const string Moved = "fedcba9876543210fedcba9876543210fedcba98";
     private static readonly CancellationToken None = CancellationToken.None;
 
+    private const string RenamedReviewStep = "diff-for-reviewers";
+
+    /// <summary>The module's steps with the review-diff step named <see cref="RenamedReviewStep"/>, so no step of the flow is named review-diff.</summary>
+    private static readonly Flow RenamedReview = SoftwareNode.Steps with
+    {
+        Name = "renamed-review",
+        Steps = [.. SoftwareNode.Steps.Steps.Select(s => s.SystemStep == SoftwareSteps.ReviewDiff ? s with { Name = RenamedReviewStep } : s)],
+    };
+
     private readonly ScriptedCommandRunner runner = new();
     private readonly FakeGitHub github = new();
     private readonly Dictionary<Guid, Guid> held = [];
@@ -240,6 +249,54 @@ public sealed class OpenPrStepTests : IAsyncLifetime
         runner.AddBranch(Clone, branch, Moved);
 
         Assert.Equal(Moved, Opened(await DispatchAsync(parcel.Id, flowRunId)).GetProperty("head").GetString());
+    }
+
+    [Fact]
+    public async Task A_review_diff_step_the_flow_names_otherwise_is_still_read_so_a_commit_made_after_its_head_pauses_naming_both_heads()
+    {
+        Parcel parcel = await TaskAsync(Project, "Reviewed under another name, then committed");
+        string branch = ProjectClones.BranchOf(parcel.Id);
+        Guid flowRunId = await RenamedReviewAsync(parcel.Id, ScriptedCommandRunner.PrimaryHead);
+        runner.AddBranch(Clone, branch, Moved);
+
+        SystemStepAnswer.Paused paused = Paused(await DispatchAsync(parcel.Id, flowRunId));
+
+        Assert.StartsWith($"Step 'open-pr' pushed nothing: branch {branch} is at {Moved}, not at {ScriptedCommandRunner.PrimaryHead}, the head the review-diff step", paused.Reason, StringComparison.Ordinal);
+        Assert.Equal(Levers.ReviewedHeadMoved("open-pr", node.Home.FlowRunWorkPath(Project, flowRunId), branch, ScriptedCommandRunner.PrimaryHead), paused.Lever);
+        Assert.DoesNotContain(runner.GitCalls, c => c.StartsWith("push ", StringComparison.Ordinal) || c.StartsWith("update-ref", StringComparison.Ordinal) || c.StartsWith("config ", StringComparison.Ordinal));
+        Assert.Null(runner.TrackingRef(Clone, ProjectClones.TrackingRefOf(branch)));
+        Assert.Empty(github.Requests);
+    }
+
+    [Fact]
+    public async Task A_review_diff_step_the_flow_names_otherwise_that_recorded_the_branchs_head_lets_it_push()
+    {
+        Parcel parcel = await TaskAsync(Project, "Reviewed under another name, as pushed");
+        string branch = ProjectClones.BranchOf(parcel.Id);
+        Guid flowRunId = await RenamedReviewAsync(parcel.Id, Moved);
+        runner.AddBranch(Clone, branch, Moved);
+
+        JsonElement result = Opened(await DispatchAsync(parcel.Id, flowRunId));
+
+        Assert.Equal(Moved, result.GetProperty("head").GetString());
+        Assert.Contains($"push --force-with-lease=refs/heads/{branch}: origin {Moved}:refs/heads/{branch}", runner.GitCalls);
+        Assert.Equal(new FieldReference(FakeGitHub.Number.ToString(), FakeGitHub.Url), await FieldAsync(parcel.Id));
+    }
+
+    [Fact]
+    public async Task The_head_the_worktree_step_recorded_is_not_read_as_a_reviewed_head_so_the_branch_is_pushed_without_a_review_diff_result()
+    {
+        Parcel parcel = await TaskAsync(Project, "Checked out, never reviewed");
+        string branch = ProjectClones.BranchOf(parcel.Id);
+        JsonElement checkedOut = JsonSerializer.SerializeToElement(new { verdict = "done", systemStep = SoftwareSteps.Worktree, branch, head = ScriptedCommandRunner.PrimaryHead });
+        Guid flowRunId = await VisitedAsync(parcel.Id, SoftwareNode.Steps.Name, ("worktree", SoftwareSteps.Worktree, checkedOut));
+        runner.AddBranch(Clone, branch, Moved);
+
+        JsonElement result = Opened(await DispatchAsync(parcel.Id, flowRunId));
+
+        Assert.Equal(Moved, result.GetProperty("head").GetString());
+        Assert.Contains($"push --force-with-lease=refs/heads/{branch}: origin {Moved}:refs/heads/{branch}", runner.GitCalls);
+        Assert.Equal(new FieldReference(FakeGitHub.Number.ToString(), FakeGitHub.Url), await FieldAsync(parcel.Id));
     }
 
     [Fact]
@@ -668,17 +725,29 @@ public sealed class OpenPrStepTests : IAsyncLifetime
     /// reason that the step gives when it writes no diff, and then sits in its open-pr step holding a
     /// dispatch of it, whose id it gives.
     /// </summary>
-    private async Task<Guid> ReviewedAsync(Guid parcelId, params string?[] heads)
+    private Task<Guid> ReviewedAsync(Guid parcelId, params string?[] heads) =>
+        VisitedAsync(parcelId, SoftwareNode.Steps.Name, [.. heads.Select(head => ("review-diff", SoftwareSteps.ReviewDiff, ReviewDiffResult(head)))]);
+
+    /// <summary>
+    /// A flow run of the published flow <paramref name="flow"/> on the parcel that visited each of
+    /// <paramref name="visits"/>' steps, in order, each visit recording its result as the system step it
+    /// names, and then sits in its open-pr step holding a dispatch of it, whose id it gives.
+    /// </summary>
+    private async Task<Guid> VisitedAsync(Guid parcelId, string flow, params (string Step, string SystemStep, JsonElement Result)[] visits)
     {
         FlowRunService flowRuns = node.FlowRuns;
-        FlowRun started = await flowRuns.StartAsync(Principal.LocalOwner, Project, parcelId, SoftwareNode.Steps.Name, None);
-        foreach (string? head in heads)
+        FlowRun started = await flowRuns.StartAsync(Principal.LocalOwner, Project, parcelId, flow, None);
+        string? entered = started.CurrentStep;
+        foreach ((string step, string systemStep, JsonElement result) in visits)
         {
-            await flowRuns.StartStepAsync(Principal.LocalOwner, Project, started.Id, "review-diff", None);
-            JsonElement result = head is null
-                ? JsonSerializer.SerializeToElement(new { verdict = "done", systemStep = SoftwareSteps.ReviewDiff, reason = "Wrote no .coanda/review.diff: the test says so." })
-                : JsonSerializer.SerializeToElement(new { verdict = "done", systemStep = SoftwareSteps.ReviewDiff, @base = ScriptedCommandRunner.PrimaryHead, head });
-            await flowRuns.RecordResultAsync(Principal.LocalOwner, Project, started.Id, "review-diff", SoftwareSteps.ReviewDiff, result, None);
+            // the visit the flow run starts with is already entered; every later one is entered here
+            if (step != entered)
+            {
+                await flowRuns.StartStepAsync(Principal.LocalOwner, Project, started.Id, step, None);
+            }
+
+            entered = null;
+            await flowRuns.RecordResultAsync(Principal.LocalOwner, Project, started.Id, step, systemStep, result, None);
         }
 
         await flowRuns.StartStepAsync(Principal.LocalOwner, Project, started.Id, "open-pr", None);
@@ -686,6 +755,23 @@ public sealed class OpenPrStepTests : IAsyncLifetime
         held[started.Id] = dispatched.Current?.DispatchId ?? throw new InvalidOperationException("The flow run holds no dispatch.");
         return started.Id;
     }
+
+    /// <summary>
+    /// A flow run of <see cref="RenamedReview"/>, published in the project, on the parcel whose review-diff step,
+    /// named otherwise, recorded a done result with <paramref name="head"/>, sitting in its open-pr step holding a
+    /// dispatch of it, whose id it gives.
+    /// </summary>
+    private async Task<Guid> RenamedReviewAsync(Guid parcelId, string head)
+    {
+        await Publishing.FlowAsync(node.Daemon, Project, RenamedReview);
+        return await VisitedAsync(parcelId, RenamedReview.Name, (RenamedReviewStep, SoftwareSteps.ReviewDiff, ReviewDiffResult(head)));
+    }
+
+    /// <summary>The done result of a review-diff visit recording <paramref name="head"/>, or, for a null, the result with only a reason that the step gives when it writes no diff.</summary>
+    private static JsonElement ReviewDiffResult(string? head) =>
+        head is null
+            ? JsonSerializer.SerializeToElement(new { verdict = "done", systemStep = SoftwareSteps.ReviewDiff, reason = "Wrote no .coanda/review.diff: the test says so." })
+            : JsonSerializer.SerializeToElement(new { verdict = "done", systemStep = SoftwareSteps.ReviewDiff, @base = ScriptedCommandRunner.PrimaryHead, head });
 
     private Task<SystemStepAnswer> DispatchAsync(Guid parcelId, Guid flowRunId, string project = Project) =>
         node.DispatchAsync(SoftwareSteps.OpenPr, parcelId, flowRunId, held[flowRunId], project);
