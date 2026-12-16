@@ -33,10 +33,10 @@ The cap does not bound everything a judge can cost:
 - Two nodes that both record build ends in the same project can together pass the cap until each has imported
   the other's parcels, since each counts the evaluations its own record holds.
 
-A build end over the cap is never judged later, then or after the hour passes. The scores are therefore a sample
-of builds and not every build, and the sample favours the first build to end in each hour. A person can have a
-missed build judged by creating the evaluation parcel, setting its `flow-run` and `step` fields, and starting the
-judge flow on it by hand.
+A build end over the cap is never judged later, then or after the hour passes. The scores are therefore a sample of
+builds and not every build, and the sample favours the first build to end once an hour has passed since the trigger
+last created an evaluation in the project. A person can have a missed build judged by creating the evaluation
+parcel, setting its `flow-run` and `step` fields, and starting the judge flow on it by hand.
 
 ## Pointing the trigger elsewhere
 
@@ -50,9 +50,10 @@ shipped trigger's count, and the cap read against it is the project trigger's ow
 
 An automatic judge of a sample of builds is a cost the owner opts into by switching the evals module on for a
 project. Each automatic judge writes a rationale that is kept for good on the project's ledger and on any remote
-that carries it, which may be public, and no person chooses which build's transcript is judged: the trigger picks
-the first build to end in each hour. The module stays off for a new project unless the node's configuration names
-it, and switching it off stops the trigger, since a module's trigger fires only in a project the module is on for.
+that carries it, which may be public, and no person chooses which build's transcript is judged: the trigger takes
+the first build to end once an hour has passed since the trigger last created an evaluation in the project. The
+module stays off for a new project unless the node's configuration names it, and switching it off stops the
+trigger, since a module's trigger fires only in a project the module is on for.
 
 ## Why the trigger names another module's flow
 

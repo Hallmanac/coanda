@@ -27,8 +27,9 @@ internal static class ModuleComposition
 
     /// <summary>
     /// The name the evals module is hosted as, which ships the evaluation parcel type, the judge agent, the judge
-    /// flow, and the judge-on-end trigger, which judges the build step of each ended build flow run under an hourly
-    /// cap, and no code: the name its <c>module.json</c> gives it, and the name a project switches it on by.
+    /// flow, and the judge-on-end trigger, which judges the build step of at most one ended build flow run an hour in
+    /// a project on each node, and no code: the name its <c>module.json</c> gives it, and the name a project switches
+    /// it on by.
     /// </summary>
     public const string EvalsModule = "evals";
 
