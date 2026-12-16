@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using Coanda.Core;
 using Coanda.Daemon;
 using Coanda.Daemon.Api.Endpoints;
 using Coanda.Daemon.Identity;
@@ -106,7 +107,7 @@ public sealed class JoinSettings : CommandSettings
 
     [CommandOption("--root <FINGERPRINT>")]
     [Description("The fingerprint of the owner's root key, as the owner's coa node show prints it, carried by a person and not read from the remote.")]
-    public required string Root { get; init; }
+    public string? Root { get; init; }
 }
 
 /// <summary>Joins the project at a remote whose owner's root key has the given fingerprint, and imports it at once.</summary>
@@ -114,6 +115,12 @@ public sealed class JoinCommand : AsyncCommand<JoinSettings>
 {
     protected override async Task<int> ExecuteAsync(CommandContext context, JoinSettings settings, CancellationToken cancellationToken)
     {
+        // Checked before any daemon is contacted, so a missing or blank value never starts one.
+        if (string.IsNullOrWhiteSpace(settings.Root))
+        {
+            throw new DomainException("Give --root the fingerprint of the owner's root key.");
+        }
+
         using var client = new DaemonClient(NodeHome.Resolve());
         JoinResult joined = await client.PostAsync<JoinResult>("/join", new JoinRequest(settings.Remote, settings.Root), cancellationToken);
         foreach (string line in Describe(joined))

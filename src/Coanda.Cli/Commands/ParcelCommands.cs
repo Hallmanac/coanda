@@ -19,7 +19,7 @@ public sealed class ParcelAddSettings : ProjectSettings
 
     [CommandOption("--title <TITLE>")]
     [Description("What the parcel is, in a line.")]
-    public required string Title { get; init; }
+    public string? Title { get; init; }
 
     [CommandOption("--stage <STAGE>")]
     [Description("An entry stage of the type; defaults to the type's first entry stage.")]
@@ -30,6 +30,12 @@ public sealed class ParcelAddCommand : AsyncCommand<ParcelAddSettings>
 {
     protected override async Task<int> ExecuteAsync(CommandContext context, ParcelAddSettings settings, CancellationToken cancellationToken)
     {
+        // Checked before any daemon is contacted, so a missing or blank value never starts one.
+        if (string.IsNullOrWhiteSpace(settings.Title))
+        {
+            throw new DomainException("Give --title the parcel's title, what it is in a line.");
+        }
+
         using var client = new DaemonClient(NodeHome.Resolve());
         string project = settings.ResolveProject();
         if (string.IsNullOrWhiteSpace(settings.Type))
@@ -244,17 +250,28 @@ public sealed class ParcelCloseSettings : ParcelIdSettings
 {
     [CommandOption("-r|--resolution <RESOLUTION>")]
     [Description("How it ended: one of the resolutions its type defines, which coa type list shows.")]
-    public required string Resolution { get; init; }
+    public string? Resolution { get; init; }
 
     [CommandOption("--reason <REASON>")]
     [Description("Why, in a sentence.")]
-    public required string Reason { get; init; }
+    public string? Reason { get; init; }
 }
 
 public sealed class ParcelCloseCommand : AsyncCommand<ParcelCloseSettings>
 {
     protected override async Task<int> ExecuteAsync(CommandContext context, ParcelCloseSettings settings, CancellationToken cancellationToken)
     {
+        // Checked before any daemon is contacted, so a missing or blank value never starts one.
+        if (string.IsNullOrWhiteSpace(settings.Resolution))
+        {
+            throw new DomainException("Give --resolution one of the resolutions the parcel's type defines.");
+        }
+
+        if (string.IsNullOrWhiteSpace(settings.Reason))
+        {
+            throw new DomainException("Give --reason why the parcel closes, in a sentence.");
+        }
+
         using var client = new DaemonClient(NodeHome.Resolve());
         string project = settings.ResolveProject();
         ParcelView found = await ParcelLookup.FindAsync(client, project, settings.Id, cancellationToken);
@@ -269,7 +286,7 @@ public sealed class ParcelRelateSettings : ParcelIdSettings
 {
     [CommandOption("--blocked-by <OTHER>")]
     [Description("The parcel that blocks this one, by its id or its short form: until it closes with a resolution its type lists as releasing, or with any resolution when its type lists none, a flow bound to a stage this parcel enters waits.")]
-    public required string BlockedBy { get; init; }
+    public string? BlockedBy { get; init; }
 }
 
 /// <summary>
@@ -281,6 +298,12 @@ public sealed class ParcelRelateCommand : AsyncCommand<ParcelRelateSettings>
 {
     protected override async Task<int> ExecuteAsync(CommandContext context, ParcelRelateSettings settings, CancellationToken cancellationToken)
     {
+        // Checked before any daemon is contacted, so a missing or blank value never starts one.
+        if (string.IsNullOrWhiteSpace(settings.BlockedBy))
+        {
+            throw new DomainException("Give --blocked-by the blocking parcel's id or its short form.");
+        }
+
         using var client = new DaemonClient(NodeHome.Resolve());
         string project = settings.ResolveProject();
         ParcelView found = await ParcelLookup.FindAsync(client, project, settings.Id, cancellationToken);
