@@ -181,7 +181,7 @@ public sealed class PullRequestDiffGitTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Every_git_command_runs_with_hooks_and_the_fsmonitor_off_and_the_file_write_with_no_filter_and_no_symbolic_links()
+    public async Task Every_git_command_runs_with_replacement_objects_hooks_and_the_fsmonitor_off_and_the_file_write_with_no_filter_and_no_symbolic_links()
     {
         (Guid parcel, Guid flowRun, _) = await AtStepAsync();
 
@@ -195,6 +195,8 @@ public sealed class PullRequestDiffGitTests : IAsyncLifetime
         Assert.All(commands, c =>
         {
             IReadOnlyDictionary<string, string> settings = Settings(c);
+            Assert.Equal("1", c.Environment["GIT_NO_REPLACE_OBJECTS"]);
+            Assert.Equal("false", settings["core.useReplaceRefs"]);
             Assert.Equal(noHooks, settings["core.hooksPath"]);
             Assert.All(new[] { "reference-transaction", "post-checkout", "post-index-change", "pre-auto-gc" }, e => Assert.Equal("false", settings[$"hook.{e}.enabled"]));
             Assert.Equal("false", settings["core.fsmonitor"]);
@@ -205,6 +207,38 @@ public sealed class PullRequestDiffGitTests : IAsyncLifetime
             new[] { "clean", "smudge", "process", "required" }.Select(v => write[$"filter.marking.{v}"]));
         Assert.Equal("false", write["core.symlinks"]);
         Assert.Empty(Directory.EnumerateFiles(marks));
+    }
+
+    [Fact]
+    public async Task A_replace_ref_in_the_clone_mapping_the_head_to_another_commit_changes_neither_the_diff_the_checkout_nor_the_log()
+    {
+        // Another commit on the pull request's fork point, with a different change to the same file, which the clone holds and maps the head to.
+        await GitAsync(pusher, "checkout", "--quiet", "-b", "replacement", first);
+        string replacement = await CommitAsync("feature.txt", "the replacement\n", "Add the replacement");
+        await GitAsync(pusher, "push", "--quiet", remote, $"{replacement}:refs/heads/replacement");
+        await GitAsync(pusher, "checkout", "--quiet", "feature");
+        await GitAsync(clone, "fetch", "--quiet", Git.Remote);
+        await GitAsync(clone, "update-ref", $"refs/replace/{merge}", replacement);
+
+        // git run without either setting reads the replacement under the head's id
+        string replaced = await ReplacingGitAsync(clone, "log", "--format=%s", "-1", merge);
+        Assert.Equal("Add the replacement", replaced);
+        (Guid parcel, Guid flowRun, string work) = await AtStepAsync();
+
+        JsonElement result = Done(await DispatchAsync(parcel, flowRun));
+
+        Assert.Equal(merge, result.GetProperty("head").GetString());
+        string diff = Read(work, PullRequestDiffStep.DiffFileName);
+        Assert.Contains("+the feature", diff, StringComparison.Ordinal);
+        Assert.Contains("+++ b/side.txt", diff, StringComparison.Ordinal);
+        Assert.DoesNotContain("the replacement", diff, StringComparison.Ordinal);
+        Assert.Equal("the feature\n", (await File.ReadAllTextAsync(Path.Combine(work, "feature.txt"), None)).ReplaceLineEndings("\n"));
+        Assert.True(File.Exists(Path.Combine(work, "side.txt")));
+        string log = Read(work, PullRequestDiffStep.LogFileName);
+        Assert.Contains($"commit {merge}\n", log, StringComparison.Ordinal);
+        Assert.Contains("    Merge the side\n", log, StringComparison.Ordinal);
+        Assert.Contains("    Add the feature\n", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("Add the replacement", log, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -586,6 +620,20 @@ public sealed class PullRequestDiffGitTests : IAsyncLifetime
         }
 
         return Runner.RunAsync(new CommandLine("git", arguments, directory, variables) { Limit = Git.Limit }, None);
+    }
+
+    /// <summary>
+    /// Runs git as <see cref="GitAsync"/> does, but with neither <c>GIT_NO_REPLACE_OBJECTS</c> nor any setting
+    /// given through <c>GIT_CONFIG_COUNT</c>, so a replace ref the repository holds takes effect.
+    /// </summary>
+    private static async Task<string> ReplacingGitAsync(string directory, params string[] arguments)
+    {
+        Dictionary<string, string> variables = Variables
+            .Where(v => v.Key != "GIT_NO_REPLACE_OBJECTS" && !v.Key.StartsWith("GIT_CONFIG_", StringComparison.Ordinal))
+            .ToDictionary(StringComparer.Ordinal);
+        CommandResult result = await Runner.RunAsync(new CommandLine("git", arguments, directory, variables) { Limit = Git.Limit }, None);
+        Assert.True(result.Succeeded, $"git {string.Join(' ', arguments)} exited with code {result.ExitCode}: {result.StandardError}");
+        return result.StandardOutput.Trim();
     }
 
     private static JsonElement Done(SystemStepAnswer outcome)
