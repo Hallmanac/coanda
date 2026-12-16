@@ -8,6 +8,20 @@ namespace Coanda.Sdk.Repositories;
 /// none waits on a prompt for credentials; the runner closes its standard input besides. Every one
 /// is also ended once it has run for <see cref="Limit"/>, so a fetch from a remote that stops
 /// answering cannot hold the step, or the clone's turn at git, without end.
+/// <para>
+/// Every one also reads commits with replacement objects turned off, whatever replace refs the
+/// repository holds or its configuration says. A replace ref makes git show one commit's content under
+/// another commit's id, and replace refs live in the bare clone every flow run of a repo shares, so one
+/// planted from a work path would otherwise change what a later diff, log, or checkout reads of a commit
+/// while its id stays the same. They are turned off in two ways: <c>GIT_NO_REPLACE_OBJECTS=1</c>, and
+/// <c>core.useReplaceRefs=false</c> given through <c>GIT_CONFIG_COUNT</c>, which outranks every
+/// configuration file, so a release that reads a repository's own <c>core.useReplaceRefs</c> after the
+/// variable still keeps replacement off. Because every command is given <c>GIT_CONFIG_COUNT</c>, and a
+/// command's variables are written over the process's own, no setting the daemon's own process
+/// environment gives git through <c>GIT_CONFIG_COUNT</c> reaches a git command the daemon or a module
+/// runs. A call site that substitutes its own variables builds them from <see cref="Environment"/> and
+/// continues its <c>GIT_CONFIG_COUNT</c> rather than starting it again.
+/// </para>
 /// </summary>
 public sealed class Git(ICommandRunner runner)
 {
@@ -25,13 +39,18 @@ public sealed class Git(ICommandRunner runner)
     /// <c>core.sshCommand</c> and <c>GIT_SSH</c>, so it overrides any of those the operator set;
     /// ssh's own configuration still applies. <c>LC_ALL=C</c> keeps git's output untranslated, so
     /// what the daemon reads from it, such as a worktree's <c>initializing</c> lock reason, reads the
-    /// same under any locale.
+    /// same under any locale. <c>GIT_NO_REPLACE_OBJECTS</c> and the <c>core.useReplaceRefs</c> setting
+    /// turn replacement objects off, as the class's summary says.
     /// </summary>
     public static readonly IReadOnlyDictionary<string, string> Environment = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["GIT_TERMINAL_PROMPT"] = "0",
         ["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes",
         ["LC_ALL"] = "C",
+        ["GIT_NO_REPLACE_OBJECTS"] = "1",
+        ["GIT_CONFIG_COUNT"] = "1",
+        ["GIT_CONFIG_KEY_0"] = "core.useReplaceRefs",
+        ["GIT_CONFIG_VALUE_0"] = "false",
     };
 
     /// <summary>A git command against the repository at <paramref name="gitDirectory"/>, run from its parent directory.</summary>

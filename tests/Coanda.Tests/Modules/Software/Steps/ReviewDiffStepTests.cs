@@ -256,6 +256,41 @@ public sealed class ReviewDiffStepTests : IAsyncLifetime
         Assert.False(Directory.Exists(node.Home.FlowRunWorkPath("bare", flowRun)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_replace_ref_in_the_clone_mapping_the_head_to_another_commit_does_not_change_the_diff_or_the_head(bool configured)
+    {
+        string cut = await PushPrimaryAsync("base.txt", "the base line");
+        (Guid parcel, Guid flowRun, string work) = await CutAsync(cut);
+        string head = await CommitAsync(work, "feature.txt", "the feature line");
+
+        // Another commit on the same base, with a different change, which the clone holds and maps the head to.
+        await GitAsync(pusher, "checkout", "--quiet", "-b", "replacement", cut);
+        string replacement = await CommitAsync(pusher, "feature.txt", "the replacement line");
+        await GitAsync(pusher, "push", "--quiet", remote, $"{replacement}:refs/heads/replacement");
+        await GitAsync(clone, "fetch", "--quiet", Git.Remote);
+        await GitAsync(clone, "update-ref", $"refs/replace/{head}", replacement);
+        if (configured)
+        {
+            await GitAsync(clone, "config", "core.useReplaceRefs", "true");
+        }
+
+        // git run without either setting reads the replacement under the head's id
+        string replaced = await ReplacingGitAsync(clone, "diff", "--no-color", cut, head);
+        Assert.Contains("+the replacement line", replaced, StringComparison.Ordinal);
+        Assert.DoesNotContain("the feature line", replaced, StringComparison.Ordinal);
+
+        JsonElement result = Done(await DispatchAsync(parcel, flowRun));
+
+        Assert.Equal(head, result.GetProperty("head").GetString());
+        Assert.Equal(cut, result.GetProperty("base").GetString());
+        string diff = Diff(work);
+        Assert.Contains("+++ b/feature.txt", diff, StringComparison.Ordinal);
+        Assert.Contains("+the feature line", diff, StringComparison.Ordinal);
+        Assert.DoesNotContain("the replacement line", diff, StringComparison.Ordinal);
+    }
+
     private Task<SystemStepAnswer> DispatchAsync(Guid parcel, Guid flowRun) =>
         node.DispatchAsync(SoftwareSteps.ReviewDiff, parcel, flowRun, module: module);
 
@@ -305,6 +340,21 @@ public sealed class ReviewDiffStepTests : IAsyncLifetime
     private static async Task<string> GitAsync(string directory, params string[] arguments)
     {
         var command = new CommandLine("git", arguments, directory, Variables) { Limit = Git.Limit };
+        CommandResult result = await Runner.RunAsync(command, None);
+        Assert.True(result.Succeeded, $"{command.Display} exited with code {result.ExitCode}: {result.StandardError}");
+        return result.StandardOutput.Trim();
+    }
+
+    /// <summary>
+    /// Runs git as <see cref="GitAsync"/> does, but with neither <c>GIT_NO_REPLACE_OBJECTS</c> nor any setting
+    /// given through <c>GIT_CONFIG_COUNT</c>, so a replace ref the repository holds takes effect.
+    /// </summary>
+    private static async Task<string> ReplacingGitAsync(string directory, params string[] arguments)
+    {
+        Dictionary<string, string> variables = Variables
+            .Where(v => v.Key != "GIT_NO_REPLACE_OBJECTS" && !v.Key.StartsWith("GIT_CONFIG_", StringComparison.Ordinal))
+            .ToDictionary(StringComparer.Ordinal);
+        var command = new CommandLine("git", arguments, directory, variables) { Limit = Git.Limit };
         CommandResult result = await Runner.RunAsync(command, None);
         Assert.True(result.Succeeded, $"{command.Display} exited with code {result.ExitCode}: {result.StandardError}");
         return result.StandardOutput.Trim();
