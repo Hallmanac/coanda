@@ -427,7 +427,8 @@ that entry starts nothing, and nothing judges a hold again, even once a missing 
 attention query lists a held parcel apart from the paused flow runs and the held follows, with the stage it
 entered, the bound flow, each blocker that will not release it with the resolution it closed with (or that
 this node does not hold its type version), and each other blocker of the entry not yet closed in this node's
-record, until a flow run starts on the parcel (by hand or otherwise), it closes, or it moves. A person
+record, until a flow run starts on the parcel (by hand or otherwise), it closes, it moves, or it migrates
+onto another version of its type (section 8). A person
 releases it by starting the bound flow by hand, which is not a stage entry and so is not held back by
 blockers, or closes it. Holding a parcel records no event, and a held parcel is never sent to a window nor
 fires a trigger. Its lever gives the `coa flow start` command only when the flow name and the
@@ -1121,8 +1122,9 @@ the latest answer the `from` step recorded on the flow run as the field's declar
 nothing: a string sets a text, an array of strings sets a text list, and an object whose only members are
 a string `id` and, optionally, a string `url` sets a reference. It writes as an Agent-role principal named
 for the flow run, the `from` step, and the visit whose answer the value came from, so the value passes
-every check a set-field by such a principal passes, against the type version the parcel was created
-under, and the write is the existing field-set event. A field already holding an equal value is left
+every check a set-field by such a principal passes, against the type version the parcel keeps and not
+the one it was created under, so a set-field on a parcel migrated onto another version of its type
+follows the version it migrated onto, and the write is the existing field-set event. A field already holding an equal value is left
 alone, so a restart or a resume records no second field-set. A refusal a different answer could fix (no
 such member, a value not of the field's kind, an empty value, or one past the caps) answers `failed` with
 a reason when the step has a transition on `failed`, so a flow can send it back to the agent, and pauses
@@ -1133,6 +1135,27 @@ value this step writes is untrusted: wherever it later reaches an agent's contex
 daemon assembles and in `parcel.md`, it is fenced as a value, as every field value is, and nothing in it
 is framed as an instruction. Its field-set event reaches, through the module feed, the modules switched on
 for the project that subscribe to field-set events, as any field-set event does.
+
+A flow creates parcels from an agent's answer through the `derive-parcels` step, which takes one string
+argument, `from`, naming a step of the same flow; the step reads the latest answer that step recorded on
+the flow run. Unlike set-field's `from`, the argument is not checked when the flow is drafted or imported,
+so a `from` step that has recorded no answer on the flow run pauses it when the step runs. The answer it
+reads holds a `parcels` array of at most 50 entries; each entry carries a `type` and a `title` and may
+carry `fields`, `blockedBy`, and `repos`, and becomes one parcel of that type at its type's first entry
+stage, related to the flow run's parcel by derived-from. What the field values, the blocked-by entries,
+and `repos` record is section 8's to say, where it describes a derived task. Every entry is checked before
+any parcel is created, and a refused list creates nothing. A refusal a different list could pass answers
+`failed` with a reason naming the step and, for an entry, its position and what refused it, but only when
+the step has a transition on `failed`, and pauses the flow run otherwise; a refusal no list can fix (no
+answer recorded, a parcel whose type version may derive nothing or keeps an earlier version that may not
+derive the entry's type, or a type the project resolves no parcel type of) always pauses. An entry that
+names any repository in `repos` is refused when its type marks no tag field. The step's done result
+carries `from` and `parcelIds`, the ids of the derived parcels in list order. Each derived parcel records
+an origin naming the flow run, the `from` step, the visit of that step whose answer it came from, and the
+entry's position, so performing the step again on the same answer, after a restart or a resume, reuses
+the parcels already created and creates only the missing ones. The step creates the parcels as a
+Member-role principal named for the flow run, since creating a parcel is open to people only, and reads
+as the flow run's own principal.
 
 A step's failure routed on (designed and not built; the phase 6 row of `prototype-plan.md` section 3 builds
 it in its step failure build, in its shape wave). A lone agent step, one that is no group's member, or a
@@ -1155,7 +1178,9 @@ an agent step what its session spent and the hashes of its kept prompt and trans
 the record and `coa flow-run show` prints it as it prints a pause's reason, but no attention is raised.
 When the flow's spawn cap or its budget would pause the flow run rather than launch a step that declares the
 member, the flow run goes to the member's target instead, spawns nothing, and records `step_failure_routed`
-with the cap or the budget as its reason. Past that, it covers the step's own failure and nothing else: a
+with the cap or the budget as its reason, but only while the step's visit count, the current visit
+included, is no greater than the member's cap; past the cap the flow run pauses as the spawn cap or the
+budget would have paused it. Past that, it covers the step's own failure and nothing else: a
 cap or the budget reached anywhere else, the depth cap, a person's pause or stop, and a lost claim pause or
 stop the flow run as they do today, and the spawn a failed agent step used counts toward the flow's spawn
 cap as any spawn does. A member naming `end` ends the flow run as a transition to end does, and may name the
@@ -1461,7 +1486,7 @@ the names against its own resolutions. Only a node whose claims on the parcel le
 this, and it never counts a blocker it cannot see, or one closed under a type version it does not hold, as
 having released it. A blocker closed in a way that never releases the parcel holds it: the entry stops
 waiting, the flow does not start, and the attention query lists the parcel as held until a flow run starts
-on it, it closes, or it moves; a person releases it by starting the bound flow by hand, or closes it
+on it, it closes, it moves, or it migrates onto another version of its type; a person releases it by starting the bound flow by hand, or closes it
 (section 6). A blocked-by recorded after the
 entry holds nothing back. A parcel a person creates lists no relation at its creation; a parcel the derive
 step creates may be created blocked by the parcels of earlier entries of the list it is derived from, in the
@@ -1513,7 +1538,9 @@ verdicts, and may revise them while the run is paused; the answer recheck checks
 again as it stands when the recheck runs and then runs the refine step again on the task's current fields
 (and the challenger again on a ready answer), so a person who waits at the pause for a fix to land gets
 verdicts on the current code, and the answer finish ends the flow run
-with the outcome refined and leaves the task open at refine with its fields as they stand. Neither the
+with the outcome refined and leaves the task open at refine with its fields as they stand. That outcome
+means only that a person ended the check, never that the task is ready, so no trigger, follow, or cutover
+reads it as a pass. Neither the
 flow nor any flow that follows it moves the task or starts a build. The person's own move to build after
 that flow run ends is the publish that starts the build flow, through the required-fields gate; the same
 move while the run is paused is refused, since a parcel with a live flow run is moved only by that flow
@@ -1558,7 +1585,10 @@ flow run holds onto the version the project holds now only when its current stag
 version and is not its terminal stage, and every value it holds is of the kind that version declares its
 field (a value in a field the version does not declare is kept). The migration is an event on the
 parcel's stream naming both versions, and from it on the parcel's moves, gates, fields, and derives
-follow the version it keeps. A parcel entering a stage starts the flow its own type version binds there,
+follow the version it keeps. A migration ends any hold on an entry the parcel made before it, so a held
+parcel that migrates is no longer listed as held, and such an entry still waiting on its blockers starts
+nothing when they release it. The migration itself starts no flow, and no later close of a blocker starts
+the flow the earlier entry bound. A parcel entering a stage starts the flow its own type version binds there,
 whatever a newer version binds; the flow that binding names is still the flow's current version when the
 flow run starts. A node that holds no version with the hash a parcel recorded, as when the parcel came
 from a node that imported a newer module, starts nothing for its entry and logs a warning naming the
@@ -2231,8 +2261,8 @@ module-specific verbs (section 14.6).
 Rendered files (parcel.md, prompt.md) are projections written at spawn, never truth, never edited.
 Decisions and lessons are not rendered files: they are parcels of their own types (section 3), and
 they reach an agent through a context source in the agent step's context, which reads the open
-parcels of their type. The shipped discovery flow's discover step and the build flow's build,
-conformance-review, security-review, and fix steps each declare a type source for `decision`, listing
+parcels of their type. The shipped discovery flow's discover step, the refine flow's challenge step, and the build
+flow's build, conformance-review, security-review, and fix steps each declare a type source for `decision`, listing
 up to the ceiling of 100, and then one for `lesson`, after every other source they declare, so a
 context the total cap cuts loses the record before a step's own findings. Their agents' personas say that only a decision
 or lesson at stage `recorded` binds, and that a type the project does not have, as where the record
@@ -2838,7 +2868,15 @@ whatever the switch says. An agent step already running finishes, and its answer
 step already dispatched runs on: any call it makes to the core after the switch is refused, since the
 core refuses a module in a project it is not switched on for; an answer its dispatch call returns is
 recorded as the daemon records any answer; and a later status ask about a dispatch that answered
-running pauses, as a dispatch would. The flow run pauses at the next step that needs the module. A step
+running pauses, as a dispatch would. A module step whose call to the core is refused after the switch
+pauses the flow run at that step, with the pause the module answers or, when its dispatch call fails
+instead, with the daemon's own pause saying the step could not complete the system step; a shipped
+software step answers a pause with the perform-again lever, and its dispatch call fails when the core
+refuses the read that pause needs too. Nothing asks a running dispatch's status on a timer (section 14.3),
+so a dispatch that answered running and whose outcome the core then refuses stays running, and out of
+attention, until the next daemon start or a person's act on the flow run; no shipped module answers
+running. A stop of the flow run still reaches the module, so a dispatch it holds can be stopped. The flow
+run pauses at the next step that needs the module. A step
 the module provides pauses with a reason that names the module: "Step '<step>' names the system step
 '<name>', which no module switched on for project '<project>' provides; it names module '<module>',
 which is not switched on for the project." An agent step whose agent the module ships pauses because
@@ -2851,9 +2889,13 @@ type '<type>', which project '<project>' resolves no parcel type of." A retry th
 keeps the skills that session launched with: it checks that each still has the content its launch
 recorded, and never whether the module is on. A type source whose type the module ships renders as not
 present, as section 9 says. When the module switched off is the software module, the flow run's
-worktree stays after the flow run ends, since the feed delivers no end it reads while the module is off
-and the core refuses the module's read of the flow run: the module removes it only in the sweep its
-first health call runs, so only once the module is switched on again and the daemon has restarted.
+worktree stays after the flow run ends or is stopped, since the feed delivers no end or stop it reads while
+the module is off and the core refuses the module's read of the flow run: the module removes it only in
+the sweep its first health call runs, so only once the module is switched on again and the daemon has
+restarted. Before then, a later worktree step on the same parcel, which needs the worktree's branch, takes
+the worktree over as it takes over any ended or stopped flow run's worktree. The worktree left behind,
+the timing of the status ask, and the two pause reasons above that do not name the module are limits of
+the first version and not rules, which a later change may improve (decision 1f9ef060).
 
 **Approval** is one signed record: module, version, artifact hash, module API version, source URL
 and commit, signer, issued at, and a review id; signed with ed25519, the primitive the event chain
@@ -2910,7 +2952,8 @@ the name, while a module import of a definition the node already holds at the sa
 nothing and refuses nothing, and a stored flow is not checked again, so it still reads and starts. A
 type's bindings are checked again whenever a parcel is created, so a parcel cannot be created under a
 stored type whose binding is not plain. Each module
-has its own settings, workspace, token, and profiles. Several versions of a module may be installed
+has its own settings, token, and profiles; a per-project workspace of its own is named and not built, and
+no shipped module uses one (section 14.9). Several versions of a module may be installed
 on one node, so two projects may run different versions.
 
 **What a module's agent carries onto the ledger.** A shipped definition is trusted as the module is, but
@@ -2964,9 +3007,10 @@ claimed. Once the private scope is built (designed and not built; the private sc
 carrier its node names, if any (section 6). A claim is held only once a push has carried it, so a claim on a parcel of such a project is
 refused before anything is recorded, rather than left not yet held for ever with every flow run on the
 parcel held back behind it. On such a project's unclaimed parcels a node still triggers on its own events.
-The node home gives each project a directory with two folders: `projects/<project>/repos/<repo>/`,
-the core's bare clones; and `projects/<project>/modules/<module>/`, each module's per-project
-workspace. Two processes writing one clone's worktree metadata rely on git's own locking, which holds
+The node home gives each project a directory, `projects/<project>/`, whose `repos/<repo>/` folders are
+the core's bare clones. A per-project workspace for each module beside them,
+`projects/<project>/modules/<module>/`, is named and not built: nothing makes that folder, and no shipped
+module uses one. Two processes writing one clone's worktree metadata rely on git's own locking, which holds
 for one user on one machine and wants a test.
 
 The core makes and holds the clones (`Coanda.Daemon/Projects/RepoClones.cs`). It makes a repo's clone
@@ -2991,7 +3035,7 @@ A module finds a repo's clone by the layout, which the SDK writes once (`RepoLay
 reads too; it is not handed a path. The software module makes no clone: a step that finds none, or
 finds something git does not recognize, pauses naming the path and the next daemon start as what puts
 a clone there. It cuts a flow run's worktree from the clone at the work path the dispatch carries
-(section 14.3), not in its own per-project workspace. Outside a dispatch, when the feed delivers a
+(section 14.3), and in no folder of its own. Outside a dispatch, when the feed delivers a
 flow run's end or stop and in its start sweep, it reads that flow run's work path from the core's flow
 run view (`GET /flow-runs/{id}`, field `workPath`, which is present and `null` for a project whose name is not
 a plain directory name). That view is the core's API, not the module wire schemas. A worktree any of the
@@ -3126,7 +3170,9 @@ stage, so the trigger's start is the only one, and these parcels never mix with 
 third, `review-on-review-requested`, fires on a `software/review-requested` event whose `requester-listed`
 and `head-in-repo` facts are both `true`, creates a `review` parcel titled from the event's `reference`
 with its `pull-request` field filled from the event's, and starts review-on-assignment on it, at most 10
-times an hour in a project. The module records the `software/base-moved` event for an open parcel whose pull request
+times an hour in a project. In a project with more than one repo the review parcel it creates names no
+repo, so its flow run pauses at the pull-request diff step until an owner names the repo in the parcel's
+`repos` field and resumes it. The module records the `software/base-moved` event for an open parcel whose pull request
 the primary branch has moved ahead of, while it holds a watch for that kind. Its second event kind is
 `software/review-requested`: it records one for each open pull request in one of the project's GitHub repos
 that asks the account the project's GitHub token acts as to review it, while it holds a watch for that
