@@ -163,7 +163,7 @@ app.Configure(config =>
         portal.SetDescription("The owner's browser view of this node, a page the daemon serves on the loopback under /portal/; a browser reaches it only through a short-lived session that coa portal open hands it.");
         portal.AddCommand<PortalOpenCommand>("open").WithDescription("Open the portal in the default browser with a one-time code that it exchanges, within a minute, for a portal session of the node's owner lasting at most twelve hours.")
             .WithExample("portal", "open");
-        portal.AddCommand<PortalCloseCommand>("close").WithDescription("End every live portal session, so each is refused on its next call.")
+        portal.AddCommand<PortalCloseCommand>("close").WithDescription("End every live portal session, so each is refused on its next call, and remove every portal code not yet presented, so none can still be exchanged.")
             .WithExample("portal", "close");
     });
 
