@@ -8,6 +8,14 @@ public static class FlowRunLevers
     /// <summary>Names the step a resume performs again.</summary>
     public static string PerformAgain(string step) => $"Resume the flow run to perform step '{step}' again.";
 
+    /// <summary>
+    /// Names the way out of a flow run whose step <paramref name="step"/> names an agent that module <paramref name="module"/>
+    /// ships, while that module is switched off for <paramref name="project"/>: switching it on, then a resume that
+    /// performs the step again.
+    /// </summary>
+    public static string ModuleSwitchedOff(string project, string module, string step) =>
+        $"Switch module '{module}' on for the project (coa project module on {project} {module}), then resume the flow run to perform step '{step}' again.";
+
     /// <summary>Names the members of group step <paramref name="group"/> a resume performs again, on the same visit: those with no answer.</summary>
     public static string MembersAgain(string group, IEnumerable<string> members) =>
         $"Resume the flow run to perform again the members of group step '{group}' with no answer ({string.Join(", ", members.Select(m => $"'{m}'"))}); the answers already recorded stand.";

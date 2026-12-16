@@ -21,6 +21,24 @@ public sealed class DefinitionResolver(IDocumentStore store)
         return DefinitionResolution.Resolve(published, project, kind, name);
     }
 
+    /// <summary>
+    /// The module, switched off for <paramref name="project"/>, that ships a published module-scope definition of
+    /// <paramref name="kind"/> named <paramref name="name"/>, or null when none does. A kind and name is held by one
+    /// module at most, since an import refuses one another module holds. It says why resolution returns no such
+    /// definition only when resolution returns none, which the caller has established.
+    /// </summary>
+    public async Task<string?> SwitchedOffModuleOfAsync(string project, DefinitionKind kind, string name, CancellationToken cancellationToken)
+    {
+        Tenants.RequireProject(project);
+
+        IReadOnlyList<Definition> fromNode = await PublishedInAsync(Tenants.Node, kind, cancellationToken);
+        Project? registered = await ProjectService.FindAsync(store, project, cancellationToken);
+        return fromNode
+            .Where(d => d.Scope == DefinitionScope.Module && !SwitchedOnFor(registered, d) && DefinitionResolution.SameName(d.Name, name))
+            .Select(d => d.Module)
+            .FirstOrDefault();
+    }
+
     public async Task<IReadOnlyList<Definition>> ResolveAllAsync(string project, DefinitionKind kind, CancellationToken cancellationToken)
     {
         IReadOnlyList<Definition> published = await PublishedAsync(project, kind, cancellationToken);

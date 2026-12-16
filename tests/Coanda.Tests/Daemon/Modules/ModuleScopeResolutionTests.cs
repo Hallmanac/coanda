@@ -225,9 +225,9 @@ public sealed class ModuleScopeResolutionTests
         await FlowRunDriver.ResumeAsync(client, Project, flowRunId, "Ask now.");
         FlowRunView paused = await UntilPausedAtAsync(client, flowRunId, "act");
         Assert.Equal(
-            $"Step 'act' names the agent '{Asker.Name}', which resolution does not return as a published agent for project '{Project}'.",
+            $"Step 'act' names the agent '{Asker.Name}', which resolution does not return as a published agent for project '{Project}'; module '{Kit}' ships it, and that module is not switched on for the project.",
             paused.PauseReason);
-        Assert.Equal(FlowRunLevers.PerformAgain("act"), paused.Lever);
+        Assert.Equal($"Switch module '{Kit}' on for the project (coa project module on {Project} {Kit}), then resume the flow run to perform step 'act' again.", paused.Lever);
         Assert.Empty(executor.Spawns);
 
         await SetModulesAsync(daemon, SoftwareSteps.Module, Kit);
@@ -236,6 +236,44 @@ public sealed class ModuleScopeResolutionTests
         FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "ended");
         Assert.Equal(Asker.Name, Assert.Single(executor.Spawns).Agent);
         Assert.Equal(["hold", "act"], ended.Steps.Select(s => s.Step));
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task An_agent_step_whose_agent_no_module_ships_and_the_project_never_published_pauses_without_naming_a_module_and_performs_the_step_again_on_resume()
+    {
+        using var temp = new TemporaryHome();
+        using StandInModuleDirectory kit = StandInModuleDirectory.Write(
+            Kit, "1.0.0", ModuleDefinition.FromParcelType(Probe), ModuleDefinition.FromAgent(Asker), ModuleDefinition.FromFlow(Asking));
+        var executor = new ScriptedExecutor(new Dictionary<string, IReadOnlyList<ScriptEntry>>());
+        await using RunningDaemon daemon = await Daemons.StartAsync(
+            temp.Home, new DaemonOptions { Executor = executor, ModulePaths = [kit.Path] }, None);
+        await RegisteredProjects.AddAsync(daemon, Project, None);
+        await SetModulesAsync(daemon, SoftwareSteps.Module);
+        await Publishing.TypeAsync(daemon, Project, Note);
+        Flow unshipped = new()
+        {
+            Name = "unshipped",
+            Accepts = [Note.Name],
+            Outcome = "asked",
+            Budget = 10m,
+            SpawnCap = 1,
+            Steps = [new FlowStep { Name = "act", Agent = "absent", AnswerSchema = Asker.AnswerSchema, Transitions = [Done(Flow.End)] }],
+        };
+        await Publishing.FlowAsync(daemon, Project, unshipped);
+        using var client = new DaemonClient(temp.Home);
+
+        ParcelView note = await client.PostAsync<ParcelView>("/parcels", new ParcelAddRequest(Project, Note.Name, "Ask the absent", null), None);
+        Guid flowRunId = (await FlowRunDriver.StartAsync(client, Project, note.Id, unshipped.Name)).Id;
+        FlowRunView paused = await UntilPausedAtAsync(client, flowRunId, "act");
+
+        // The kit module is switched off, but it ships no agent of that name, so the reason names no module.
+        Assert.Equal(
+            $"Step 'act' names the agent 'absent', which resolution does not return as a published agent for project '{Project}'.",
+            paused.PauseReason);
+        Assert.Equal("Resume the flow run to perform step 'act' again.", paused.Lever);
+        Assert.Empty(executor.Spawns);
 
         await daemon.StopAsync(None);
     }
