@@ -154,8 +154,10 @@ builds it), this ref and every repo carry each origin's team chain alone, a priv
 on a second chain that only the person's own nodes read, and import is idempotent on origin, scope,
 and sequence.
 
-Partial access inside a multi-repo project: every event carries a tag, either the names of the project's
-repos that carry it or "project-wide" (decision f11d3247). The tag comes from the field the parcel's
+Partial access inside a multi-repo project: what holds today is that each node writes its whole chain in
+the project, tags included, to every repo of the project, and each line's tag is recorded and signed with
+the line, while nothing yet filters what a repo carries by that tag or forwards by it. Every event carries
+a tag, either the names of the project's repos the event is for or "project-wide" (decision f11d3247). The tag comes from the field the parcel's
 type declares as its tag field, a module-owned text-list whose values are repo names (the software
 engineering module's task type marks its `repos` field), and it is read when the node exports the event.
 An event of a parcel's stream, or of the stream of one of that parcel's flow runs, carries the repo
@@ -170,16 +172,16 @@ set has moved the parcel on before the export. A migration's line, likewise, car
 parcel's tag field holds under the version it left and those it holds under the version it keeps, so a
 repo that carried the parcel before the migration carries the migration too; it is project-wide when
 either version tags the parcel project-wide, or when the node does not hold the version the parcel left.
-The tag is inside the signed bytes, so the node keeps it with the line and never reads it again. Each
-repo's ref namespace carries the project-wide events plus the events whose tag names that repo; a node
+The tag is inside the signed bytes, so the node keeps it with the line and never reads it again. A node
 pushes to and imports from every repo of the project it holds, and the import's idempotency on origin
-plus sequence stores an event that arrives through two repos once (decision 1c6c858b). A teammate who
-holds one repo sees the project's membership, definitions, and settings, the parcels whose type
-declares no tag field (decisions among them), and that repo's parcels, nothing else; once the private
-scope below is built (designed and not built; the private scope row of `prototype-plan.md` section 3),
-only the shared ones among those parcels. In phase 3 every repo of a project carries the whole chain, tags included, since one chain
-per project cannot be verified from part of it; filtering by tag waits for multi-repo push and import,
-which arrive with multi-repo projects.
+plus sequence stores an event that arrives through two repos once (decision 1c6c858b). Every repo of a
+project carries the whole chain, tags included, since one chain per project cannot be verified from part
+of it; filtering by tag waits for multi-repo push and import. What the tag is for is designed and not
+built: each repo's ref namespace carries the project-wide events plus the events whose tag names that
+repo, and a teammate who holds one repo sees the project's membership, definitions, and settings, the
+parcels whose type declares no tag field (decisions among them), and that repo's parcels, nothing else;
+once the private scope below is built (designed and not built; the private scope row of
+`prototype-plan.md` section 3), only the shared ones among those parcels.
 
 A project's repos follow section 14.9. The rule: a node receives the events the repos it holds
 carry (decision f11d3247). The guidance (Brian, 2026-11-04): every member of a multi-repo project
@@ -312,7 +314,9 @@ writes, so no sound peer sends one, and resolution reads only project-scope defi
 tenant, so one stored before this refusal governs nothing. A line whose event is of a type recorded only
 in the node's own tenant is refused the same way: `project_profile_set`, `module_profile_selected`,
 `agent_overlay_set`, and `agent_overlay_cleared` say what holds for a project on one node alone, and every
-read of them opens the node tenant, so none belongs in a project's record. The daemon names these types
+read that takes a value from them opens the node tenant, so none belongs in a project's record, and a line
+of one of those types stored in a project's tenant before the import refused such lines governs nothing,
+since no read takes a value from it. The daemon names these types
 in one place, which the import reads. The
 first line that fails a check, or that the store refuses,
 stops its own origin at the line before it for that round, with the fault and the line's sequence
@@ -727,7 +731,8 @@ takes the People role set alone, which section 11 (a person's act) reads as a pe
 principal the daemon makes for itself; the Agent and Module roles are refused it, and no shipped step shares,
 because a share publishes to a remote that may be public and cannot be recalled, and an agent steered by
 text it read must have no way to make that publication. That reason covers agent steps, which the share
-refuses. The window may share as the person (section 11), so between a terminal window steered by text it
+refuses. That refusal does not hold against a step that holds a shell, which can read the daemon token and
+share as the owner; section 10 says what holds against a session that holds `shell`. The window may share as the person (section 11), so between a terminal window steered by text it
 read and a share stand only the window persona's instructions, its say-back among them. A share is refused while a flow run on the parcel
 is live, running or paused: that flow run's events stay on the fleet chain, so a teammate's node would
 fold its release with no attach and could start a second live flow run on the parcel. That refusal sees
@@ -892,7 +897,9 @@ own steps and triggers, which hold the Member role today, so the command checks 
 role alone. It is honoured only when its origin is in the holding node's own fleet as the private scope
 defines it (fleet import, above): the owner's fleet is the nodes of the ranked root set and the nodes a key
 of it vouched directly, so an owner's node cannot direct a member's node, and a member's node cannot
-direct the owner's. What this stops is a steered agent step or a module asking another node to act. What
+direct the owner's. What this stops is a steered agent step or a module asking another node to act. That
+refusal does not hold against a step that holds a shell, which can read the daemon token and record a
+request as the owner; section 10 says what holds against a session that holds `shell`. What
 it does not stop is the window, or any process holding the daemon token, which can then direct every node
 of the fleet and not only its own; and a stolen fleet node key can record requests every other fleet node
 honours, so the answer to a lost node is its revocation in every project. While a member's fleet is the
@@ -1277,8 +1284,7 @@ the service refuses each to a session's principal whatever flow run it names.
 Binding a token to its own step does not keep members apart, though, any more than it keeps any two sessions
 apart (section 10 states that limit at its full width): every member's session runs as the same operating system
 user in the same work path, so a member holding `shell` can read a sibling's token from that sibling's process
-environment and act as the sibling with it, and a member holding `edit`, as well as one holding `shell`, can
-rewrite a live sibling's `prompt.md`, its skills, and `.coanda/review.diff`, since the tool guard allows any Edit
+environment and act as the sibling with it, and can rewrite a live sibling's `prompt.md`, its skills, and `.coanda/review.diff`, since the tool guard allows any Edit
 or Write inside the work directory and refuses only the session's own skills root. The adversarial and
 conformance reviewers are the members that hold `shell` and build in the work path; the security reviewer, which
 holds no shell and carries no session token in its environment, still reads a review diff, a persona file, and a
@@ -1709,7 +1715,7 @@ brief's value equals that answer's `brief` member. Otherwise it shows "set by" w
 recorded, because the setter is a free string that a peer's signed line may give any value, and nothing
 reserves the `set-field:` prefix. A brief is plain text wherever it is shown: it is never rendered as markup
 or as a live link, and this binds the portal (section 11) as it binds `coa`. `coa` prints a brief as it
-prints any other recorded text, with its control characters escaped, so the window's rule that everything
+prints any other recorded text, with the characters section 11's CLI paragraph names marked, so the window's rule that everything
 `coa` shows it is data (section 11) covers a brief as it covers any field. The courier's deliveries never
 carry a brief (section 11), so the text a parcel shows first never reaches the window unasked.
 
@@ -1722,7 +1728,8 @@ correction is a new entry. A person appends one with `coa parcel journal add <pa
 Owner or Member principal, that person's window included, and it is refused to session tokens, module
 tokens, and the principals the daemon makes for its steps and triggers, by the further check on the
 principal that section 11 (a person's act) asks for, since the trigger loop's principals hold the Member
-role. An entry may be appended to a closed parcel and to a parcel a live flow run holds, since an entry
+role. That refusal does not hold against a step that holds a shell, which can read the daemon token and
+append an entry as the owner; section 10 says what holds against a session that holds `shell`. An entry may be appended to a closed parcel and to a parcel a live flow run holds, since an entry
 moves nothing and sets no field. Its text is refused empty and capped in `ParcelCaps` at 8,000 characters,
 the list item cap and well below the 65,536-character text cap. That cap binds writes on this node, and a
 ledger import appends a peer's entries without measuring them, so every rendering of a journal bounds how
@@ -1730,7 +1737,8 @@ many entries and how much text it prints: `coa parcel show` prints the newest 10
 1,000 characters, with a line counting those left out, and `coa parcel journal list <parcel>` prints the
 newest 50, or as many as `--limit` asks up to 200, each shortened at 8,000 characters. Each entry is printed
 with its actor, its time, and `coa`'s own words for the window mark when it carries one, and its text with
-every control character escaped other than a line feed, a tab, and a carriage return before a line feed.
+the characters `coa` marks in text it prints across lines (section 11's CLI paragraph) marked, so a line
+feed, a tab, and a carriage return before a line feed are left as they are.
 
 No step reads the journal (designed and not built; the phase 6 row names the journal source as parked). A
 seventh source kind, `{"Journal": true}`, that would give a step the parcel's journal, is parked. No shipped
@@ -1750,8 +1758,8 @@ node writes only to the flow runs it started, is listed as kept on that node, na
 out. One command, `coa flow-run transcript <flow-run> <step>`, with `--visit <n>` for a visit other than the
 latest and `--prompt` for the prompt, prints a kept transcript in full only when the file matches the hash
 its step's event recorded; when the file is missing or does not match, it says so and prints none of it. It
-escapes every control character it prints other than a line feed, a tab, and a carriage return before a
-line feed, as `coa` prints any recorded text of several lines, so a transcript sends no control sequence to
+marks the characters `coa` marks in any recorded text it prints across lines (section 11's CLI paragraph),
+leaving a line feed, a tab, and a carriage return before a line feed as they are, so a transcript sends no control sequence to
 the terminal. The build adds no stored shape for conversations: a conversation is the file the node already
 keeps, named by the hash its event already records. A kept file never travels, as section 10 says, so a
 conversation run on another node is read on that node.
@@ -1845,7 +1853,9 @@ content hash stay as published, and every other node launches the agent with its
 is a node-tenant record, an `agent_overlay_set` or `agent_overlay_cleared` event in the overlay's own
 stream and its `AgentOverlay` document beside it, set and cleared by owner-only registry commands, so no
 other role, not a step session and not the daemon's own Member-role system principals, can change it, and
-the portal's allowlist refuses both commands, and the list of overlays, to a portal session. A set is
+the portal's allowlist refuses both commands, and the list of overlays, to a portal session. The owner-only
+refusal does not hold against a step that holds a shell, which can read the daemon token and set or clear an
+overlay as the owner; section 10 says what holds against a session that holds `shell`. A set is
 refused for a model or an effort that is empty, holds white space, begins with a hyphen, or is not a plain
 token (letters, digits, dots, hyphens, underscores, and square brackets), whatever the published agent's
 vendor, for the window agent, which no overlay covers, and for an agent resolution does not return as a
@@ -1970,7 +1980,7 @@ model spec to flags,
 and the skills an agent
 names to readable files, each skill's whole folder written under `.coanda/skills/` in the work
 directory (under `skills/` in its own folder for a group's member, section 7) before every process of the session and named, with the path of its `SKILL.md`, in the
-persona every process reads. The vendor's own skill loading is not used, so a session invokes no skill as a tool and its guard refuses its own writes into that folder; caps passed natively where the vendor has them, with the daemon's
+persona every process reads. The vendor's own skill loading is not used, so a session invokes no skill as a tool and its guard refuses its own Edit and Write calls into that folder, though not a write a Bash command makes there; caps passed natively where the vendor has them, with the daemon's
 timer authoritative. Every agent step ends in one JSON document validated against the step's schema;
 invalid or missing is retried once by resuming the same session, then the flow run pauses with the
 transcript as the lever. Before that resume, each skill the launch recorded is hashed again from the
@@ -2179,8 +2189,8 @@ like anything else `coa` shows it, and never by opening the file under the node 
 above already names among what it never opens. The window persona's reading rule gains a sentence saying so
 as part of the conversations build, which changes the persona and its hash; until then the persona is
 unchanged. A brief (section 8) is a confined step's answer, the channel decision 0edae497 allows, and the
-window reads it only as `coa` prints it, with its control characters escaped and under the same rule that
-everything `coa` shows it is data.
+window reads it only as `coa` prints it, with the characters the CLI paragraph below names marked, and
+under the same rule that everything `coa` shows it is data.
 
 The window's principal (designed and not built; the phase 6 shape wave of `prototype-plan.md` section 3
 builds it). The window acts with the person's own principal and role (decision 0edae497): the node owner's
@@ -2256,7 +2266,12 @@ settings of the node's default modules as a convenience: `coa project add` takes
 module's settings by the names the module's describe answer declares (`--setting <module>/<name>=<value>`),
 so registering a project is one command, and it compiles in no module's option. Otherwise a module's
 settings are set through generic module commands rendered from the registry, never through
-module-specific verbs (section 14.6).
+module-specific verbs (section 14.6). Where `coa` renders text the daemon gave it as a block of lines, it
+marks exactly the characters the portal's filter marks (the portal paragraph below), so a tab, a line feed,
+and a carriage return directly before a line feed are left as they are; where it renders such text on one
+line, it marks those three as well, every carriage return included; and each marked character prints as a backslash
+escape naming its code point, `\u` and four hexadecimal digits, or `\U` and eight for a character outside
+the Basic Multilingual Plane.
 
 Rendered files (parcel.md, prompt.md) are projections written at spawn, never truth, never edited.
 Decisions and lessons are not rendered files: they are parcels of their own types (section 3), and
@@ -2506,13 +2521,28 @@ A capability that passes the noun test and fails the need test is a module's or 
 however general it looks. That is the half of the rule that answers Brian's concern, because "it is
 generic" is how a thing that belongs in a module gets into the engine.
 
+**A named departure: the set-field step.** The core's set-field step (decision f521d5f5), which writes a
+value an earlier agent step of the flow answered into a field of the flow run's parcel, passes the noun test
+and fails the need test as written: no guarantee of the record depends on it, and setting a field is not
+among the powers the need test's second clause withholds from modules. It is the engine's all the same, for
+one reason: a module with no code, as the record and evals modules are, cannot make the write, and a
+code-free module is the shape those modules were ruled to have. It is safe there, which is a limit on the
+step and not a reason for its placement, because the flow's definition, never an agent's answer, names the
+field written, and the write is recorded as the flow run's act and passes every check any field write
+passes. This departure is recorded here by name, with the decision that allows it; the need test keeps its
+two clauses and gains no third. It is not an entry in the exception list the corollaries below describe,
+which holds domain nouns, and this step names none. It is no precedent either: any other capability that
+passes the noun test and fails the need test is a module's or a definition's, as the sentence above says,
+unless a decision of its own records it here by name.
+
 **Three corollaries.**
 
 - **Mechanism in the engine, policy as data.** When a domain needs something only the engine can
   enforce, the engine gets the mechanism in a form with no domain noun in it, and the module or the
   definition declares the policy as data. The engine enforces a confined tool set, and an agent
   definition declares it; the software module's discovery, refine, reviewer-assigned, reviewer-security, and challenger
-  agents are the shipped agents that are confined. The engine caps the parcels a trigger
+  agents, the record module's distill agent, and the evals module's judge agent are the shipped agents that are
+  confined. The engine caps the parcels a trigger
   creates in an hour; the trigger says the number.
 - **The engine never names a module.** The engine learns what a module brings from its describe
   answer and its definitions. A convenience on a core surface, such as `coa project add` taking a
@@ -2798,9 +2828,11 @@ credential profile, `coa project module set` for a replicated setting) and says 
 flow run, which performs the step again. A step whose module is not switched on, not hosted here, or
 does not describe it keeps the pause that says so, whatever the module's settings. The status check
 and the stop of a dispatch the module already accepted still reach it while it is unconfigured, since
-it may be running that work. Of the software module's steps, only open-pr and gated-merge read the
-credential profile, and they pause with the lever naming that setting when a profile this node holds
-yields no GitHub token.
+it may be running that work. Of the software module's steps, only open-pr, gated-merge, and
+pull-request-diff read the credential profile, and they pause with the lever naming that setting when a
+profile this node holds yields no GitHub token. The software module's base-move and review-request checks,
+which are not steps, read the GitHub token through the same profile; when it yields none they pause
+nothing, log the failure, and try again at their next check.
 
 ### 14.7 Supervision
 
@@ -2959,7 +2991,9 @@ on one node, so two projects may run different versions.
 **What a module's agent carries onto the ledger.** A shipped definition is trusted as the module is, but
 the text its agents read is not. The evals module's judge step is the one shipped step that reads a
 session source (a kept prompt and transcript, section 10) and whose answer is recorded, in an
-evaluation's rationale and score. The only things between that transcript and the ledger are the judge's
+evaluation's rationale and score. When the evals module's judge-on-end trigger starts the judge flow, no
+person chooses which build flow run's transcript the judge reads: the trigger names the flow run whose end
+it matched. The only things between that transcript and the ledger are the judge's
 answer schema bounds, which cap the rationale's length and refuse a hidden character and a
 credential-shaped run of characters in it, and its persona; the persona is intent, not a control. A score
 is a model's opinion formed from text other authors wrote, so no trigger, follow, or gate reads a score as
@@ -3059,17 +3093,20 @@ kind, always beside a git carrier and never the only one, with its address in no
 not in the setting (designed and not built; the message lane of section 6, which the message lane row of
 `prototype-plan.md` section 3 builds). A project with no repos has no carrier, and the relay does not
 change that, since it carries no chain that has no git carrier; the relay arrives without the module
-system hearing of it. Section 6's rules hold: each repo's ref namespace carries the project-wide events
-(membership, definitions, settings, and the events of parcels whose type declares no tag field,
-decisions among them) plus the events whose tag names that repo; a node pushes to and
+system hearing of it. Section 6's rules hold: each node writes its whole chain in the project, tags
+included, to every repo of the project, and nothing yet filters what a repo carries by tag; once
+multi-repo push and import filter by it (designed and not built), each repo's ref namespace carries the
+project-wide events (membership, definitions, settings, and the events of parcels whose type declares no
+tag field, decisions among them) plus the events whose tag names that repo. A node pushes to and
 imports from every repo it holds; import is idempotent on origin plus sequence, so an event that
 arrives through two repos is stored once. An archived or removed repo loses nothing project-wide,
 and a node regenerates that repo's own events to any destination from its own table: move before you
 archive. The tag on an event holds repo names, read at export from the field the parcel's type
 declares as its tag field (the software module's task type marks its module-owned `repos` field); a
 parcel with no value in it, and every event of no parcel, is project-wide. A retag is a field set on
-the tag field, not an event of its own, and carries the union of the old and the new repos. In phase 3
-every repo of a project carries the whole chain until multi-repo push filters by tag.
+the tag field, not an event of its own, and carries the union of the old and the new repos. Every repo
+of a project carries the whole chain, tags included, until multi-repo push filters by tag, which is
+designed and not built.
 
 Section 6 carries this in its repos paragraph. The rule: a node receives the events the repos it
 holds carry. The guidance (Brian, 2026-11-04): every member of a multi-repo project holds every

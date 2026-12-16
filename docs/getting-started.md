@@ -161,8 +161,10 @@ API with the token `gh auth token --hostname github.com` prints. Running `gh aut
 GitHub account selects a credential profile for the software module on this node instead: a directory
 of its own inside `modules-private/software/` in the node home, holding the account's token in a file
 named `github-token`, selected with `coa project module select-profile <project> software <profile>`. The
-open-pr and gated-merge steps then read the token from that file and nothing else, and pause naming
-the setting when it holds none. The profile covers the GitHub API alone: clones, fetches, and pushes
+open-pr, gated-merge, and pull-request-diff steps then read the token from that file and nothing else,
+and pause naming the setting when it holds none. The software module's base-move and review-request
+checks, which watch for a moved base and a requested review and are not steps, read the token through the
+same profile; when it holds none they pause nothing and try again at their next check. The profile covers the GitHub API alone: clones, fetches, and pushes
 still use this node's own git credentials, whatever profile is selected. The worktree step fetches the flow run's branch
 from the remote before it checks it out, so a branch someone updated there since the node last
 pushed it (a reviewer's "Update branch" or committed suggestion) is built on, and a branch deleted
