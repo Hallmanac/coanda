@@ -57,6 +57,12 @@ public sealed class EngineVocabularyTests
             ["test"],
             "The shell builtin test, a name Coanda does not own."),
         AllowedUse.OtherSense(
+            "src/Coanda.Sdk/Repositories/Git.cs",
+            ["test"],
+            NounSite.Literal,
+            ["GIT_TEST_COMMIT_GRAPH"],
+            "The environment variable git reads to force its commit-graph on, which every git command is given as 0: a name Coanda does not own."),
+        AllowedUse.OtherSense(
             "src/Coanda.Daemon/Executors/ClaudeCode/ShellWords.cs",
             ["eval"],
             NounSite.Literal,
