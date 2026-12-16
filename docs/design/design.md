@@ -1284,8 +1284,10 @@ the service refuses each to a session's principal whatever flow run it names.
 Binding a token to its own step does not keep members apart, though, any more than it keeps any two sessions
 apart (section 10 states that limit at its full width): every member's session runs as the same operating system
 user in the same work path, so a member holding `shell` can read a sibling's token from that sibling's process
-environment and act as the sibling with it, and can rewrite a live sibling's `prompt.md`, its skills, and `.coanda/review.diff`, since the tool guard allows any Edit
-or Write inside the work directory and refuses only the session's own skills root. The adversarial and
+environment and act as the sibling with it, and can rewrite a live sibling's `prompt.md`, its skills, and `.coanda/review.diff`, since the tool guard
+judges a Bash command only by the paths its words name and allows any of them inside the work directory, its own
+skills root included (the guard's refusal of a write into a session's own skills root holds only against
+Edit and Write, which no member holds). The adversarial and
 conformance reviewers are the members that hold `shell` and build in the work path; the security reviewer, which
 holds no shell and carries no session token in its environment, still reads a review diff, a persona file, and a
 prompt file those two can rewrite, so its confinement bounds what it can do and not what it is shown. This is a
