@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
+using Coanda.Core;
 using Coanda.Core.Definitions;
 using Coanda.Daemon;
 using Coanda.Daemon.Api.Endpoints;
@@ -48,17 +49,28 @@ public sealed class AgentOverlaySetSettings : AgentNameSettings
 {
     [CommandOption("--model <MODEL>")]
     [Description("The model the agent runs with on this node, one its published vendor's executor accepts.")]
-    public required string Model { get; init; }
+    public string? Model { get; init; }
 
     [CommandOption("--effort <EFFORT>")]
     [Description("The effort the agent runs with on this node, one its published vendor's executor accepts.")]
-    public required string Effort { get; init; }
+    public string? Effort { get; init; }
 }
 
 public sealed class AgentOverlaySetCommand : AsyncCommand<AgentOverlaySetSettings>
 {
     protected override async Task<int> ExecuteAsync(CommandContext context, AgentOverlaySetSettings settings, CancellationToken cancellationToken)
     {
+        // Checked before any daemon is contacted, so a missing or blank value never starts one.
+        if (string.IsNullOrWhiteSpace(settings.Model))
+        {
+            throw new DomainException("Give --model the model the agent runs with on this node.");
+        }
+
+        if (string.IsNullOrWhiteSpace(settings.Effort))
+        {
+            throw new DomainException("Give --effort the effort the agent runs with on this node.");
+        }
+
         using var client = new DaemonClient(NodeHome.Resolve());
         AgentOverlayChangeView set = await client.PostAsync<AgentOverlayChangeView>(
             "/agents/overlay", new AgentOverlaySetRequest(settings.ResolveProject(), settings.Agent, settings.Model, settings.Effort), cancellationToken);
