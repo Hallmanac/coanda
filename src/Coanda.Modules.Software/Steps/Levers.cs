@@ -76,6 +76,22 @@ public static class Levers
         $"Stop the flow run and start a new one on the parcel; someone else updated its branch on the remote, so performing step '{step}' again would push with the same lease and be refused the same way, while a new flow run's worktree step fetches the branch and builds on the remote's commits.";
 
     /// <summary>
+    /// Names the recoveries from a push refused because the branch's head is not <paramref name="reviewed"/>,
+    /// the head the flow run's latest review-diff result recorded. Performing the step again as things stand
+    /// would find the same head and pause the same way, so the lever offers two ways that pass the check:
+    /// putting the branch back at the recorded head in the flow run's work path, which drops the later
+    /// commits and leaves the branch holding what the reviewers' diff was taken from, then resuming; or
+    /// stopping the flow run, which removes its worktree but leaves the branch in the clone, and starting a
+    /// new one on the parcel, whose worktree step checks out the branch as the clone holds it, so its build
+    /// step builds on the later commit before its gates, review diff, and reviews run on what the branch
+    /// then holds.
+    /// </summary>
+    public static string ReviewedHeadMoved(string step, string workPath, string branch, string reviewed) =>
+        $"Performing step '{step}' again as things stand would find the same head and pause the same way. "
+        + $"Either put {branch} back at {reviewed}, the head the review-diff step recorded, in the flow run's work path (git -C {workPath} reset --hard {reviewed}), which drops the later commits, then resume the flow run to perform step '{step}' again; "
+        + $"or stop the flow run and start a new one on the parcel, whose build step builds on the later commits before its gates, review diff, and reviews run on what {branch} then holds.";
+
+    /// <summary>
     /// Names the recovery from a push refused because a commit it would send tracks <c>.coanda</c>. Neither
     /// performing the step again nor adding a commit that deletes <c>.coanda</c> is a way out, since the
     /// push checks every commit it would send and both leave the offending one among them. The person

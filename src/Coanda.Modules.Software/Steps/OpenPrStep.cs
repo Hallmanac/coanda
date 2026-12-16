@@ -24,6 +24,15 @@ namespace Coanda.Modules.Software.Steps;
 /// quoting the refusal, with a lever to stop the flow run, rewrite or delete the branch in the node's
 /// clone, and start a new flow run, since performing the step again or adding a commit that deletes
 /// <c>.coanda</c> would be refused the same way.
+/// When the latest recorded result of a review-diff visit in the dispatch's own flow run carries a
+/// <c>head</c> (<see cref="ReviewedHead"/>), and the commit the push would send is another one, nothing is
+/// pushed: the step pauses naming both heads, with a lever to put the branch back at the recorded head
+/// and resume, or to stop the flow run and start a new one. That check runs after the <c>.coanda</c>
+/// refusal and the worktree's changes, under the same hold of the clone as the push itself. It shows only
+/// that the commit pushed is the commit the review-diff step recorded as the head of its diff, not that the
+/// diff the reviewers read is that commit's change. A flow run with no recorded review-diff result, or
+/// whose latest one carries no head, as the one the review-diff step gives when it writes no diff does not,
+/// pushes, or is refused, exactly as it would be without the check.
 /// </summary>
 public sealed class OpenPrStep(ProjectClones clones, GitHubToken tokens, Func<GitHubClient> github) : ISoftwareStep
 {
@@ -78,7 +87,8 @@ public sealed class OpenPrStep(ProjectClones clones, GitHubToken tokens, Func<Gi
             return await context.PerformAgainAsync($"pushed nothing: no GitHub token is available, because {missing.Message}", cancellationToken);
         }
 
-        Push push = await clones.PushAsync(target, request.ParcelId, request.WorkPath, cancellationToken);
+        string? reviewed = ReviewedHead.Of(await context.FlowRunAsync(cancellationToken));
+        Push push = await clones.PushAsync(target, request.ParcelId, request.WorkPath, reviewed, cancellationToken);
         string head;
         switch (push)
         {
@@ -94,6 +104,13 @@ public sealed class OpenPrStep(ProjectClones clones, GitHubToken tokens, Func<Gi
                 return new DispatchAnswer.Paused(
                     $"Step '{refused}' pushed nothing: {tracks.Reason}",
                     Levers.CoandaPushed(refused, clones.ClonePathOf(target), ProjectClones.BranchOf(request.ParcelId)));
+            case Push.Unexpected unexpected:
+                string unpushed = await context.StepNameAsync(cancellationToken);
+                string moved = ProjectClones.BranchOf(request.ParcelId);
+                return new DispatchAnswer.Paused(
+                    $"Step '{unpushed}' pushed nothing: branch {moved} is at {unexpected.Head}, not at {unexpected.Expected}, the head the review-diff step of this flow run last recorded as the head of its diff, so the push would have sent a commit other than the head of that diff. "
+                    + "This check shows only that the commit pushed is the commit the review-diff step recorded as the head of its diff, not that the diff the reviewers read is that commit's change.",
+                    Levers.ReviewedHeadMoved(unpushed, request.WorkPath, moved, unexpected.Expected));
             case Push.Stale stale:
                 string step = await context.StepNameAsync(cancellationToken);
                 return new DispatchAnswer.Paused(

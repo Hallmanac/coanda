@@ -3,6 +3,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Coanda.Core;
+using Coanda.Core.FlowRuns;
 using Coanda.Core.Flows;
 using Coanda.Core.Parcels;
 using Coanda.Core.Registry;
@@ -192,6 +193,90 @@ public sealed class OpenPrStepTests : IAsyncLifetime
         // a refused push moves no ref
         Assert.Equal(Moved, runner.TrackingRef(Clone, ProjectClones.TrackingRefOf(branch)));
         Assert.Empty(github.Requests);
+    }
+
+    [Fact]
+    public async Task A_commit_made_after_the_review_diff_recorded_its_head_pauses_naming_both_heads_with_the_reviewed_head_lever_and_pushes_nothing()
+    {
+        Parcel parcel = await TaskAsync(Project, "Committed after the diff");
+        string branch = ProjectClones.BranchOf(parcel.Id);
+        Guid flowRunId = await ReviewedAsync(parcel.Id, ScriptedCommandRunner.PrimaryHead);
+        runner.AddBranch(Clone, branch, Moved);
+
+        SystemStepAnswer.Paused paused = Paused(await DispatchAsync(parcel.Id, flowRunId));
+
+        Assert.StartsWith($"Step 'open-pr' pushed nothing: branch {branch} is at {Moved}, not at {ScriptedCommandRunner.PrimaryHead}, the head the review-diff step", paused.Reason, StringComparison.Ordinal);
+        Assert.Contains("This check shows only that the commit pushed is the commit the review-diff step recorded as the head of its diff, not that the diff the reviewers read is that commit's change.", paused.Reason, StringComparison.Ordinal);
+        Assert.Equal(Levers.ReviewedHeadMoved("open-pr", node.Home.FlowRunWorkPath(Project, flowRunId), branch, ScriptedCommandRunner.PrimaryHead), paused.Lever);
+        // performing the step again as things stand would pause the same way, so the lever is not that
+        Assert.NotEqual(FlowRunLevers.PerformAgain("open-pr"), paused.Lever);
+        Assert.StartsWith("Performing step 'open-pr' again as things stand would find the same head and pause the same way.", paused.Lever, StringComparison.Ordinal);
+        Assert.DoesNotContain(runner.GitCalls, c => c.StartsWith("push ", StringComparison.Ordinal) || c.StartsWith("update-ref", StringComparison.Ordinal) || c.StartsWith("config ", StringComparison.Ordinal));
+        Assert.Null(runner.TrackingRef(Clone, ProjectClones.TrackingRefOf(branch)));
+        Assert.Empty(github.Requests);
+    }
+
+    [Fact]
+    public async Task A_branch_whose_head_is_the_head_the_review_diff_recorded_is_pushed_and_its_pull_request_opened()
+    {
+        Parcel parcel = await TaskAsync(Project, "Reviewed as pushed");
+        string branch = ProjectClones.BranchOf(parcel.Id);
+        Guid flowRunId = await ReviewedAsync(parcel.Id, Moved);
+        runner.AddBranch(Clone, branch, Moved);
+
+        JsonElement result = Opened(await DispatchAsync(parcel.Id, flowRunId));
+
+        Assert.Equal(Moved, result.GetProperty("head").GetString());
+        Assert.Contains($"push --force-with-lease=refs/heads/{branch}: origin {Moved}:refs/heads/{branch}", runner.GitCalls);
+        Assert.Equal(new FieldReference(FakeGitHub.Number.ToString(), FakeGitHub.Url), await FieldAsync(parcel.Id));
+    }
+
+    [Fact]
+    public async Task A_fix_lap_whose_latest_review_diff_recorded_the_branchs_head_is_pushed_though_an_earlier_one_recorded_another()
+    {
+        Parcel parcel = await TaskAsync(Project, "An honest fix lap");
+        string branch = ProjectClones.BranchOf(parcel.Id);
+        Guid flowRunId = await ReviewedAsync(parcel.Id, ScriptedCommandRunner.PrimaryHead, Moved);
+        runner.AddBranch(Clone, branch, Moved);
+
+        Assert.Equal(Moved, Opened(await DispatchAsync(parcel.Id, flowRunId)).GetProperty("head").GetString());
+    }
+
+    [Fact]
+    public async Task Only_the_latest_review_diff_result_counts_so_an_earlier_one_recording_the_branchs_head_does_not_let_it_push()
+    {
+        Parcel parcel = await TaskAsync(Project, "Reviewed earlier, not latest");
+        string branch = ProjectClones.BranchOf(parcel.Id);
+        Guid flowRunId = await ReviewedAsync(parcel.Id, Moved, ScriptedCommandRunner.PrimaryHead);
+        runner.AddBranch(Clone, branch, Moved);
+
+        SystemStepAnswer.Paused paused = Paused(await DispatchAsync(parcel.Id, flowRunId));
+
+        Assert.StartsWith($"Step 'open-pr' pushed nothing: branch {branch} is at {Moved}, not at {ScriptedCommandRunner.PrimaryHead}, ", paused.Reason, StringComparison.Ordinal);
+        Assert.Equal(Levers.ReviewedHeadMoved("open-pr", node.Home.FlowRunWorkPath(Project, flowRunId), branch, ScriptedCommandRunner.PrimaryHead), paused.Lever);
+        Assert.DoesNotContain(runner.GitCalls, c => c.StartsWith("push ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_flow_run_with_no_review_diff_result_is_pushed_as_before()
+    {
+        Parcel parcel = await TaskAsync(Project, "Never reviewed");
+        string branch = ProjectClones.BranchOf(parcel.Id);
+        Guid flowRunId = await ReviewedAsync(parcel.Id);
+        runner.AddBranch(Clone, branch, Moved);
+
+        Assert.Equal(Moved, Opened(await DispatchAsync(parcel.Id, flowRunId)).GetProperty("head").GetString());
+    }
+
+    [Fact]
+    public async Task A_latest_review_diff_result_carrying_no_head_is_pushed_as_before_whatever_an_earlier_one_recorded()
+    {
+        Parcel parcel = await TaskAsync(Project, "No diff written last");
+        string branch = ProjectClones.BranchOf(parcel.Id);
+        Guid flowRunId = await ReviewedAsync(parcel.Id, ScriptedCommandRunner.PrimaryHead, null);
+        runner.AddBranch(Clone, branch, Moved);
+
+        Assert.Equal(Moved, Opened(await DispatchAsync(parcel.Id, flowRunId)).GetProperty("head").GetString());
     }
 
     [Theory]
@@ -575,6 +660,31 @@ public sealed class OpenPrStepTests : IAsyncLifetime
         (Guid flowRunId, Guid dispatchId) = await node.HeldAsync(parcelId, "open-pr", project);
         held[flowRunId] = dispatchId;
         return flowRunId;
+    }
+
+    /// <summary>
+    /// A flow run on the parcel that visited its review-diff step once for each of <paramref name="heads"/>,
+    /// in order, each visit recording a done result with that head, or, for a null, the result with only a
+    /// reason that the step gives when it writes no diff, and then sits in its open-pr step holding a
+    /// dispatch of it, whose id it gives.
+    /// </summary>
+    private async Task<Guid> ReviewedAsync(Guid parcelId, params string?[] heads)
+    {
+        FlowRunService flowRuns = node.FlowRuns;
+        FlowRun started = await flowRuns.StartAsync(Principal.LocalOwner, Project, parcelId, SoftwareNode.Steps.Name, None);
+        foreach (string? head in heads)
+        {
+            await flowRuns.StartStepAsync(Principal.LocalOwner, Project, started.Id, "review-diff", None);
+            JsonElement result = head is null
+                ? JsonSerializer.SerializeToElement(new { verdict = "done", systemStep = SoftwareSteps.ReviewDiff, reason = "Wrote no .coanda/review.diff: the test says so." })
+                : JsonSerializer.SerializeToElement(new { verdict = "done", systemStep = SoftwareSteps.ReviewDiff, @base = ScriptedCommandRunner.PrimaryHead, head });
+            await flowRuns.RecordResultAsync(Principal.LocalOwner, Project, started.Id, "review-diff", SoftwareSteps.ReviewDiff, result, None);
+        }
+
+        await flowRuns.StartStepAsync(Principal.LocalOwner, Project, started.Id, "open-pr", None);
+        FlowRun dispatched = await flowRuns.DispatchedAsync(Principal.LocalOwner, Project, started.Id, "open-pr", None);
+        held[started.Id] = dispatched.Current?.DispatchId ?? throw new InvalidOperationException("The flow run holds no dispatch.");
+        return started.Id;
     }
 
     private Task<SystemStepAnswer> DispatchAsync(Guid parcelId, Guid flowRunId, string project = Project) =>
