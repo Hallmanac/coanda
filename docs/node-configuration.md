@@ -480,8 +480,11 @@ are already recorded keeps them, whatever the list says; `coa project module` ch
 Every name in the list must be a module the starting daemon hosts. A name it does not host stops the
 start, and the refusal lists the modules it does host. `coa daemon run` hosts the software, record,
 and evals modules today, so a node starts with a list naming any of them, or with `[]`.
-Leaving the list out means `["software"]`, so the record module, which ships the `decision` and
-`lesson` parcel types, and the evals module, which ships the `evaluation` parcel type, the `judge`
+Leaving the list out means `["software"]`, so the record module, which ships the `decision`,
+`lesson`, and `distillation` parcel types, the `distill` agent and flow, and the `distill-on-build-end`
+trigger, which distills at most 4 `build` flow run ends on a task an hour in a project (a ceiling of
+about 96 distill flow runs and about 192 US dollars a day, as `src/Coanda.Modules.Record/README.md`
+explains), and the evals module, which ships the `evaluation` parcel type, the `judge`
 agent and flow, and the `judge-on-end` trigger, which judges at most one `build` flow run end an hour
 in a project (a ceiling of about 24 a day, as `src/Coanda.Modules.Evals/README.md` explains), are each
 off for a new project unless the list names it or `coa project module` switches it on. Before
@@ -639,6 +642,6 @@ naming each setting the module needs and the command that supplies it; once they
 the flow run to perform the step.
 
 The daemon hosts the software module, whose settings and profiles are described above, and the record
-module, which declares no settings, so `coa project module show` lists none for it and `coa project
-module set` refuses any name given for it. These commands refuse a module that is not switched on for
-the project, and one this node holds no settings schema for.
+and evals modules, neither of which declares any settings, so `coa project module show` lists none for
+either and `coa project module set` refuses any name given for either. These commands refuse a module
+that is not switched on for the project, and one this node holds no settings schema for.
