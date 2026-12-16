@@ -2374,7 +2374,8 @@ after the last inspection.
 ## 13. Operations
 
 One self-contained binary per platform, the daemon and the CLI in one executable, carried in the
-release archive with the software engineering module's artifact beside it. Install is download and
+release archive with the artifacts of the three modules the first version bundles (section 14.12,
+item 5), the software engineering, record, and evals modules, beside it. Install is download and
 run; the SQLite file is created on first start in the node home, and the first daemon start
 installs the software engineering module from the release archive (decision 836ec405). The
 measure of section 2, cold install to first merged pull request, includes that module install
@@ -2404,6 +2405,15 @@ flows, agents, and triggers, each a validated definition. A module extends it wi
 out-of-process program the daemon installs, starts, and supervises, speaking a JSON contract in both
 directions, writable in any language, loaded only when a signed approval the node accepts covers the
 exact artifact on disk.
+
+A module may also ship definitions and no code. The record and evals modules (section 14.10.1) each ship a
+manifest and a definitions folder and no code of their own, and the first version's host composes such a
+module as the SDK's stock module (`StockModule`), which describes no step, event kind, subscription, or
+setting, so there is no process to start. Until phase 6 no module's start command is run, the software
+module's included, since the daemon hosts every module in process. The record and evals manifests' start
+command names a program that no build produces, because the manifest schema requires one, and having no
+code, neither module has a program to become; what a definitions-only module's start command means is
+left to install and supervision in phase 6.
 
 A module is not a new architecture. It packages three seams the design already had (integration
 adapters behind one interface, definitions as import and export, and the system step registry) with
@@ -2764,7 +2774,9 @@ yields no GitHub token.
 
 ### 14.7 Supervision
 
-A module's manifest names its start command. The daemon starts the process with its address and
+A module's manifest names its start command (a module that ships definitions and no code is the
+exception section 14.1 describes: its start command names a program that no build produces, and nothing
+is started for it). The daemon starts the process with its address and
 module token in the environment, waits for health, calls describe, and records the answer. It
 restarts a failed process with backoff, and when a module keeps failing it pauses the flow runs that
 reach the module's steps, naming the module in the reason; it never dispatches a step to a module
@@ -2777,7 +2789,8 @@ flow run reaches a step that moved. A project runs one version of a module at a 
 
 **The artifact** is a directory with `module.json` (name, a plain directory name that prefixes its
 steps and event kinds; version; module API version; start command; source URL and commit), the
-executable, a definitions folder of JSON, and, when the module ships skills, a skills folder of one
+executable (none for a module that ships definitions and no code, section 14.1), a definitions
+folder of JSON, and, when the module ships skills, a skills folder of one
 folder per skill holding a `SKILL.md`. The manifest does not list steps; describe is the one
 source of truth about what the module does.
 
@@ -2795,7 +2808,19 @@ default.
 project module on <project> <module>` and `coa project module off <project> <module>`; each leaves
 the project's other modules as they were, and neither is open to a session or a module. Switching
 on a module this node does not host is refused, naming the modules it does host. A repeated switch
-(on when already on, off when already off) records nothing and says nothing changed.
+(on when already on, off when already off) records nothing and says nothing changed. A trigger a
+module ships fires only in a project the module is switched on for, so switching the module on is the
+only consent the trigger needs, and from then on it may start a paid agent run with no further act by
+anyone. The record and evals modules each ship one such trigger. The record module's
+`distill-on-build-end` creates a distillation and starts the distill flow on it at the end of a build
+flow run on a task, at most 4 in a project in any sliding hour, and each distill flow run runs under a
+budget of 2 US dollars, so a ceiling of about 192 dollars a day in a project. The evals module's
+`judge-on-end` creates an evaluation and starts the judge flow on it at the end of a flow run of any
+flow named build, at most 1 in a project in any sliding hour, and each judge flow run runs under a
+budget of 5 US dollars, so a ceiling of about 120 dollars a day in a project. Each ceiling is that of
+the shipped trigger: a project trigger of the same name with a higher cap raises it, a flow run started
+by hand is not counted, and two nodes can together pass a cap between imports, as section 7's trigger
+paragraph says.
 
 **What a module's feed delivers across a switch.** A module's feed keeps one position per module on
 each node, not one per project. Each time the feed reads a page of the record past that position,
@@ -2807,6 +2832,29 @@ receives none of the project's events that the feed reads afterwards, but a page
 switch-off is still delivered in full. And an event recorded while the module was off is delivered
 if the feed reads it only after a later switch-on.
 
+**A live flow run when its module is switched off.** Switching a module off checks no live flow run.
+A flow run already under way keeps the flow it started under, which it reads by the hash it recorded
+whatever the switch says. An agent step already running finishes, and its answer is recorded. A module
+step already dispatched runs on: any call it makes to the core after the switch is refused, since the
+core refuses a module in a project it is not switched on for; an answer its dispatch call returns is
+recorded as the daemon records any answer; and a later status ask about a dispatch that answered
+running pauses, as a dispatch would. The flow run pauses at the next step that needs the module. A step
+the module provides pauses with a reason that names the module: "Step '<step>' names the system step
+'<name>', which no module switched on for project '<project>' provides; it names module '<module>',
+which is not switched on for the project." An agent step whose agent the module ships pauses because
+the agent no longer resolves, with a reason that does not name the module: "Step '<step>' names the
+agent '<agent>', which resolution does not return as a published agent for project '<project>'." A
+core step that creates a parcel of a type the module ships, as the distill flow's derive-parcels step
+creates lessons, pauses because the type no longer resolves, and its reason does not name the module
+either: "Step '<step>' could not derive parcels: entry <n> of the answer of step '<from>' names the
+type '<type>', which project '<project>' resolves no parcel type of." A retry that resumes a session
+keeps the skills that session launched with: it checks that each still has the content its launch
+recorded, and never whether the module is on. A type source whose type the module ships renders as not
+present, as section 9 says. When the module switched off is the software module, the flow run's
+worktree stays after the flow run ends, since the feed delivers no end it reads while the module is off
+and the core refuses the module's read of the flow run: the module removes it only in the sweep its
+first health call runs, so only once the module is switched on again and the daemon has restarted.
+
 **Approval** is one signed record: module, version, artifact hash, module API version, source URL
 and commit, signer, issued at, and a review id; signed with ed25519, the primitive the event chain
 uses. The daemon checks it at install and at every start of the module against the hash of what is
@@ -2816,7 +2864,8 @@ registry's signatures come from an automated review: the module's source must be
 source-available, and a reviewing agent with read-only tools, treating the module's text as
 untrusted (prompt injection aimed at the reviewer), scans it for vulnerabilities and above all for
 malicious capability. The review pipeline is built later; the review id is its hook. Until it exists
-the registry's approved list holds one entry, the software engineering module.
+the registry's approved list holds three entries, the three modules the first version bundles
+(section 14.12, item 5): the software engineering, record, and evals modules.
 
 **Owner-signed modules.** An owner may have their agent write a module and sign it with `coa module
 sign`, which produces an approval the install verifies like any other. Its record reads "approved by
@@ -3116,6 +3165,18 @@ The definition service validates a flow's system step names against the describe
 modules switched on for the project, instead of against the daemon's registered names, and the "no
 implementation" pause names the module. About two thousand of the three thousand lines in the
 folders named move. Decision 60c00a83 carries over: no module test touches GitHub.
+
+#### 14.10.1 The record and evals modules
+
+The record and evals modules ship definitions and no code (section 14.1), and what switching either on
+starts and costs is in section 14.8. The record module ships three parcel types (`decision`, `lesson`,
+and `distillation`), one flow (`distill`), one agent (`distill`, confined), and one trigger
+(`distill-on-build-end`). The evals module ships one parcel type (`evaluation`), one flow (`judge`), one
+agent (`judge`, confined), and one trigger (`judge-on-end`). Neither ships a step, an event kind, a
+skill, or a setting. The distill flow closes its distillation as `distilled` when it ends, but no flow
+closes an evaluation parcel: the judge flow moves an evaluation it scores to `scored` and holds one it
+cannot score at `open`, neither of which is the type's terminal stage, so each evaluation the trigger
+creates stays out of the terminal stage, at `scored` or at `open`, until a person closes it.
 
 ### 14.11 Spec first, and the SDK
 
