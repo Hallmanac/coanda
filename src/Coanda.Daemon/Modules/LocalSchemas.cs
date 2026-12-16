@@ -15,7 +15,8 @@ public static class LocalSchemas
     /// <summary>
     /// The schema <paramref name="schema"/> holds. A reference outside it is refused with a
     /// <see cref="DomainException"/> whose rule <paramref name="refused"/> words from the reference, and a
-    /// schema that cannot be read with one whose rule <paramref name="unreadable"/> words from the reason.
+    /// schema that cannot be read with one whose rule <paramref name="unreadable"/> words from the reason
+    /// and whose inner exception is the one the reader threw.
     /// </summary>
     public static async Task<JsonSchema> ReadAsync(
         string schema, Func<string, string> refused, Func<string, string> unreadable, CancellationToken cancellationToken)
@@ -34,9 +35,10 @@ public static class LocalSchemas
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            // The schema is the module's, so a schema the reader cannot read is a rule the module broke.
+            // The schema is the module's, so a schema the reader cannot read is a rule the module broke. The
+            // reader's exception goes along as the inner one, so its type and stack reach whoever prints it.
             throw exception.InnerException as DomainException
-                ?? new DomainException(unreadable(exception.Message));
+                ?? new DomainException(unreadable(exception.Message), exception);
         }
     }
 
