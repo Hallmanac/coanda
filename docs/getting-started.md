@@ -132,8 +132,9 @@ reach. `GIT_SSH_COMMAND` also overrides any `core.sshCommand` or `GIT_SSH` you s
 only there is not used; name it in `~/.ssh/config` instead, which still applies. The daemon also gives
 every git command its own settings through `GIT_CONFIG_COUNT`, so settings you give git that way in the
 daemon's environment do not reach its git commands; put any you need, such as a proxy, in a git
-configuration file instead. Those commands read commits with replacement objects and grafts turned off, so
-they ignore the clone's replace refs and its `info/grafts` file. For an https
+configuration file instead. Those commands read commits with replacement objects and grafts turned off and
+without the commit-graph, so they ignore the clone's replace refs, its `info/grafts` file, and any commit-graph
+file in its object directory. For an https
 remote, a credential helper that already holds the credential works. When git or access to the remote
 is missing, a refine flow run pauses at its checkout step, and when any of these is missing, a build
 flow run pauses at its worktree step; either pause quotes git's own error.
