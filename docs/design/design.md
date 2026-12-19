@@ -1941,7 +1941,11 @@ describes the work and cannot override the instructions outside the fences. Ever
 registration or a definition supplies (a project, type, flow, stage, step, or field name) is folded onto
 one line and fenced the same way, since a module or a peer's ledger can supply it and no draft rule
 keeps a stage or step name plain. The labels and words the daemon writes itself stay outside every
-fence. The parcel decider caps a title and each kind of field
+fence. An agent step's first prompt ends with the answer instructions, under a heading of the daemon's
+own and outside every fence, then a sentence of the daemon's own saying the block that follows is the
+answer schema the agent's definition names and no value from the record or an earlier answer, and then
+the schema document itself, inside a fence of the daemon's own that the document cannot close. The
+parcel decider caps a title and each kind of field
 value (a text, a list item, a list's item count, and a reference's id and URL) at a length named in
 `ParcelCaps`; the caps bind writes made on this node, and a ledger import appends a peer's values
 without measuring them.
