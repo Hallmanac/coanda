@@ -187,25 +187,11 @@ public sealed class PullRequestDiffGitTests : IAsyncLifetime
 
         Done(await DispatchAsync(parcel, flowRun));
 
-        string noHooks = Path.Combine(clone, "HEAD", "hooks");
         IReadOnlyList<CommandLine> commands = recorder.Git;
         Assert.Contains(commands, c => c.IsGit("fetch"));
         Assert.Contains(commands, c => c.IsGit("diff"));
         Assert.Contains(commands, c => c.IsGit("log"));
-        Assert.All(commands, c =>
-        {
-            IReadOnlyDictionary<string, string> settings = Settings(c);
-            Assert.Equal("1", c.Environment["GIT_NO_REPLACE_OBJECTS"]);
-            Assert.Equal("false", settings["core.useReplaceRefs"]);
-            Assert.Equal("/dev/null", c.Environment["GIT_GRAFT_FILE"]);
-            Assert.Equal("false", settings["core.commitGraph"]);
-            Assert.Equal("false", settings["gc.writeCommitGraph"]);
-            Assert.Equal("false", settings["fetch.writeCommitGraph"]);
-            Assert.Equal("0", c.Environment["GIT_TEST_COMMIT_GRAPH"]);
-            Assert.Equal(noHooks, settings["core.hooksPath"]);
-            Assert.All(new[] { "reference-transaction", "post-checkout", "post-index-change", "pre-auto-gc" }, e => Assert.Equal("false", settings[$"hook.{e}.enabled"]));
-            Assert.Equal("false", settings["core.fsmonitor"]);
-        });
+        Assert.All(commands, Guarded);
         IReadOnlyDictionary<string, string> write = Settings(Assert.Single(commands, c => c.IsGit("read-tree")));
         Assert.Equal(
             [string.Empty, string.Empty, string.Empty, "false"],
@@ -474,17 +460,46 @@ public sealed class PullRequestDiffGitTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Performed_again_at_the_same_head_it_keeps_the_checkout_and_writes_both_files_again()
+    public async Task Performed_again_at_the_same_head_it_writes_the_checkout_afresh_whatever_the_work_path_was_left_holding()
     {
         (Guid parcel, Guid flowRun, string work) = await AtStepAsync();
         Done(await DispatchAsync(parcel, flowRun));
+        string[] tracked = (await GitAsync(clone, "ls-tree", "-r", "--name-only", merge)).Split('\n');
+        Assert.Contains("feature.txt", tracked);
+        Assert.Contains("side.txt", tracked);
+        Dictionary<string, byte[]> written = tracked.ToDictionary(
+            f => f, f => File.ReadAllBytes(Path.Combine(work, f)), StringComparer.Ordinal);
+        await File.WriteAllTextAsync(Path.Combine(work, "feature.txt"), "changed after the first performance\n", None);
+        await File.WriteAllTextAsync(Path.Combine(work, "untracked.txt"), "added after the first performance\n", None);
         File.Delete(Path.Combine(work, ".coanda", PullRequestDiffStep.LogFileName));
+        string outside = Path.Combine(node.Home.Path, "outside.txt");
+        await File.WriteAllTextAsync(outside, "outside the work path\n", None);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.Delete(Path.Combine(work, "side.txt"));
+            File.CreateSymbolicLink(Path.Combine(work, "side.txt"), outside);
+        }
+
         int before = recorder.Git.Count;
 
         Assert.Equal(merge, Done(await DispatchAsync(parcel, flowRun)).GetProperty("head").GetString());
 
-        Assert.DoesNotContain(recorder.Git.Skip(before), c => c.IsGit("worktree", "add") || c.IsGit("worktree", "remove"));
+        Assert.All(tracked, f => Assert.Equal(written[f], File.ReadAllBytes(Path.Combine(work, f))));
+        string[] entries = [.. Directory.EnumerateFileSystemEntries(work, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 })];
+        Assert.DoesNotContain(entries, e => new FileInfo(e).LinkTarget is not null);
+        string[] expected = [.. tracked, ".git", $".coanda/{PullRequestDiffStep.DiffFileName}", $".coanda/{PullRequestDiffStep.LogFileName}"];
+        Assert.Equal(
+            expected.Order(StringComparer.Ordinal),
+            entries.Where(File.Exists).Select(e => Path.GetRelativePath(work, e).Replace('\\', '/')).Order(StringComparer.Ordinal),
+            StringComparer.Ordinal);
+        Assert.Contains("+the feature", Read(work, PullRequestDiffStep.DiffFileName), StringComparison.Ordinal);
         Assert.StartsWith($"commit {merge}\n", Read(work, PullRequestDiffStep.LogFileName), StringComparison.Ordinal);
+        Assert.Equal("outside the work path\n", await File.ReadAllTextAsync(outside, None));
+        Assert.Single(await ListedAsync(), w => !w.Bare);
+        IReadOnlyList<CommandLine> again = [.. recorder.Git.Skip(before)];
+        Assert.Contains(again, c => c.IsGit("worktree", "remove"));
+        Assert.Contains(again, c => c.IsGit("worktree", "add"));
+        Assert.All(again, Guarded);
     }
 
     [Fact]
@@ -526,6 +541,40 @@ public sealed class PullRequestDiffGitTests : IAsyncLifetime
 
         Assert.False(Directory.Exists(work));
         Assert.DoesNotContain(await ListedAsync(), w => RealPath.Same(w.Path, work));
+    }
+
+    [Fact]
+    public async Task The_removal_at_the_end_of_the_flow_run_runs_with_no_hook_and_the_fsmonitor_off()
+    {
+        (Guid parcel, Guid flowRun, string work) = await AtStepAsync();
+        Done(await DispatchAsync(parcel, flowRun));
+        await node.StopAsync(flowRun);
+        int before = recorder.Git.Count;
+
+        await module.FeedAsync(new FeedDelivery([new FeedEvent.FlowRunEnded(Project, 1, flowRun)]), None);
+
+        Assert.False(Directory.Exists(work));
+        Guarded(Assert.Single(recorder.Git.Skip(before), c => c.IsGit("worktree", "remove")));
+        Assert.Empty(Directory.EnumerateFiles(marks));
+    }
+
+    /// <summary>
+    /// Asserts that <paramref name="command"/> runs with replacement objects, grafts, and the commit-graph off,
+    /// <c>core.hooksPath</c> under the clone's <c>HEAD</c>, the hook events turned off, and <c>core.fsmonitor</c> off.
+    /// </summary>
+    private void Guarded(CommandLine command)
+    {
+        IReadOnlyDictionary<string, string> settings = Settings(command);
+        Assert.Equal("1", command.Environment["GIT_NO_REPLACE_OBJECTS"]);
+        Assert.Equal("false", settings["core.useReplaceRefs"]);
+        Assert.Equal("/dev/null", command.Environment["GIT_GRAFT_FILE"]);
+        Assert.Equal("false", settings["core.commitGraph"]);
+        Assert.Equal("false", settings["gc.writeCommitGraph"]);
+        Assert.Equal("false", settings["fetch.writeCommitGraph"]);
+        Assert.Equal("0", command.Environment["GIT_TEST_COMMIT_GRAPH"]);
+        Assert.Equal(Path.Combine(clone, "HEAD", "hooks"), settings["core.hooksPath"]);
+        Assert.All(new[] { "reference-transaction", "post-checkout", "post-index-change", "pre-auto-gc" }, e => Assert.Equal("false", settings[$"hook.{e}.enabled"]));
+        Assert.Equal("false", settings["core.fsmonitor"]);
     }
 
     /// <summary>The pull request as GitHub reads it, from <see cref="reported"/>.</summary>

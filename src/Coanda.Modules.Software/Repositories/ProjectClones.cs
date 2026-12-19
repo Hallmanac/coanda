@@ -652,10 +652,11 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
     /// Every git command runs under <see cref="UnhookedEnvironment"/>, and the files are written as
     /// <see cref="CheckOutPrimaryAsync"/> writes them, with no filter run, and with <c>core.symlinks</c> false,
     /// so a symbolic link the head tracks is written as a plain file holding the link's target. A work path
-    /// that already holds a fully written detached checkout at <paramref name="head"/> keeps it; one holding a
-    /// worktree on a branch is refused and left as it is; any other entry there is removed before the
-    /// checkout is made, and whenever the method refuses before a checkout is made, so no checkout of another
-    /// commit is ever left standing for this one. The diff runs from the merge base to the head with no color, no
+    /// holding a worktree on a branch is refused and left as it is; any other entry there is removed and the
+    /// checkout written again, even a detached checkout already at <paramref name="head"/>, so the files are
+    /// always the head's as git writes them, whatever an earlier step or performance changed or added there.
+    /// Such an entry is also removed whenever the method refuses before a checkout is made, so no checkout of
+    /// another commit is ever left standing for this one. The diff runs from the merge base to the head with no color, no
     /// external diff driver, no textconv, and <c>a/</c> and <c>b/</c> prefixes; the log lists, newest first
     /// with no parent before its children, every commit reachable from the head and not from that merge base,
     /// merges included, in <see cref="PullRequestLogFormat"/>, re-encoded as UTF-8, with no signature
@@ -724,17 +725,14 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
             return await RefuseAsync(tracksCoanda);
         }
 
-        bool kept = here is { Stale: false, Locked: null, Branch: null, Head: { } checkedOut }
-            && string.Equals(checkedOut, tip, StringComparison.Ordinal);
-        if (!kept)
+        // Whatever an earlier step or performance left at the work path goes, even a checkout already at
+        // the head, so the files a reviewer reads are always the head's as git writes them.
+        if (here is not null)
         {
-            if (here is not null)
-            {
-                await RemoveEntryAsync(clone, here, unhooked, cancellationToken);
-            }
-
-            await WriteCheckoutAsync(clone, workPath, tip, unhooked, [("core.symlinks", "false")], cancellationToken);
+            await RemoveEntryAsync(clone, here, unhooked, cancellationToken);
         }
+
+        await WriteCheckoutAsync(clone, workPath, tip, unhooked, [("core.symlinks", "false")], cancellationToken);
 
         try
         {
@@ -1663,7 +1661,8 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
     /// discards. The <c>git status</c> that lists them runs as a read-only checkout's commands do, with no
     /// hook, <c>core.fsmonitor</c>, or filter driver run (<see cref="UnhookedEnvironment"/>,
     /// <see cref="UnfilteredEnvironmentAsync"/>); when the filter settings cannot be read, or the status
-    /// fails, the changes are logged as unlisted and the worktree is removed all the same.
+    /// fails, the changes are logged as unlisted and the worktree is removed all the same. The removal
+    /// runs with no hook and <c>core.fsmonitor</c> off too, as the status does.
     /// </summary>
     private async Task DiscardAsync(string clone, ListedWorktree entry, Guid flowRunId, CancellationToken cancellationToken)
     {
@@ -1691,7 +1690,7 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
             }
         }
 
-        await RemoveEntryAsync(clone, entry, cancellationToken);
+        await RemoveEntryAsync(clone, entry, UnhookedEnvironment(clone), cancellationToken);
     }
 
     /// <summary>
