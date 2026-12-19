@@ -673,7 +673,11 @@ public static partial class ClaudeCodeInvocation
     /// The prompt the session's first process receives: the context itself, so an agent that cannot
     /// read files still has it, the names of the two files that hold the parcel's record and the
     /// context in the session's folder (<paramref name="folder"/>, <see cref="SessionFolder.Root"/> when none is given),
-    /// and the answer schema the reply must end in.
+    /// and, under the heading <c># Your answer</c>, the answer instructions and the answer schema the reply must
+    /// end in. The instructions, and the sentence saying the block after them is the answer schema the agent's
+    /// definition names rather than a value from the record or an earlier answer, sit outside every fence; the
+    /// schema document sits inside a fence of the daemon's own that the document cannot close
+    /// (<see cref="Fences.Block(string, string)"/>).
     /// </summary>
     public static string Prompt(string context, AnswerSchema schema, SessionFolder? folder = null)
     {
@@ -682,15 +686,23 @@ public static partial class ClaudeCodeInvocation
         var prompt = new StringBuilder();
         prompt.Append(context).Append("\n\n");
         prompt.Append($"The parcel's record is in {within.ParcelFile} and this context is in {within.PromptFile}, both under your working directory.\n\n");
+        prompt.Append("# Your answer\n\n");
         prompt.Append("End your reply with your answer: exactly one JSON object, and nothing after it, with a \"verdict\" of ")
             .Append(string.Join(" or ", schema.Verdicts.Select(v => $"\"{v}\"")))
             .Append(". The object must be one that the '")
             .Append(schema.Name)
-            .Append("' answer schema below accepts; do not repeat the schema itself.\n\n```json\n")
-            .Append(schema.Document)
-            .Append("\n```\n");
+            .Append("' answer schema below accepts; do not repeat the schema itself.\n\n");
+        prompt.Append(AnswerSchemaSentence).Append("\n\n");
+        prompt.Append(Fences.Block(schema.Document, "json")).Append('\n');
         return prompt.ToString();
     }
+
+    /// <summary>
+    /// The daemon's own sentence, outside every fence, saying what the fenced block after the answer
+    /// instruction is.
+    /// </summary>
+    public const string AnswerSchemaSentence =
+        "The fenced block that follows is the answer schema your agent's definition names: the JSON object that ends your reply must take the form it describes, and it is not a value from the parcel's record or from an earlier step's answer.";
 
     private static List<string> Process(string sessionFlag, Guid sessionId, IReadOnlyList<string> session, decimal spendCap) =>
     [

@@ -103,6 +103,58 @@ public sealed class ClaudeCodeExecutorTests : IDisposable
         await executor.StopAsync(outcome.Session, None);
     }
 
+    [Fact]
+    public void The_first_prompt_heads_the_answer_and_says_outside_every_fence_that_the_block_is_the_answer_schema()
+    {
+        AnswerSchema schema = Triage("Pick one.").ResolveAnswerSchema();
+
+        string prompt = ClaudeCodeInvocation.Prompt("Step: triage", schema);
+
+        int files = prompt.IndexOf("The parcel's record is in .coanda/parcel.md and this context is in .coanda/prompt.md, both under your working directory.", StringComparison.Ordinal);
+        int heading = prompt.IndexOf("\n# Your answer\n", StringComparison.Ordinal);
+        int instruction = prompt.IndexOf("End your reply with your answer: exactly one JSON object, and nothing after it, with a \"verdict\" of \"not-for-me\" or \"taken\". The object must be one that the 'triage' answer schema below accepts", StringComparison.Ordinal);
+        int sentence = prompt.IndexOf("The fenced block that follows is the answer schema your agent's definition names: the JSON object that ends your reply must take the form it describes, and it is not a value from the parcel's record or from an earlier step's answer.", StringComparison.Ordinal);
+        int fence = prompt.IndexOf("\n```json\n", StringComparison.Ordinal);
+        Assert.True(files >= 0 && files < heading && heading < instruction && instruction < sentence && sentence < fence, prompt);
+        Assert.DoesNotContain("`", prompt[..fence], StringComparison.Ordinal);
+        Assert.Single(prompt.Split('\n'), line => line.Contains("record is in", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("Wrap code in ``` fences.", "````")]
+    [InlineData("Wrap code in ```` fences.", "`````")]
+    public void The_answer_schema_sits_in_a_fence_longer_than_any_run_of_backticks_it_holds(string description, string expected)
+    {
+        AgentDefinition triage = Triage(description);
+        AnswerSchema schema = triage.ResolveAnswerSchema();
+        Assert.Contains(description, schema.Document, StringComparison.Ordinal);
+
+        string prompt = ClaudeCodeInvocation.Prompt("Step: triage", schema);
+
+        string[] lines = prompt.Split('\n');
+        int opening = Array.IndexOf(lines, expected + "json");
+        Assert.True(opening >= 0, prompt);
+        int closing = Array.IndexOf(lines, expected, opening + 1);
+        Assert.True(closing > opening, prompt);
+        Assert.DoesNotContain(lines, line => line.StartsWith("```", StringComparison.Ordinal) && line != expected + "json" && line != expected);
+        using JsonDocument shown = JsonDocument.Parse(string.Join('\n', lines[(opening + 1)..closing]));
+        JsonElement content = Assert.IsType<JsonElement>(triage.AnswerSchemaContent);
+        Assert.True(JsonElement.DeepEquals(content, shown.RootElement), prompt);
+    }
+
+    private static AgentDefinition Triage(string description)
+    {
+        JsonObject content = new()
+        {
+            ["type"] = "object",
+            ["description"] = description,
+            ["required"] = new JsonArray("verdict"),
+            ["properties"] = new JsonObject { ["verdict"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("not-for-me", "taken") } },
+        };
+        using JsonDocument document = JsonDocument.Parse(content.ToJsonString());
+        return SoftwareAgents.Build with { Name = "triage", AnswerSchema = "triage", AnswerSchemaContent = document.RootElement.Clone() };
+    }
+
     [Theory]
     [InlineData("read", "Read")]
     [InlineData("search", "Glob,Grep")]
