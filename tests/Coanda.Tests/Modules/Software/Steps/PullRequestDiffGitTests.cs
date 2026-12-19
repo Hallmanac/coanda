@@ -502,6 +502,32 @@ public sealed class PullRequestDiffGitTests : IAsyncLifetime
         Assert.All(again, Guarded);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Performed_again_after_a_stopped_removal_left_part_of_the_checkout_it_writes_the_checkout_afresh(bool pruned)
+    {
+        (Guid parcel, Guid flowRun, string work) = await AtStepAsync();
+        Done(await DispatchAsync(parcel, flowRun));
+        // A removal stopped once git deleted the worktree's .git file leaves the rest of the directory, and an
+        // entry git lists as prunable until a later prune drops it.
+        File.Delete(Path.Combine(work, ".git"));
+        await File.WriteAllTextAsync(Path.Combine(work, "untracked.txt"), "left by the stopped removal\n", None);
+        if (pruned)
+        {
+            await GitAsync(clone, "worktree", "prune");
+            Assert.DoesNotContain(await ListedAsync(), w => RealPath.Same(w.Path, work));
+        }
+
+        Assert.Equal(merge, Done(await DispatchAsync(parcel, flowRun)).GetProperty("head").GetString());
+
+        Assert.Equal(merge, await GitAsync(work, "rev-parse", "HEAD"));
+        Assert.False(File.Exists(Path.Combine(work, "untracked.txt")));
+        Assert.Contains("+the feature", Read(work, PullRequestDiffStep.DiffFileName), StringComparison.Ordinal);
+        Assert.StartsWith($"commit {merge}\n", Read(work, PullRequestDiffStep.LogFileName), StringComparison.Ordinal);
+        Assert.Single(await ListedAsync(), w => !w.Bare);
+    }
+
     [Fact]
     public async Task A_symbolic_link_the_head_tracks_is_written_as_a_plain_file_holding_its_target_and_the_work_path_holds_no_link()
     {
