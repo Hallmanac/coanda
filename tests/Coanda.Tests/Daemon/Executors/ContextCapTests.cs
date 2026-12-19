@@ -101,6 +101,61 @@ public sealed class ContextCapTests
         Assert.DoesNotContain(summary, assembled.Text, StringComparison.Ordinal);
     }
 
+    private static JsonElement Json(object value) => JsonSerializer.SerializeToElement(value);
+
+    /// <summary>Records <paramref name="answer"/> as the answer of the reviews group's member <paramref name="step"/>, run by <paramref name="agent"/>.</summary>
+    private static void Reviewed(FlowRun run, string step, string agent, object answer) =>
+        run.Apply(new AgentStepAnswered(
+            run.Id, step, agent, "agenthash", new Coanda.Core.Agents.ModelSpec("v", "m", "e"), Json(answer), new Measurement(1, 0m, 1, TimeSpan.Zero), At, Group: "reviews"));
+
+    [Fact]
+    public void The_shipped_fix_steps_context_keeps_the_security_reviews_line_whole_when_a_later_source_line_passes_the_cap()
+    {
+        FlowStep fix = SoftwareFlows.Build.Step("fix") ?? throw new InvalidOperationException("The shipped build flow has no fix step.");
+        string Bounded(int length) => new('b', length);
+
+        // a first pass whose reviews objected, with a security review at every bound of the reviewers' answer
+        FlowRun run = FlowRun.Create(new FlowRunStarted(Id(1), ParcelId, "build", 1, "hash", "brian", "gates", StepKind.SystemStep, "software/gates", At));
+        run.Apply(new SystemStepCompleted(run.Id, "gates", "software/gates", Json(new { verdict = "done" }), At));
+        run.Apply(new GroupStepStarted(run.Id, "reviews", ["adversarial-review", "conformance-review", "security-review"], At));
+        run.Apply(new GroupMembersEntered(
+            run.Id,
+            "reviews",
+            [new("adversarial-review", "reviewer-adversarial"), new("conformance-review", "reviewer-conformance"), new("security-review", "reviewer-security")],
+            At));
+        Reviewed(run, "adversarial-review", "reviewer-adversarial", new { verdict = "clean" });
+        Reviewed(run, "conformance-review", "reviewer-conformance", new { verdict = "clean" });
+        Reviewed(run, "security-review", "reviewer-security", new
+        {
+            verdict = "not-clean",
+            summary = Bounded(2000),
+            findings = Enumerable.Range(0, 20).Select(_ => new { title = Bounded(200), detail = Bounded(1500), location = Bounded(300) }),
+        });
+        run.Apply(new GroupJoined(run.Id, "reviews", Json(new { verdict = "not-clean" }), At));
+        run.Apply(new StepStarted(run.Id, "fix", StepKind.AgentStep, "fix", At));
+        run.Apply(new AgentStepAnswered(run.Id, "fix", "fix", "agenthash", new Coanda.Core.Agents.ModelSpec("v", "m", "e"), Json(new { verdict = "done" }), new Measurement(1, 0m, 1, TimeSpan.Zero), At));
+
+        // then gates that failed with a reason longer than the cap by itself, which routes to fix again
+        run.Apply(new StepStarted(run.Id, "gates", StepKind.SystemStep, "software/gates", At));
+        run.Apply(new SystemStepCompleted(run.Id, "gates", "software/gates", Json(new { verdict = "failed", reason = new string('r', ContextAssembler.Cap) }), At));
+        run.Apply(new StepStarted(run.Id, "fix", StepKind.AgentStep, "fix", At));
+
+        string[] uncut = ContextAssembler.Uncut(Own(), fix, run.Steps, SourceReads.None);
+        string security = Assert.Single(uncut, line => line.StartsWith("Source `security-review`:", StringComparison.Ordinal));
+        int gates = Array.FindIndex(uncut, line => line.StartsWith("Source `gates`:", StringComparison.Ordinal));
+
+        AssembledContext assembled = ContextAssembler.AssembleCapped(Own(), fix, run.Steps, SourceReads.None);
+
+        // the context holds the security review's line whole and closes with the cut line, which falls at the gates line
+        AssertCut(assembled.Text, uncut);
+        string[] lines = assembled.Text.Split('\n');
+        Assert.Contains(security, lines);
+        Assert.Equal(security, lines[^2]);
+        Assert.Equal(gates, lines.Length - 1);
+        Assert.Contains(Bounded(2000), security, StringComparison.Ordinal);
+        Assert.Equal(uncut.Length - gates, assembled.LinesLeftOut);
+    }
+
     /// <summary>The own parcel with a title padded so the context assembled without the cap is <paramref name="length"/> characters long.</summary>
     private static Parcel OwnOfLength(int length)
     {

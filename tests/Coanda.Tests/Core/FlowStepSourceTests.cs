@@ -174,8 +174,8 @@ public sealed class FlowStepSourceTests
             [("build", "build")] = [Decisions, Lessons],
             [("build", "conformance-review")] = [Decisions, Lessons],
             [("build", "security-review")] = [Decisions, Lessons],
-            // the review findings come before the record, so a context the cap cuts keeps them
-            [("build", "fix")] = [From("gates"), From("adversarial-review"), From("conformance-review"), From("security-review"), Decisions, Lessons],
+            // the security review comes first and the review findings come before the record, so a context the cap cuts keeps them
+            [("build", "fix")] = [From("security-review"), From("gates"), From("adversarial-review"), From("conformance-review"), Decisions, Lessons],
             // the derive step's result comes first, so the reason a list was refused is kept by a context the cap cuts
             [("discovery", "discover")] = [From("derive-parcels"), new FlowSource { Flow = "discovery", Step = "discover" }, Decisions, Lessons],
             [("refine", "refine")] = [new FlowSource { Origin = true }],

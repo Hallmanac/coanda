@@ -255,6 +255,9 @@
       ],
       "Sources": [
         {
+          "Step": "security-review"
+        },
+        {
           "Step": "gates"
         },
         {
@@ -262,9 +265,6 @@
         },
         {
           "Step": "conformance-review"
-        },
-        {
-          "Step": "security-review"
         },
         {
           "Type": "decision",

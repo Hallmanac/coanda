@@ -32,7 +32,7 @@ public sealed class RecordSourceFlowRunTests
         ["build"] = [],
         ["reviewer-conformance"] = [],
         ["reviewer-security"] = [],
-        ["fix"] = ["Source `gates`:", "Source `adversarial-review`:", "Source `conformance-review`:", "Source `security-review`:"],
+        ["fix"] = ["Source `security-review`:", "Source `gates`:", "Source `adversarial-review`:", "Source `conformance-review`:"],
     };
 
     /// <summary>The steps the build flow run visits on <see cref="Executor"/>'s answers, which pass through build, conformance-review, security-review, and fix.</summary>

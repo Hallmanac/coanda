@@ -157,9 +157,10 @@ public sealed class SoftwareFlowsTests
         Assert.Equal([("decision", (int?)100), ("lesson", null)], security.Sources.Select(s => (s.Type, s.Limit)));
         Assert.Empty(security.Transitions);
 
-        // fix reads it after the conformance review and before the project record, and no other step, in this flow or another, names it
+        // fix reads it before every other source, so no other reviewer's long answer pushes it out of a context the cap cuts,
+        // and no other step, in this flow or another, names it
         Assert.Equal(
-            ["gates", "adversarial-review", "conformance-review", "security-review", "decision", "lesson"],
+            ["security-review", "gates", "adversarial-review", "conformance-review", "decision", "lesson"],
             build.Step("fix")!.Sources.Select(s => s.Step ?? s.Type));
         Assert.Equal(
             [("build", "fix")],

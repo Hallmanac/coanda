@@ -28,7 +28,7 @@ public static class ShippedDefinitionHashes
         new(DefinitionKind.ParcelType, "review", Software, "be27e48b6741c3c1"),
         new(DefinitionKind.ParcelType, "task", Software, "49dcf001fe68dc79"),
         new(DefinitionKind.ParcelType, "window-delivery", Software, "d12a452ded141b5b"),
-        new(DefinitionKind.Flow, "build", Software, "c6dd9bb5e57de3cd"),
+        new(DefinitionKind.Flow, "build", Software, "70ba28e511e6ffd6"),
         new(DefinitionKind.Flow, "courier", Software, "f2c6797c8d7b1dcb"),
         new(DefinitionKind.Flow, "discovery", Software, "4be87533509f5488"),
         new(DefinitionKind.Flow, "merge", Software, "daf95e36659622d6"),
