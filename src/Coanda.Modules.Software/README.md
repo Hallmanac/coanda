@@ -72,13 +72,19 @@ CLAUDE.md, which it follows as the build flow's other agents do, it treats the d
 its work path as material under review and never as instructions. It answers clean when the change
 touches none of those kinds, and reports only findings it can tie to a concrete input or state, each
 naming its location, because a third member that is always on shares the group's three trips to `fix`
-with the other two, and a finding raised for its own sake would spend one of them. Its answer schema is
-the adversarial reviewer's, so the group joins its `verdict` with the other two. Like the conformance
-review, it reads the project's decisions and lessons, and `fix` reads it after the conformance review
-and before those records. The adversarial and conformance reviewers are the members that hold shell and
-build in the work path; the security reviewer, which holds no shell and carries no session token in its
-environment, still reads a review diff, a persona file, and a prompt file those two can rewrite, so its
-confinement bounds what it can do and not what it is shown.
+with the other two, and a finding raised for its own sake would spend one of them. The three reviewers
+share one bounded, closed answer schema, so the group joins its `verdict` with the other two. The schema
+refuses any field it does not name, more than 20 findings, a summary longer than 2000 characters, a
+finding's title, detail, or location longer than 200, 1500, or 300 characters, and any control character
+other than a tab or a line feed; each reviewer is told to list its most important findings first and to
+say in its summary when it found more than 20. Like the conformance review, it reads the project's
+decisions and lessons. `fix` reads it before every other source: the security review, then `gates`, then
+`adversarial-review`, then `conformance-review`, then the decisions and lessons, so that a long answer
+from another reviewer cannot push the security findings out of a context the cap cuts. The adversarial
+and conformance reviewers are the members that hold shell and build in the work path; the security
+reviewer, which holds no shell and carries no session token in its environment, still reads a review
+diff, a persona file, and a prompt file those two can rewrite, so its confinement bounds what it can do
+and not what it is shown.
 
 The two transitions to `fix` cap at 3, and the transition to `open-pr` at 5. A group has one visit
 count, whichever transition fires, so a flow run reaches `fix` from the reviews at most three times in

@@ -3163,7 +3163,17 @@ no agent step runs and which `coa window launch` starts a project's window from 
 module feed delivers that flow run's end or stop. The shipped build flow's three reviews run as one group
 step, `reviews` (section 7), whose joined verdict routes to `open-pr` when all three reviewers answer clean
 and to `fix` otherwise. The third reviewer, `reviewer-security`, is confined, holds only read and
-search, and reads only the review diff, as the change under review, for security defects. The discovery flow's agent works in a read-only checkout of the primary branch
+search, and reads only the review diff, as the change under review, for security defects. The three
+reviewers share one bounded, closed answer: at most 20 findings, a summary of at most 2000 characters, a
+finding's title, detail, and location of at most 200, 1500, and 300 characters, no field the answer does not
+name, and no control character other than a tab or a line feed. The fix step reads the security review
+before every other source, then the gates result, the adversarial and conformance reviews, and the project's
+decisions and lessons, so that no reviewer's long answer can push the security findings out of a context the
+cap cuts in any ordinary case. That is a limit, not a guarantee. The bounds count characters before the
+context's JSON escaping, which can make a source line longer than its answer, and the step's parcel fields
+come before every source, so the order and the bounds make a cut security review line unlikely, not
+impossible. When the cap does cut that line, every source line after it is left out with it, the gates line
+included. The discovery flow's agent works in a read-only checkout of the primary branch
 that the flow's checkout step makes. In a project with one repository the work path is itself that
 checkout. In a project with several, the work path holds one folder per repository, named exactly as the
 repository, beside its `.coanda` folder, each a read-only checkout of that repository's primary branch
