@@ -652,11 +652,15 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
     /// Every git command runs under <see cref="UnhookedEnvironment"/>, and the files are written as
     /// <see cref="CheckOutPrimaryAsync"/> writes them, with no filter run, and with <c>core.symlinks</c> false,
     /// so a symbolic link the head tracks is written as a plain file holding the link's target. A work path
-    /// holding a worktree on a branch is refused and left as it is; any other entry there is removed and the
-    /// checkout written again, even a detached checkout already at <paramref name="head"/>, so the files are
-    /// always the head's as git writes them, whatever an earlier step or performance changed or added there.
-    /// Such an entry is also removed whenever the method refuses before a checkout is made, so no checkout of
-    /// another commit is ever left standing for this one. The diff runs from the merge base to the head with no color, no
+    /// holding a worktree of this clone on a branch is refused and left as it is; any other entry there is
+    /// removed and the checkout written again, even a detached checkout already at <paramref name="head"/>, so
+    /// the files are always the head's as git writes them, whatever an earlier step or performance changed or
+    /// added there. Any such other entry is also removed whenever the method refuses before a checkout is made,
+    /// so no checkout of another commit is ever left standing for this one. Before the checkout is written,
+    /// whatever directory still stands at the work path is deleted, whether or not this clone listed an entry
+    /// for it: what a stopped removal left, files a step wrote there with no worktree, and the files of a
+    /// worktree that only another clone of the project lists at or under the work path, which this method does
+    /// not look for. The diff runs from the merge base to the head with no color, no
     /// external diff driver, no textconv, and <c>a/</c> and <c>b/</c> prefixes; the log lists, newest first
     /// with no parent before its children, every commit reachable from the head and not from that merge base,
     /// merges included, in <see cref="PullRequestLogFormat"/>, re-encoded as UTF-8, with no signature
@@ -730,6 +734,13 @@ public sealed class ProjectClones(string homePath, ICommandRunner runner, ILogge
         if (here is not null)
         {
             await RemoveEntryAsync(clone, here, unhooked, cancellationToken);
+        }
+
+        // A stop during an earlier performance's removal can leave part of the checkout's directory with no
+        // entry, or with one git lists as prunable, which a prune leaves standing; git adds no worktree there.
+        if (Directory.Exists(workPath))
+        {
+            Directory.Delete(workPath, recursive: true);
         }
 
         await WriteCheckoutAsync(clone, workPath, tip, unhooked, [("core.symlinks", "false")], cancellationToken);
