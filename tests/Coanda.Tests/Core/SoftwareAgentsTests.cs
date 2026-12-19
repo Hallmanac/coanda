@@ -395,7 +395,8 @@ public sealed class SoftwareAgentsTests
     };
 
     /// <summary>
-    /// Each shipped agent as it was when it first carried its schema content: the reviewers with the rules
+    /// Each shipped agent as it was when it first carried its schema content: the reviewers with the output and
+    /// schema content they had before their answer was bounded (<see cref="PreviousAgents.ReviewerBeforeBounds"/>) and the rules
     /// they had before they were told to read the review diff, the build and fix agents with the rules they had
     /// before their context listed the project's decisions and lessons, and the discovery agent with the output and
     /// the schema content it had before its answer listed the parcels it derives.
@@ -405,13 +406,16 @@ public sealed class SoftwareAgentsTests
         AgentDefinition shipped = SoftwareAgents.All.Single(a => a.Name == agent);
         return agent switch
         {
-            _ when RulesBeforeReviewDiff.TryGetValue(agent, out string? rules) =>
-                shipped with { Persona = shipped.Persona with { Rules = $"{SoftwareAgents.ProjectGuidance} {rules}" } },
+            _ when RulesBeforeReviewDiff.TryGetValue(agent, out string? rules) => WithRules(PreviousAgents.ReviewerBeforeBounds(shipped), rules),
             "discovery" => PreviousAgents.DiscoveryBeforeParcels,
             "build" or "fix" => PreviousAgents.BeforeRecord(shipped),
             _ => shipped,
         };
     }
+
+    /// <summary><paramref name="reviewer"/> with <paramref name="rules"/> after the sentence that sends it to the project guidance.</summary>
+    private static AgentDefinition WithRules(AgentDefinition reviewer, string rules) =>
+        reviewer with { Persona = reviewer.Persona with { Rules = $"{SoftwareAgents.ProjectGuidance} {rules}" } };
 
     /// <summary>
     /// The hash of each shipped agent before it carried its schema content, as the store fixtures and
@@ -432,6 +436,22 @@ public sealed class SoftwareAgentsTests
         Assert.Equal(before, (earlier with { AnswerSchemaContent = null }).Hash);
         Assert.Equal(after, earlier.Hash);
         Assert.Equal(ShippedDefinitionHashes.Of(DefinitionKind.Agent, agent), shipped.Hash);
+    }
+
+    /// <summary>
+    /// The hash each of the build flow's three reviewers had before the three shared one bounded, closed answer, with
+    /// the output and schema content it carried then (<see cref="PreviousAgents.ReviewerBeforeBounds"/>).
+    /// </summary>
+    [Theory]
+    [InlineData("reviewer-adversarial", "282d8d44b1c51255")]
+    [InlineData("reviewer-conformance", "71a385135f95cdac")]
+    [InlineData("reviewer-security", "f97e5a9d455e1ba5")]
+    public void Each_build_reviewer_hashes_as_before_with_the_output_and_schema_content_it_had_before_its_answer_was_bounded(string agent, string before)
+    {
+        AgentDefinition shipped = SoftwareAgents.All.Single(a => a.Name == agent);
+
+        Assert.Equal(before, PreviousAgents.ReviewerBeforeBounds(shipped).Hash);
+        Assert.NotEqual(before, shipped.Hash);
     }
 
     /// <summary>The <c>fields</c> member of a discovery answer's entry, holding an objective, one criterion, and one non-goal.</summary>
@@ -641,15 +661,18 @@ public sealed class SoftwareAgentsTests
     }
 
     [Fact]
-    public void The_security_reviewer_answers_in_the_adversarial_reviewers_schema_so_the_review_group_joins_its_verdict()
+    public void The_build_flows_three_reviewers_answer_in_one_schema_so_the_review_group_joins_their_verdicts()
     {
-        AgentDefinition security = SoftwareAgents.ReviewerSecurity;
-        JsonElement content = security.AnswerSchemaContent ?? throw new InvalidOperationException("The security reviewer holds no schema content.");
         JsonElement adversarial = SoftwareAgents.ReviewerAdversarial.AnswerSchemaContent ?? throw new InvalidOperationException("The adversarial reviewer holds no schema content.");
+        foreach (AgentDefinition reviewer in new[] { SoftwareAgents.ReviewerConformance, SoftwareAgents.ReviewerSecurity })
+        {
+            JsonElement content = reviewer.AnswerSchemaContent ?? throw new InvalidOperationException($"The {reviewer.Name} agent holds no schema content.");
 
-        Assert.Equal("review", security.AnswerSchema);
-        Assert.True(JsonElement.DeepEquals(adversarial, content), content.ToString());
-        Assert.Equal(["clean", "not-clean"], security.ResolveAnswerSchema().Verdicts);
+            // each check names the reviewer, reviewer.Name, as its reason
+            Assert.Equal("review", reviewer.AnswerSchema);
+            Assert.True(JsonElement.DeepEquals(adversarial, content), $"{reviewer.Name}: {content}");
+            Assert.Equal(["clean", "not-clean"], reviewer.ResolveAnswerSchema().Verdicts);
+        }
     }
 
     [Fact]
@@ -795,6 +818,79 @@ public sealed class SoftwareAgentsTests
         Assert.Contains("at most 50 findings", output, StringComparison.Ordinal);
         Assert.Contains("at most 8000 characters", output, StringComparison.Ordinal);
         Assert.Contains("no control character in any string other than a tab or a line feed", output, StringComparison.Ordinal);
+    }
+
+    /// <summary>The control-character pattern the assigned reviewer gives each string of its answer.</summary>
+    private static string ControlPattern() =>
+        (SoftwareAgents.ReviewerAssigned.AnswerSchemaContent ?? throw new InvalidOperationException("The assigned reviewer holds no schema content."))
+            .GetProperty("properties").GetProperty("summary").GetProperty("pattern").GetString()
+        ?? throw new InvalidOperationException("The assigned reviewer's summary has no pattern.");
+
+    /// <summary>A build flow reviewer's answer holding <paramref name="summary"/> and <paramref name="findings"/>, each finding a title, a detail, and a location.</summary>
+    private static string ReviewAnswer(string summary, IEnumerable<(string Title, string Detail, string Location)> findings) =>
+        JsonSerializer.Serialize(new
+        {
+            verdict = "not-clean",
+            summary,
+            findings = findings.Select(f => new { title = f.Title, detail = f.Detail, location = f.Location }),
+        });
+
+    [Theory]
+    [InlineData("reviewer-adversarial")]
+    [InlineData("reviewer-conformance")]
+    [InlineData("reviewer-security")]
+    public void Each_build_reviewers_answer_is_closed_and_bounded_in_length_count_and_characters_and_its_output_says_so(string agent)
+    {
+        AgentDefinition reviewer = SoftwareAgents.All.Single(a => a.Name == agent);
+        AnswerSchema schema = reviewer.ResolveAnswerSchema();
+        bool Accepts(string answer) => AnswerValidator.Validate(schema, answer).IsValid;
+        string At(int length) => "\t\n" + new string('x', length - 2);
+        (string, string, string) Finding(int title = 200, int detail = 1500, int location = 300) => (At(title), At(detail), At(location));
+        IEnumerable<(string, string, string)> Findings(int count) => Enumerable.Repeat(Finding(), count);
+
+        // an answer at every bound, a tab and a line feed in each of its strings, is accepted: 42,000 characters of text
+        Assert.True(Accepts(ReviewAnswer(At(2000), Findings(20))));
+        Assert.True(Accepts("""{"verdict":"clean"}"""));
+        Assert.True(Accepts("""{"verdict":"not-clean","findings":[{"title":"Off by one"}]}"""));
+
+        // 21 findings, and one character past the bound in each of the four strings, are refused
+        Assert.False(Accepts(ReviewAnswer(At(2000), Findings(21))));
+        Assert.False(Accepts(ReviewAnswer(At(2001), Findings(1))));
+        Assert.False(Accepts(ReviewAnswer(At(2000), [.. Findings(19), Finding(title: 201)])));
+        Assert.False(Accepts(ReviewAnswer(At(2000), [.. Findings(19), Finding(detail: 1501)])));
+        Assert.False(Accepts(ReviewAnswer(At(2000), [.. Findings(19), Finding(location: 301)])));
+
+        // a member the answer or a finding does not declare is refused
+        Assert.False(Accepts("""{"verdict":"clean","note":"x"}"""));
+        Assert.False(Accepts("""{"verdict":"not-clean","findings":[{"title":"x","severity":"high"}]}"""));
+
+        // a control character other than a tab or a line feed is refused in each string
+        foreach (char control in new[] { '\0', '\a', '\b', '\v', '\f', '\r', '\u001b', '\u007f', '\u0085', '\u009f' })
+        {
+            string with = $"before{control}after";
+            // each check names the character, (int)control, as its reason
+            Assert.False(Accepts(ReviewAnswer(with, [Finding()])), $"U+{(int)control:X4}");
+            Assert.False(Accepts(ReviewAnswer("x", [(with, "x", "x")])), $"U+{(int)control:X4}");
+            Assert.False(Accepts(ReviewAnswer("x", [("x", with, "x")])), $"U+{(int)control:X4}");
+            Assert.False(Accepts(ReviewAnswer("x", [("x", "x", with)])), $"U+{(int)control:X4}");
+        }
+
+        // every string carries the assigned reviewer's control-character pattern
+        JsonElement properties = (reviewer.AnswerSchemaContent ?? throw new InvalidOperationException($"The {agent} agent holds no schema content.")).GetProperty("properties");
+        JsonElement finding = properties.GetProperty("findings").GetProperty("items").GetProperty("properties");
+        foreach (JsonElement field in new[] { properties.GetProperty("summary"), finding.GetProperty("title"), finding.GetProperty("detail"), finding.GetProperty("location") })
+        {
+            Assert.Equal(ControlPattern(), field.GetProperty("pattern").GetString());
+        }
+
+        // and the output tells the agent each bound, that nothing else is held, and what to do with more findings
+        string output = reviewer.Persona.Output;
+        Assert.Contains("and a \"findings\" list, and no other field.", output, StringComparison.Ordinal);
+        Assert.Contains(", and no other field. List at most 20 findings, the most important first, and when you found more than 20, say so in the summary.", output, StringComparison.Ordinal);
+        Assert.Contains(
+            "Keep the summary to at most 2000 characters, each finding's \"title\" to at most 200, its \"detail\" to at most 1500, and its \"location\" to at most 300, and use no control character in any string other than a tab or a line feed.",
+            output,
+            StringComparison.Ordinal);
     }
 
     [Fact]

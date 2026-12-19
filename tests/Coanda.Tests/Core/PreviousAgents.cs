@@ -290,6 +290,67 @@ public static class PreviousAgents
         }
     }
 
+    /// <summary>
+    /// The schema content the build flow's three reviewers shared before their answer was bounded and closed: a
+    /// verdict, a summary, and a list of findings, each with a title, a detail, and a location, none bounded and
+    /// neither the answer nor a finding closed to other members.
+    /// </summary>
+    public const string ReviewSchemaBeforeBounds = """
+        {
+          "$schema": "http://json-schema.org/draft-07/schema#",
+          "title": "The answer of a review step",
+          "type": "object",
+          "required": ["verdict"],
+          "properties": {
+            "verdict": { "type": "string", "enum": ["clean", "not-clean"] },
+            "summary": { "type": "string" },
+            "findings": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["title"],
+                "properties": {
+                  "title": { "type": "string" },
+                  "detail": { "type": "string" },
+                  "location": { "type": "string" }
+                }
+              }
+            }
+          }
+        }
+        """;
+
+    /// <summary>The output each of the build flow's three reviewers was given before its answer was bounded and closed.</summary>
+    private static readonly Dictionary<string, string> ReviewerOutputsBeforeBounds = new(StringComparer.Ordinal)
+    {
+        ["reviewer-adversarial"] =
+            "End your reply with exactly one JSON document and nothing after it. The document is an object with a \"verdict\" field, an optional \"summary\" field, and a \"findings\" list. Use the verdict \"clean\" only when you hunted properly and found no defect worth fixing. Use the verdict \"not-clean\" when any defect remains. Give each finding a \"title\", and where you can a \"detail\" explaining how it fails and a \"location\" naming the file and line.",
+        ["reviewer-conformance"] =
+            "End your reply with exactly one JSON document and nothing after it. The document is an object with a \"verdict\" field, an optional \"summary\" field, and a \"findings\" list. Use the verdict \"clean\" when every acceptance criterion is met and no rule is broken. Use the verdict \"not-clean\" when a criterion is unmet, scope has crept past the stated non-goals, or a binding decision or convention is violated. Give each finding a \"title\", and where you can a \"detail\" and a \"location\".",
+        ["reviewer-security"] =
+            "End your reply with exactly one JSON document and nothing after it. The document is an object with a \"verdict\" field, an optional \"summary\" field, and a \"findings\" list. Use the verdict \"clean\" only when you read the whole change and found no security defect worth fixing, or when the change touches nothing that bears on security. Use the verdict \"not-clean\" when any security defect remains. Give each finding a \"title\", a \"location\" naming the file and line, and a \"detail\" saying the input or state that triggers it and how it fails.",
+    };
+
+    /// <summary>
+    /// <paramref name="shipped"/>, one of the build flow's adversarial, conformance, and security reviewers, as main
+    /// shipped it before the three shared one bounded, closed answer: its output and schema content as they were then
+    /// (<see cref="ReviewSchemaBeforeBounds"/>).
+    /// </summary>
+    public static AgentDefinition ReviewerBeforeBounds(AgentDefinition shipped)
+    {
+        if (!ReviewerOutputsBeforeBounds.TryGetValue(shipped.Name, out string? output))
+        {
+            throw new InvalidOperationException($"The {shipped.Name} agent is not one of the build flow's three reviewers.");
+        }
+
+        using JsonDocument schema = JsonDocument.Parse(ReviewSchemaBeforeBounds);
+        return shipped with
+        {
+            Persona = shipped.Persona with { Output = output },
+            AnswerSchemaContent = schema.RootElement.Clone(),
+        };
+    }
+
     /// <summary>The sentence the challenger's rules gained, before the project record, for a context the cap cut.</summary>
     public const string ChallengerCutRule =
         "When your context ends with a line beginning \"Cut:\", the line the context assembler writes for a context its cap cut, name the cut in your summary and answer \"not-clean\", because the cap keeps the start of the context and the project's decisions and lessons are listed last, so a decision or lesson the task contradicts may be among what was left out. ";
