@@ -666,7 +666,6 @@ public sealed class DeriveParcelsFlowRunTests
             { WithFields("""{"pull-request":{"reference":"42"}}"""), $"{entry2}has a value for the field 'pull-request' {form}" },
             { WithFields("""{"pull-request":{"reference":{"url":"https://example.com"}}}"""), $"{entry2}has a value for the field 'pull-request' {form}" },
             { WithFields("""{"pull-request":{"reference":{"id":"1","title":"x"}}}"""), $"{entry2}has a value for the field 'pull-request' {form}" },
-            { WithFields("""{"objective":{"text":"a"},"objective":{"text":"b"}}"""), $"{entry2}names the field 'objective' more than once in its 'fields'." },
             { WithFields("""{"branch":{"text":"main"}}"""), $"{entry2}has a value for the field 'branch' {decider}{string.Format(declared, "branch")}" },
             { WithFields("""{"Objective":{"text":"a"}}"""), $"{entry2}has a value for the field 'Objective' {decider}{string.Format(declared, "Objective")}" },
             {
@@ -692,6 +691,26 @@ public sealed class DeriveParcelsFlowRunTests
     public async Task An_entry_whose_field_values_the_step_refuses_pauses_naming_the_entry_and_the_reason_and_creates_no_parcel(string answer, string refusal)
     {
         await AssertPausesAsync(answer, Source, Split(Flow.End), refusal);
+    }
+
+    [Fact]
+    public async Task An_entry_naming_a_field_twice_is_refused_as_the_plan_steps_answer_and_never_reaches_derive()
+    {
+        // the answer validator refuses a repeated member name at any depth, so the derive step's own
+        // check of a field named twice is never reached by an agent's answer
+        using var temp = new TemporaryHome();
+        await using RunningDaemon daemon = await StartAsync(temp, WithFields("""{"objective":{"text":"a"},"objective":{"text":"b"}}"""), spawns: 2);
+        using var client = new DaemonClient(temp.Home);
+        (_, Guid flowRunId) = await StartedAsync(daemon, client, Split(Flow.End), Source);
+
+        FlowRunView paused = await FlowRunDriver.UntilAsync(client, Project, flowRunId, "paused");
+
+        Assert.Equal("plan", paused.CurrentStep);
+        Assert.Contains("The answer repeats a member name: Duplicate property 'objective'", paused.PauseReason, StringComparison.Ordinal);
+        Assert.DoesNotContain(paused.Steps, s => s.Step == "derive");
+        Assert.Single(CourierParcels.Without(await daemon.Services.GetRequiredService<ParcelService>().ListAsync(Principal.LocalOwner, Project, None)));
+
+        await daemon.StopAsync(None);
     }
 
     /// <summary>An answer whose <c>parcels</c> array lists <paramref name="entries"/>, each a JSON value.</summary>

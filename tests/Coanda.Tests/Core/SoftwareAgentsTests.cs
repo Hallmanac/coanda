@@ -893,6 +893,71 @@ public sealed class SoftwareAgentsTests
             StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// For each answer that repeats one member name, the name it repeats and the same answer with
+    /// the first and then the second occurrence removed. Each answer is raw JSON because
+    /// <see cref="JsonSerializer"/> cannot write a repeated name.
+    /// </summary>
+    public static TheoryData<string, string, string, string, string> RepeatedReviewAnswers()
+    {
+        TheoryData<string, string, string, string, string> data = [];
+        foreach (string agent in new[] { "reviewer-adversarial", "reviewer-conformance", "reviewer-security", "reviewer-assigned" })
+        {
+            // summary repeated at the root
+            data.Add(
+                agent,
+                "summary",
+                """{"verdict":"not-clean","summary":"First.","findings":[{"title":"Off by one"}],"summary":"Second."}""",
+                """{"verdict":"not-clean","findings":[{"title":"Off by one"}],"summary":"Second."}""",
+                """{"verdict":"not-clean","summary":"First.","findings":[{"title":"Off by one"}]}""");
+
+            // findings repeated at the root
+            data.Add(
+                agent,
+                "findings",
+                """{"verdict":"not-clean","findings":[{"title":"First"}],"summary":"Two lists.","findings":[{"title":"Second"}]}""",
+                """{"verdict":"not-clean","summary":"Two lists.","findings":[{"title":"Second"}]}""",
+                """{"verdict":"not-clean","findings":[{"title":"First"}],"summary":"Two lists."}""");
+
+            // title repeated inside one finding
+            data.Add(
+                agent,
+                "title",
+                """{"verdict":"not-clean","findings":[{"title":"First","detail":"The loop skips the last entry.","title":"Second"}]}""",
+                """{"verdict":"not-clean","findings":[{"detail":"The loop skips the last entry.","title":"Second"}]}""",
+                """{"verdict":"not-clean","findings":[{"title":"First","detail":"The loop skips the last entry."}]}""");
+
+            // summary repeated, its second occurrence written with a JSON escape
+            data.Add(
+                agent,
+                "summary",
+                """{"verdict":"clean","summary":"First.","summ\u0061ry":"Second."}""",
+                """{"verdict":"clean","summ\u0061ry":"Second."}""",
+                """{"verdict":"clean","summary":"First."}""");
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(RepeatedReviewAnswers))]
+    public void A_reviewers_answer_that_repeats_a_member_name_is_refused_naming_it_though_each_occurrence_alone_is_accepted(
+        string agent,
+        string repeated,
+        string answer,
+        string withoutFirst,
+        string withoutSecond)
+    {
+        AnswerSchema schema = SoftwareAgents.All.Single(a => a.Name == agent).ResolveAnswerSchema();
+
+        AnswerValidation outcome = AnswerValidator.Validate(schema, answer);
+
+        Assert.False(outcome.IsValid);
+        Assert.Contains($"'{repeated}'", string.Join("\n", outcome.Failures), StringComparison.Ordinal);
+        Assert.True(AnswerValidator.Validate(schema, withoutFirst).IsValid);
+        Assert.True(AnswerValidator.Validate(schema, withoutSecond).IsValid);
+    }
+
     [Fact]
     public void Only_build_and_fix_hold_the_edit_tool()
     {

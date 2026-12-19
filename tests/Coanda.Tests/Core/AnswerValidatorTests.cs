@@ -79,6 +79,46 @@ public sealed class AnswerValidatorTests
         Assert.Contains("not a JSON document", Assert.Single(outcome.Failures), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("""{"verdict":"done","summary":"a","summary":"b"}""", "summary")]
+    [InlineData("""{"verdict":"done","note":{"deep":[{"inner":1,"inner":2}]}}""", "inner")]
+    [InlineData("""{"verdict":"done","summary":"a","summ\u0061ry":"b"}""", "summary")]
+    [InlineData("""{"verdict":"done","an-overly-long-member":1,"an-overly-long-member":2}""", "an-overly-long-")]
+    public void A_document_repeating_a_member_name_at_any_depth_fails_naming_it_whatever_the_schema_allows(string document, string named)
+    {
+        AnswerValidation outcome = AnswerValidator.Validate(Named("build"), document);
+
+        Assert.False(outcome.IsValid);
+        Assert.Contains(named, Assert.Single(outcome.Failures), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Names_that_differ_only_in_case_are_not_a_repeat()
+    {
+        Assert.True(AnswerValidator.Validate(Named("build"), """{"verdict":"done","summary":"a","Summary":"b"}""").IsValid);
+    }
+
+    [Fact]
+    public void A_document_that_is_not_json_and_repeats_a_name_keeps_the_not_json_refusal()
+    {
+        AnswerValidation outcome = AnswerValidator.Validate(Named("build"), """{"verdict":"done","verdict":"done",}""");
+
+        Assert.False(outcome.IsValid);
+        Assert.StartsWith("The answer is not a JSON document: ", Assert.Single(outcome.Failures), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("""{"verdict":"done","a\ud800":1}""")]
+    [InlineData("""{"verdict":"done","a\udc00":1}""")]
+    [InlineData("""{"verdict":"done","note":{"deep":[{"a\ud800":1}]}}""")]
+    public void A_member_name_holding_an_unpaired_surrogate_escape_is_reported_invalid_not_thrown(string document)
+    {
+        AnswerValidation outcome = AnswerValidator.Validate(Named("build"), document);
+
+        Assert.False(outcome.IsValid);
+        Assert.StartsWith("The answer holds a member name that cannot be read as text: ", Assert.Single(outcome.Failures), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_document_that_is_json_but_not_an_object_fails()
     {
