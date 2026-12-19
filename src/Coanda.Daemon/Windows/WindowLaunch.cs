@@ -101,10 +101,14 @@ public static class WindowLaunch
     /// The variables the line clears before it starts the window: <see cref="SessionAccess.TokenVariable"/> and
     /// <see cref="SessionAccess.HomeVariable"/>, so <c>coa</c> inside the window never presents a session token the
     /// shell it was run in carried; <see cref="ClaudeCodeInvocation.EnvironmentFileVariable"/>, so the window's claude
-    /// does not source an agent step's script that removes the inbox variables it exports for itself; and
+    /// does not source an agent step's script that removes the inbox variables it exports for itself;
     /// <see cref="ClaudeCodeInvocation.EnclosingSessionVariables"/>, so the window is not taken for a child of the
-    /// session it was launched from. <see cref="ClaudeCodeInvocation.ConfigDirectoryVariable"/> is left alone, since an
-    /// operator may set it on purpose to choose the login and settings their own sessions run under.
+    /// session it was launched from; and <see cref="ClaudeCodeInvocation.HookSkippingVariables"/>, since they are state an
+    /// enclosing session set through a flag (<c>--safe-mode</c>, <c>--bare</c>), not a setting the operator keeps, and a
+    /// window started with them would skip the operator's own hooks. <see cref="ClaudeCodeInvocation.ConfigDirectoryVariable"/>
+    /// is left alone, since an operator may set it on purpose to choose the login and settings their own sessions run
+    /// under, and so are <see cref="ClaudeCodeInvocation.CredentialVariables"/>, since the window runs under the
+    /// operator's own login.
     /// </summary>
     public static IReadOnlyList<string> ClearedVariables { get; } =
     [
@@ -112,6 +116,7 @@ public static class WindowLaunch
         SessionAccess.HomeVariable,
         ClaudeCodeInvocation.EnvironmentFileVariable,
         .. ClaudeCodeInvocation.EnclosingSessionVariables,
+        .. ClaudeCodeInvocation.HookSkippingVariables,
     ];
 
     /// <summary>

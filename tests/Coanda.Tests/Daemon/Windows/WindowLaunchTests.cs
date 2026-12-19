@@ -218,7 +218,7 @@ public sealed class WindowLaunchTests : IAsyncLifetime
         Assert.Equal(
             "( unset COANDA_SESSION_TOKEN COANDA_SESSION_HOME CLAUDE_ENV_FILE CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID "
             + "CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN CLAUDE_EFFORT CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_SESSION_ATTENDED "
-            + "CLAUDE_CODE_EXECPATH CLAUDE_PID AI_AGENT; "
+            + "CLAUDE_CODE_EXECPATH CLAUDE_PID AI_AGENT CLAUDE_CODE_SAFE_MODE CLAUDE_CODE_SIMPLE; "
             + "COANDA_PROJECT='alpha' COANDA_HOME='/h o'\\''me' '/opt/it'\\''s here/claude' --append-system-prompt-file '/h o'\\''me/windows/alpha/persona.md' "
             + "--model 'opus[1m]' --effort 'high' --tools 'Read,Glob,Grep' )",
             line);
@@ -228,6 +228,14 @@ public sealed class WindowLaunchTests : IAsyncLifetime
         Assert.DoesNotContain("--permission-mode", line, StringComparison.Ordinal);
         Assert.DoesNotContain("--setting-sources", line, StringComparison.Ordinal);
         Assert.DoesNotContain('\n', line);
+    }
+
+    [Fact]
+    public void The_line_clears_the_hook_skipping_variables_and_leaves_the_config_directory_and_the_credential_variables()
+    {
+        Assert.All(ClaudeCodeInvocation.HookSkippingVariables, variable => Assert.Contains(variable, WindowLaunch.ClearedVariables));
+        Assert.DoesNotContain(ClaudeCodeInvocation.ConfigDirectoryVariable, WindowLaunch.ClearedVariables);
+        Assert.All(ClaudeCodeInvocation.CredentialVariables, variable => Assert.DoesNotContain(variable, WindowLaunch.ClearedVariables));
     }
 
     [Fact]
