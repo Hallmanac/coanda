@@ -89,19 +89,19 @@ public sealed class FixContextFlowRunTests
         Assert.Equal(2, fixes.Length);
 
         Assert.Equal(
-            [SourceLine(flowRun, "gates", 1), SourceLine(flowRun, "adversarial-review", 1), SourceLine(flowRun, "conformance-review", 1), SourceLine(flowRun, "security-review", 1)],
+            [SourceLine(flowRun, "security-review", 1), SourceLine(flowRun, "gates", 1), SourceLine(flowRun, "adversarial-review", 1), SourceLine(flowRun, "conformance-review", 1)],
             fixes[0][^6..^2]);
-        Assert.Contains("""{"verdict":"done",""", fixes[0][^6], StringComparison.Ordinal);
-        Assert.EndsWith("""`{"verdict":"not-clean","findings":[{"title":"The first finding."}]}`""", fixes[0][^5], StringComparison.Ordinal);
-        Assert.EndsWith("""`{"verdict":"clean","findings":[{"title":"Conforms at first."}]}`""", fixes[0][^4], StringComparison.Ordinal);
-        Assert.EndsWith("""`{"verdict":"clean","findings":[{"title":"Nothing bears on security."}]}`""", fixes[0][^3], StringComparison.Ordinal);
+        Assert.EndsWith("""`{"verdict":"clean","findings":[{"title":"Nothing bears on security."}]}`""", fixes[0][^6], StringComparison.Ordinal);
+        Assert.Contains("""{"verdict":"done",""", fixes[0][^5], StringComparison.Ordinal);
+        Assert.EndsWith("""`{"verdict":"not-clean","findings":[{"title":"The first finding."}]}`""", fixes[0][^4], StringComparison.Ordinal);
+        Assert.EndsWith("""`{"verdict":"clean","findings":[{"title":"Conforms at first."}]}`""", fixes[0][^3], StringComparison.Ordinal);
 
         Assert.Equal(
-            [SourceLine(flowRun, "gates", 2), SourceLine(flowRun, "adversarial-review", 2), SourceLine(flowRun, "conformance-review", 2), SourceLine(flowRun, "security-review", 2)],
+            [SourceLine(flowRun, "security-review", 2), SourceLine(flowRun, "gates", 2), SourceLine(flowRun, "adversarial-review", 2), SourceLine(flowRun, "conformance-review", 2)],
             fixes[1][^6..^2]);
-        Assert.EndsWith("""`{"verdict":"not-clean","findings":[{"title":"The second finding."}]}`""", fixes[1][^5], StringComparison.Ordinal);
-        Assert.EndsWith("""`{"verdict":"clean","findings":[{"title":"Conforms again."}]}`""", fixes[1][^4], StringComparison.Ordinal);
-        Assert.EndsWith("""`{"verdict":"clean","findings":[{"title":"Still nothing."}]}`""", fixes[1][^3], StringComparison.Ordinal);
+        Assert.EndsWith("""`{"verdict":"clean","findings":[{"title":"Still nothing."}]}`""", fixes[1][^6], StringComparison.Ordinal);
+        Assert.EndsWith("""`{"verdict":"not-clean","findings":[{"title":"The second finding."}]}`""", fixes[1][^4], StringComparison.Ordinal);
+        Assert.EndsWith("""`{"verdict":"clean","findings":[{"title":"Conforms again."}]}`""", fixes[1][^3], StringComparison.Ordinal);
         Assert.All(fixes, f => Assert.Equal(RecordOff, f[^2..]));
         string second = string.Join('\n', fixes[1]);
         Assert.DoesNotContain("visit 1,", second, StringComparison.Ordinal);
@@ -162,13 +162,13 @@ public sealed class FixContextFlowRunTests
 
         string[] fix = executor.Spawns.Single(s => s.Agent == "fix").Context.Split('\n');
         Assert.Equal(
-            [SourceLine(flowRun, "gates", 1), SourceLine(flowRun, "adversarial-review", 1), SourceLine(flowRun, "conformance-review", 1), SourceLine(flowRun, "security-review", 1)],
+            [SourceLine(flowRun, "security-review", 1), SourceLine(flowRun, "gates", 1), SourceLine(flowRun, "adversarial-review", 1), SourceLine(flowRun, "conformance-review", 1)],
             fix[^6..^2]);
-        Assert.StartsWith("Source `adversarial-review`: visit 1,", fix[^5], StringComparison.Ordinal);
-        Assert.EndsWith("""`{"verdict":"not-clean","findings":[{"title":"The adversarial finding."}]}`""", fix[^5], StringComparison.Ordinal);
-        Assert.StartsWith("Source `conformance-review`: visit 1,", fix[^4], StringComparison.Ordinal);
-        Assert.EndsWith("""`{"verdict":"not-clean","findings":[{"title":"The conformance finding."}]}`""", fix[^4], StringComparison.Ordinal);
-        Assert.DoesNotContain("has not run", string.Join('\n', fix[^5..^2]), StringComparison.Ordinal);
+        Assert.StartsWith("Source `adversarial-review`: visit 1,", fix[^4], StringComparison.Ordinal);
+        Assert.EndsWith("""`{"verdict":"not-clean","findings":[{"title":"The adversarial finding."}]}`""", fix[^4], StringComparison.Ordinal);
+        Assert.StartsWith("Source `conformance-review`: visit 1,", fix[^3], StringComparison.Ordinal);
+        Assert.EndsWith("""`{"verdict":"not-clean","findings":[{"title":"The conformance finding."}]}`""", fix[^3], StringComparison.Ordinal);
+        Assert.DoesNotContain("has not run", string.Join('\n', fix[^6..^2]), StringComparison.Ordinal);
         Assert.Equal(RecordOff, fix[^2..]);
 
         await daemon.StopAsync(None);
@@ -217,9 +217,9 @@ public sealed class FixContextFlowRunTests
         Assert.Contains(flowRun.Steps, s => s.Step == "open-pr" && s.Result?.GetProperty("verdict").GetString() == "opened");
 
         string[] fix = executor.Spawns.Single(s => s.Agent == "fix").Context.Split('\n');
-        Assert.Equal(SourceLine(flowRun, "security-review", 1), fix[^3]);
-        Assert.StartsWith("Source `security-review`: visit 1,", fix[^3], StringComparison.Ordinal);
-        Assert.EndsWith("""`{"verdict":"not-clean","findings":[{"title":"A path built from the request escapes the work path."}]}`""", fix[^3], StringComparison.Ordinal);
+        Assert.Equal(SourceLine(flowRun, "security-review", 1), fix[^6]);
+        Assert.StartsWith("Source `security-review`: visit 1,", fix[^6], StringComparison.Ordinal);
+        Assert.EndsWith("""`{"verdict":"not-clean","findings":[{"title":"A path built from the request escapes the work path."}]}`""", fix[^6], StringComparison.Ordinal);
         Assert.Equal(RecordOff, fix[^2..]);
 
         await daemon.StopAsync(None);
@@ -251,15 +251,15 @@ public sealed class FixContextFlowRunTests
         string[] fix = executor.Spawns.Single(s => s.Agent == "fix").Context.Split('\n');
         Assert.Equal(
             [
+                "Source `security-review`: has not run on this flow run yet",
                 SourceLine(flowRun, "gates", 1),
                 "Source `adversarial-review`: has not run on this flow run yet",
                 "Source `conformance-review`: has not run on this flow run yet",
-                "Source `security-review`: has not run on this flow run yet",
             ],
             fix[^6..^2]);
-        Assert.Contains("\"verdict\":\"failed\"", fix[^6], StringComparison.Ordinal);
+        Assert.Contains("\"verdict\":\"failed\"", fix[^5], StringComparison.Ordinal);
         Assert.Equal(RecordOff, fix[^2..]);
-        Assert.Contains("\"reason\":\"The test command 'dotnet test' exited with code 1. The last 1 lines of its output:\\nFailed ParserTests.ReadsEmpty\"", fix[^6], StringComparison.Ordinal);
+        Assert.Contains("\"reason\":\"The test command 'dotnet test' exited with code 1. The last 1 lines of its output:\\nFailed ParserTests.ReadsEmpty\"", fix[^5], StringComparison.Ordinal);
 
         await daemon.StopAsync(None);
     }
