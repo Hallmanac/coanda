@@ -4,6 +4,12 @@
 // exact saves on, and the public registry. Exact versions, lockfile integrity, and a short list are what protect a
 // machine that runs the build, lint, and tests, since all three run dependency code; scripts being off only stops code
 // running at install.
+//
+// One rule reads past the package: the Node version check also takes .nvmrc, the repository's CI workflow, and its
+// AGENTS.md as text, and holds each to the manifest's engines.node beside the lockfile's root entry. Those five places
+// all name the one Node version the package is built and tested with, and nothing else keeps them together, so a
+// version bump that misses one would leave a person or the CI job on a Node the package was never checked against.
+// The workflow and AGENTS.md are read as plain text, line by line, so the check needs no YAML or Markdown parser.
 
 export const Registry = 'https://registry.npmjs.org/';
 
@@ -81,4 +87,64 @@ export function checkNpmrc(text) {
   return expected
     .filter(([key, value]) => settings.get(key) !== value)
     .map(([key, value]) => `.npmrc: ${key} must be ${value}.`);
+}
+
+const AgentsVersion = /\bNode (\d+\.\d+\.\d+)\b/gu;
+
+const WorkflowVersion = /^\s*node-version:(.*)$/u;
+
+/**
+ * The problems in the places naming the package's Node version: the lockfile's root entry, the .nvmrc line, every
+ * node-version value in the CI workflow, and every "Node <major>.<minor>.<patch>" in AGENTS.md, each held to the
+ * manifest's engines.node. The last three are given as text; whitespace around the .nvmrc line and each node-version
+ * value is ignored, and so is each line's ending, so a checkout with CRLF line endings reads the same.
+ */
+export function checkNodeVersions(manifest, lockfile, nvmrc, workflow, agents) {
+  const expected = manifest.engines?.node;
+  if (typeof expected !== 'string' || expected.trim() === '') {
+    return ['package.json: engines.node names no Node version, so the places naming it have nothing to agree with.'];
+  }
+
+  const source = `package.json's engines.node names ${expected}`;
+  const problems = [];
+  const compare = (place, found) => {
+    if (found === undefined || found === '') {
+      problems.push(`${place} names no Node version; ${source}.`);
+    } else if (found !== expected) {
+      problems.push(`${place} names Node ${found}; ${source}.`);
+    }
+  };
+
+  const locked = lockfile.packages?.['']?.engines?.node;
+  compare('package-lock.json: the root entry\'s engines.node', typeof locked === 'string'
+    ? locked
+    : undefined);
+
+  compare('.nvmrc', nvmrc.trim());
+
+  const lines = (text) => text.split(/\r?\n/u);
+  const versions = lines(workflow).flatMap((line, at) => {
+    const match = WorkflowVersion.exec(line);
+    return match === null
+      ? []
+      : [[at + 1, match[1].trim()]];
+  });
+  if (versions.length === 0) {
+    compare('../.github/workflows/ci.yml: node-version', undefined);
+  }
+
+  for (const [line, found] of versions) {
+    compare(`../.github/workflows/ci.yml:${line}: node-version`, found);
+  }
+
+  const named = lines(agents).flatMap((line, at) => [...line.matchAll(AgentsVersion)].map((match) => [at + 1, match[1]]));
+  if (named.length === 0) {
+    compare('../AGENTS.md', undefined);
+  }
+
+  for (const [line, found] of named) {
+    compare(`../AGENTS.md:${line}`, found);
+  }
+
+  return problems;
 }
