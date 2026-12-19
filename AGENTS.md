@@ -13,7 +13,8 @@ dotnet test
 CI builds and tests on ubuntu and windows for every push and pull request to main.
 
 The portal's page is the `portal/` package, built with Node 26.14.0 apart from the dotnet build. The package's
-`engines` member, its lockfile, `portal/.nvmrc`, and the CI job all name that version:
+`engines` member, its lockfile, `portal/.nvmrc`, and the CI job all name that version, and `npm run lint` fails when
+any of them, or a Node version this file names, differs from the `engines` member:
 
 ```bash
 cd portal
