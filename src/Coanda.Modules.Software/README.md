@@ -187,10 +187,12 @@ account the project lists.
 The flow has two steps. The first is the pull request diff step (`software/pull-request-diff`), which
 refuses a pull request whose head is in another repository before it fetches anything, and otherwise
 makes the work path a detached checkout of the head with `.coanda/review.diff` and `.coanda/review.log`
-beside it. It comes first because it cannot check out into a work path an agent step has already
-written to. A refusal, a pull request that is not open, or an empty field pauses the flow run at that
-step with no agent session launched, and the parcel stays open. The step's done answer leads to the
-second step, which runs `reviewer-assigned`.
+beside it. It comes first because every performance of it that reaches the checkout deletes whatever
+the work path holds, the files an earlier step left under `.coanda/` included, and writes the checkout
+again, so the reviewer reads the pull request's head as git wrote it. Only a work path that holds a
+worktree of the same clone on a branch is refused and left as it is. A refusal, a pull request that is
+not open, or an empty field pauses the flow run at that step with no agent session launched, and the
+parcel stays open. The step's done answer leads to the second step, which runs `reviewer-assigned`.
 
 `definitions/agents/reviewer-assigned.json` is a reviewer of its own rather than the adversarial
 reviewer confined, because the build flow relies on that reviewer's shell to run the code and the tests.
