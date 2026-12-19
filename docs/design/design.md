@@ -2104,7 +2104,10 @@ reaches the same daemon and project as the node's owner even when the shell that
 an agent step's session token. The same subshell clears `CLAUDE_ENV_FILE`, whose script would remove
 the inbox variables the window's claude exports for itself and leave `coa window attach` nothing to
 find, and the variables an enclosing Claude Code session sets for itself (such as `CLAUDECODE` and
-`CLAUDE_CODE_SESSION_ID`), so the window is not taken for that session's child. It leaves
+`CLAUDE_CODE_SESSION_ID`), so the window is not taken for that session's child. It also clears
+`CLAUDE_CODE_SAFE_MODE` and `CLAUDE_CODE_SIMPLE`, the two variables that make Claude Code skip hooks:
+they are state an enclosing session set through a flag (`--safe-mode`, `--bare`), not a setting the
+operator keeps, and a window started with them would skip the operator's own hooks. It leaves
 `CLAUDE_CONFIG_DIR` alone, since an operator may set it on purpose. The subshell leaves the shell that
 runs the line with its own variables as they were. It starts
 the node's claude executable (the node configuration's `claudeExecutable` as the daemon resolves it,
@@ -2112,8 +2115,9 @@ or `claude`) as an interactive session with the recipe's model and effort, its t
 agent step's are, and its persona appended to the system prompt from an owner-only file under
 `windows/<project>/` in the node home, rewritten on every launch. It passes no settings document,
 permission mode, setting sources, or credential profile: the window runs under the operator's own
-Claude Code settings and login. The window is not given the recipe's skills or MCP servers, and the
-command says so on standard error when the recipe names skills, beside the recipe's version, content
+Claude Code settings and login, which is also why the subshell lets the credential variables (such as
+`ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN`) pass through on purpose. The window is not given
+the recipe's skills or MCP servers, and the command says so on standard error when the recipe names skills, beside the recipe's version, content
 hash, and the scope it resolved from; the line alone goes to standard output. The software module ships
 the window recipe as a module-scope agent named `window`, so a project the software module is switched
 on for has a window to launch with no agent of its own to draft first, and a project's own published
