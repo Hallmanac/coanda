@@ -119,6 +119,131 @@ public sealed class AnswerValidatorTests
         Assert.StartsWith("The answer holds a member name that cannot be read as text: ", Assert.Single(outcome.Failures), StringComparison.Ordinal);
     }
 
+    private const string UnreadableValue = "The answer holds a string value that cannot be read as text: ";
+
+    /// <summary>A schema that accepts any object.</summary>
+    private static readonly AnswerSchema Open = new("open", [], """{"type":"object"}""");
+
+    /// <summary>The two schemas each unreadable-value case is checked against: the open one and the shipped security reviewer's.</summary>
+    public static TheoryData<string> Schemas => new() { "open", "reviewer-security" };
+
+    public static TheoryData<string, string, string> UnreadableValues
+    {
+        get
+        {
+            var data = new TheoryData<string, string, string>();
+            foreach (string escape in new[] { @"\ud800", @"\udc00", @"\udc00\ud800" })
+            {
+                foreach (string schema in new[] { "open", "reviewer-security" })
+                {
+                    data.Add(schema, $$$"""{"verdict":"clean","summary":"Zebra{{{escape}}}Quokka"}""", "#/summary");
+                    data.Add(schema, $$$"""{"verdict":"clean","note":{"detail":"Zebra{{{escape}}}Quokka"}}""", "#/note.detail");
+                    data.Add(schema, $$$"""{"verdict":"clean","items":["fine","Zebra{{{escape}}}Quokka"]}""", "#/items[1]");
+                }
+            }
+
+            return data;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(UnreadableValues))]
+    public void A_string_value_holding_an_unpaired_surrogate_escape_at_any_depth_is_refused_naming_where_it_is_and_quoting_none_of_it(
+        string schema, string document, string path)
+    {
+        AnswerValidation outcome = AnswerValidator.Validate(Schema(schema), document);
+
+        Assert.False(outcome.IsValid);
+        string failure = Assert.Single(outcome.Failures);
+        Assert.StartsWith(UnreadableValue, failure, StringComparison.Ordinal);
+        Assert.Contains(path, failure, StringComparison.Ordinal);
+        Assert.DoesNotContain("Zebra", failure, StringComparison.Ordinal);
+        Assert.DoesNotContain("Quokka", failure, StringComparison.Ordinal);
+        Assert.DoesNotContain(failure, char.IsSurrogate);
+        Assert.DoesNotContain("ud800", failure, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("udc00", failure, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [MemberData(nameof(Schemas))]
+    public void Of_two_unreadable_string_values_only_the_first_in_document_order_is_named(string schema)
+    {
+        AnswerValidation outcome = AnswerValidator.Validate(
+            Schema(schema), """{"verdict":"clean","note":{"detail":"a\ud800"},"items":["\udc00"]}""");
+
+        string failure = Assert.Single(outcome.Failures);
+        Assert.Equal($"{UnreadableValue}the value at #/note.detail holds an unpaired surrogate escape", failure);
+    }
+
+    [Fact]
+    public void A_long_name_over_many_items_is_walked_in_proportion_to_the_document()
+    {
+        _ = AnswerValidator.Validate(Open, """{"a":[1,"\ud800"]}""");
+        string name = new('a', 100_000);
+        string items = string.Join(',', Enumerable.Repeat("1", 20_000));
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        AnswerValidation valid = AnswerValidator.Validate(Open, $$"""{"{{name}}":[{{items}}]}""");
+        long validBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        before = GC.GetAllocatedBytesForCurrentThread();
+        AnswerValidation refused = AnswerValidator.Validate(Open, $$"""{"{{name}}":[{{items}},"\ud800"]}""");
+        long refusedBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.True(valid.IsValid);
+        Assert.True(validBytes < 200_000_000, $"{validBytes} bytes");
+        string failure = Assert.Single(refused.Failures);
+        Assert.StartsWith(UnreadableValue, failure, StringComparison.Ordinal);
+        Assert.EndsWith("[20000] holds an unpaired surrogate escape", failure, StringComparison.Ordinal);
+        Assert.True(refusedBytes < 200_000_000, $"{refusedBytes} bytes");
+    }
+
+    [Theory]
+    [InlineData("""
+        "\ud800"
+        """)]
+    [InlineData("""{"":"\ud800"}""")]
+    public void A_value_at_the_root_or_under_an_empty_name_is_written_at_the_root(string document)
+    {
+        AnswerValidation outcome = AnswerValidator.Validate(Open, document);
+
+        Assert.Equal(
+            "The answer holds a string value that cannot be read as text: the value at #/ holds an unpaired surrogate escape",
+            Assert.Single(outcome.Failures));
+    }
+
+    [Theory]
+    [InlineData("open", """{"verdict":"clean","summary":"a\ud83d\ude00b"}""")]
+    [InlineData("open", "{\"verdict\":\"clean\",\"summary\":\"a\U0001F600b\"}")]
+    [InlineData("open", """{"verdict":"clean","summary":"a\\ud800b"}""")]
+    [InlineData("reviewer-security", """{"verdict":"clean","summary":"a\ud83d\ude00b"}""")]
+    [InlineData("reviewer-security", "{\"verdict\":\"clean\",\"summary\":\"a\U0001F600b\"}")]
+    [InlineData("reviewer-security", """{"verdict":"clean","summary":"a\\ud800b"}""")]
+    public void A_paired_surrogate_escape_the_raw_character_and_an_escaped_backslash_before_u_are_valid(string schema, string document)
+    {
+        Assert.True(AnswerValidator.Validate(Schema(schema), document).IsValid, document);
+    }
+
+    [Theory]
+    [InlineData("""{"verdict":"clean","summary":"\ud800",}""", "The answer is not a JSON document: ")]
+    [InlineData("""{"verdict":"clean","summary":"\ud800","summary":"b"}""", "The answer repeats a member name: ")]
+    [InlineData("""{"verdict":"clean","summary":"\ud800","a\udc00":1}""", "The answer holds a member name that cannot be read as text: ")]
+    [InlineData("""{"verdict":"maybe","summary":"\ud800"}""", UnreadableValue)]
+    public void An_earlier_refusal_keeps_its_place_beside_an_unreadable_string_value_and_a_schema_failure_gives_way_to_it(string document, string prefix)
+    {
+        foreach (AnswerSchema schema in new[] { Open, Schema("reviewer-security") })
+        {
+            AnswerValidation outcome = AnswerValidator.Validate(schema, document);
+
+            Assert.False(outcome.IsValid);
+            Assert.StartsWith(prefix, Assert.Single(outcome.Failures), StringComparison.Ordinal);
+        }
+    }
+
+    private static AnswerSchema Schema(string name) => name == "open"
+        ? Open
+        : SoftwareAgents.ReviewerSecurity.ResolveAnswerSchema();
+
     [Fact]
     public void A_document_that_is_json_but_not_an_object_fails()
     {

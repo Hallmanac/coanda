@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text;
 using System.Text.Json;
 using NJsonSchema;
 using NJsonSchema.References;
@@ -7,11 +8,12 @@ using NJsonSchema.Validation;
 namespace Coanda.Core.Agents;
 
 /// <summary>
-/// Checks an agent's answer against the agent's answer schema. A document that is not JSON, or
-/// that repeats a member name in any object, is reported as invalid, not thrown. A schema is read
-/// with a reference resolver that cannot leave the document: a reference to a file or a URL is
-/// refused rather than followed, so nothing about a schema reads a file or makes a network request,
-/// even for content stored without the check a draft makes.
+/// Checks an agent's answer against the agent's answer schema. A document that is not JSON, that
+/// repeats a member name in any object, or that holds a member name or a string value that cannot be
+/// read as text (an unpaired surrogate escape) at any depth, is reported as invalid, not thrown. A
+/// schema is read with a reference resolver that cannot leave the document: a reference to a file
+/// or a URL is refused rather than followed, so nothing about a schema reads a file or makes a
+/// network request, even for content stored without the check a draft makes.
 /// </summary>
 public static class AnswerValidator
 {
@@ -45,9 +47,10 @@ public static class AnswerValidator
         // "Summary" does not. A name that holds an unpaired surrogate escape cannot be unescaped to
         // be compared, and the parser throws InvalidOperationException for it, not JsonException.
         // That answer is refused too, since the names after it would otherwise go unchecked.
+        JsonDocument parsed;
         try
         {
-            using JsonDocument _ = JsonDocument.Parse(text, UniqueNames);
+            parsed = JsonDocument.Parse(text, UniqueNames);
         }
         catch (JsonException exception)
         {
@@ -56,6 +59,19 @@ public static class AnswerValidator
         catch (InvalidOperationException exception)
         {
             return AnswerValidation.Invalid($"The answer holds a member name that cannot be read as text: {exception.Message}");
+        }
+
+        // Both parses above accept a string value holding an unpaired surrogate escape, and so does
+        // the schema, but nothing can read that value as text: the store's write of the answer would
+        // throw. It is refused here, after the refusals above and before the schema, naming where
+        // the first such value is in document order and quoting none of it.
+        using (parsed)
+        {
+            if (Unreadable(parsed.RootElement) is { } path)
+            {
+                return AnswerValidation.Invalid(
+                    $"The answer holds a string value that cannot be read as text: the value at #/{path} holds an unpaired surrogate escape");
+            }
         }
 
         ICollection<ValidationError> failures = Read(schema.Document).Validate(text);
@@ -125,6 +141,78 @@ public static class AnswerValidator
     };
 
     private static string Line(ValidationError error) => $"{error.Kind} at {error.Path ?? "#"}";
+
+    // The path of the first string value in document order that cannot be read as text, written as
+    // the validator writes a property path ("a.b", "list[1]", "objs[0].c"), or null when there is none.
+    // One buffer serves the whole walk: a name or index is appended on the way in and cut back off on
+    // the way out, so the walk costs in proportion to the document, not to a name times what lies under it.
+    private static string? Unreadable(JsonElement root)
+    {
+        var path = new StringBuilder();
+        return Found(root, path)
+            ? path.ToString()
+            : null;
+    }
+
+    private static bool Found(JsonElement element, StringBuilder path)
+    {
+        int length = path.Length;
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.String:
+                return !Readable(element);
+            case JsonValueKind.Object:
+                foreach (JsonProperty member in element.EnumerateObject())
+                {
+                    if (length > 0)
+                    {
+                        path.Append('.');
+                    }
+
+                    path.Append(member.Name);
+                    if (Found(member.Value, path))
+                    {
+                        return true;
+                    }
+
+                    path.Length = length;
+                }
+
+                return false;
+            case JsonValueKind.Array:
+            {
+                int index = 0;
+                foreach (JsonElement item in element.EnumerateArray())
+                {
+                    path.Append('[').Append(index).Append(']');
+                    if (Found(item, path))
+                    {
+                        return true;
+                    }
+
+                    path.Length = length;
+                    index++;
+                }
+
+                return false;
+            }
+            default:
+                return false;
+        }
+    }
+
+    private static bool Readable(JsonElement value)
+    {
+        try
+        {
+            _ = value.GetString();
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>The default resolver with its two ways out of the document closed.</summary>
     private sealed class SelfContainedResolver(JsonSchemaAppender appender) : JsonReferenceResolver(appender)
