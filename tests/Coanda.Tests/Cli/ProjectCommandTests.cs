@@ -193,6 +193,22 @@ public sealed partial class ProjectCommandTests
             StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("my project")]
+    [InlineData("a;b")]
+    [InlineData("-x")]
+    public void The_registered_line_gives_no_show_command_for_a_project_name_that_is_not_plain(string project)
+    {
+        var view = new ProjectView(project, [], "owner", DateTimeOffset.UnixEpoch, null, ["software", "record"]);
+
+        string line = ProjectAddCommand.RegisteredLine(view);
+
+        Assert.Equal(
+            $"Registered project {project} with no repos; switched on for it: module software; module record. No coa project module show command is given, because a name it would carry is not a plain name (letters, digits, hyphens, and underscores, not starting with a hyphen).",
+            line);
+        Assert.DoesNotContain("show " + project, line, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_project_with_no_repos_is_registered_shown_and_listed_as_having_none()
     {
