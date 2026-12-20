@@ -100,7 +100,8 @@ public static class StepTargets
                 context,
                 SoftwareSettings.PrimaryBranch,
                 $"{unset}, and {unnamed.Reason}.",
-                $"'{{\"{chosen.Name}\":\"<branch>\"}}'",
+                PrimaryBranchExample(chosen.Name),
+                [chosen.Name],
                 cancellationToken)),
             DefaultBranch.Unreached unreached => Needed<RepoTarget>.Paused(await context.PerformAgainAsync(
                 $"{unset}, and the default branch of the repo's remote could not be read: {unreached.Reason}", cancellationToken)),
@@ -215,10 +216,16 @@ public static class StepTargets
     public static async Task<JsonElement?> SettingAsync(StepContext context, string name, CancellationToken cancellationToken) =>
         (await context.SettingsAsync(cancellationToken)).ValueOf(name);
 
-    /// <summary>A pause for a setting the step needs that has no value and no default, whose lever names the setting and the command that sets it.</summary>
+    /// <summary>The example value of the primary-branch setting a lever gives for <paramref name="repo"/>: a single-quoted JSON object naming its branch.</summary>
+    internal static string PrimaryBranchExample(string repo) => $"'{{\"{repo}\":\"<branch>\"}}'";
+
+    /// <summary>
+    /// A pause for a setting the step needs that has no value and no default, whose lever names the setting and the
+    /// command that sets it. <paramref name="exampleNames"/> are the names placed inside <paramref name="example"/>.
+    /// </summary>
     public static Task<DispatchAnswer> MissingSettingAsync(
-        StepContext context, string name, string what, string example, CancellationToken cancellationToken) =>
-        context.PausedAsync(what, step => Levers.SetSetting(step, context.Request.Project, name, example), cancellationToken);
+        StepContext context, string name, string what, string example, IReadOnlyList<string> exampleNames, CancellationToken cancellationToken) =>
+        context.PausedAsync(what, step => Levers.SetSetting(step, context.Request.Project, name, example, exampleNames), cancellationToken);
 
     private static string Count(int repos) => repos == 1 ? "1 repo" : $"{repos} repos";
 }

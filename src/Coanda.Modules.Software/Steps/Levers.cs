@@ -1,4 +1,5 @@
 using Coanda.Modules.Software.Repositories;
+using Coanda.Sdk.Commands;
 
 namespace Coanda.Modules.Software.Steps;
 
@@ -10,18 +11,28 @@ public static class Levers
 
     /// <summary>
     /// Names the software module's setting <paramref name="setting"/> a step needs and the command that
-    /// gives it a value in the project, after which a resume performs the step again.
+    /// gives it a value in the project, after which a resume performs the step again. <paramref name="exampleNames"/>
+    /// are the names placed inside <paramref name="example"/>; when one of them, the project, or the setting may not
+    /// stand in a copied command, the lever gives no command and says why (<see cref="CopiedCommand.Withheld"/>).
     /// </summary>
-    public static string SetSetting(string step, string project, string setting, string example) =>
-        $"Give the software module's setting '{setting}' a value in project '{project}' ({SoftwareSettings.SetCommand(project, setting, example)}), then resume the flow run to perform step '{step}' again.";
+    public static string SetSetting(string step, string project, string setting, string example, IReadOnlyList<string> exampleNames) =>
+        SoftwareSettings.SetCommand(project, setting, example, exampleNames) is { } command
+            ? $"Give the software module's setting '{setting}' a value in project '{project}' ({command}), then resume the flow run to perform step '{step}' again."
+            : $"Give the software module's setting '{setting}' a value in project '{project}', then resume the flow run to perform step '{step}' again. {CopiedCommand.Withheld(SoftwareSettings.SetVerbs)}";
 
     /// <summary>
     /// Names the task's repos field and the command that sets it to the one repo the task works in, after
-    /// which a resume performs the step again.
+    /// which a resume performs the step again. When the parcel or the project may not stand in a copied command,
+    /// the lever gives no command and says why.
     /// </summary>
-    public static string NameRepo(string step, string project, string parcel, IReadOnlyList<string> repos) =>
-        $"Set the task's '{SoftwareSettings.ReposField}' field to the one repo it works in, which is one of {string.Join(", ", repos.Select(r => $"'{r}'"))} "
-        + $"(coa parcel set {parcel} {SoftwareSettings.ReposField} --item <repo> --project {project}), then resume the flow run to perform step '{step}' again.";
+    public static string NameRepo(string step, string project, string parcel, IReadOnlyList<string> repos)
+    {
+        string set = $"Set the task's '{SoftwareSettings.ReposField}' field to the one repo it works in, which is one of {string.Join(", ", repos.Select(r => $"'{r}'"))}";
+        string resume = $"then resume the flow run to perform step '{step}' again.";
+        return CopiedCommand.MayCarryAll(parcel, SoftwareSettings.ReposField, project)
+            ? $"{set} (coa parcel set {parcel} {SoftwareSettings.ReposField} --item <repo> --project {project}), {resume}"
+            : $"{set}, {resume} {CopiedCommand.Withheld("coa parcel set")}";
+    }
 
     /// <summary>
     /// Names the way out of a flow run on a parcel whose type version declares no repos field in a project
@@ -58,12 +69,18 @@ public static class Levers
     /// </summary>
     public static string SelectProfile(string step, string project, string? tokenPath)
     {
-        string select = $"one of this node's credential profiles that holds a GitHub token for the software module's setting '{CredentialProfileSetting}' in project '{project}' "
-            + $"(coa project module select-profile {project} {SoftwareSteps.Module} <profile>)";
+        bool given = CopiedCommand.MayCarryAll(project, SoftwareSteps.Module);
+        string profiles = $"one of this node's credential profiles that holds a GitHub token for the software module's setting '{CredentialProfileSetting}' in project '{project}'";
+        string select = given
+            ? $"{profiles} (coa project module select-profile {project} {SoftwareSteps.Module} <profile>)"
+            : profiles;
         string fix = tokenPath is null
             ? $"Select {select}"
             : $"Put a GitHub token in {tokenPath}, or select {select}";
-        return $"{fix}, then resume the flow run to perform step '{step}' again.";
+        string resume = $"{fix}, then resume the flow run to perform step '{step}' again.";
+        return given
+            ? resume
+            : $"{resume} {CopiedCommand.Withheld("coa project module select-profile")}";
     }
 
     /// <summary>The name the credential profile setting goes by wherever a module's settings are listed by name.</summary>
