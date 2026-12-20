@@ -10,7 +10,8 @@ namespace Coanda.Core.Agents;
 /// <summary>
 /// Checks an agent's answer against the agent's answer schema. A document that is not JSON, that
 /// repeats a member name in any object, or that holds a member name or a string value that cannot be
-/// read as text (an unpaired surrogate escape) at any depth, is reported as invalid, not thrown. A
+/// read as text (an unpaired surrogate escape) at any depth, or that is nested deeper than
+/// <see cref="MaxDepth"/>, is reported as invalid, not thrown. A
 /// schema is read with a reference resolver that cannot leave the document: a reference to a file
 /// or a URL is refused rather than followed, so nothing about a schema reads a file or makes a
 /// network request, even for content stored without the check a draft makes.
@@ -19,6 +20,21 @@ public static class AnswerValidator
 {
     /// <summary>The most schemas kept compiled at once; past it the cache starts over.</summary>
     internal const int CacheLimit = 64;
+
+    /// <summary>
+    /// The deepest an answer may nest, counted as System.Text.Json counts depth: the root object or
+    /// array is level 1 and each object or array inside another adds one, so 64 levels parse with
+    /// default options and 65 do not.
+    /// </summary>
+    /// <remarks>
+    /// The store records an agent's answer three levels down in the flow run's document (the root,
+    /// <c>Steps</c>, and the step), and its serializer stops at 64, so its write of an answer nested 62
+    /// levels or deeper fails, while the parses in Validate accept up to 64. 32 sits well under that limit, so
+    /// a later change to how the flow run's document wraps an answer does not reach it, and it leaves
+    /// room many times over above the deepest nesting any shipped answer schema declares, which is 6
+    /// (the discovery agent's: the root, <c>parcels</c>, an item, <c>fields</c>, <c>criteria</c>, and its items).
+    /// </remarks>
+    internal const int MaxDepth = 32;
 
     private static readonly ConcurrentDictionary<string, JsonSchema> Compiled = new(StringComparer.Ordinal);
     private static readonly Lock Keeping = new();
@@ -71,6 +87,15 @@ public static class AnswerValidator
             {
                 return AnswerValidation.Invalid(
                     $"The answer holds a string value that cannot be read as text: the value at #/{path} holds an unpaired surrogate escape");
+            }
+
+            // Every parse above and the schema accept an answer nested up to 64 levels, but the store
+            // cannot write one nested 62 or more (see MaxDepth). It is refused here, after every other
+            // refusal and before the schema, so the agent is told on its retry.
+            if (Deeper(parsed.RootElement, 1))
+            {
+                return AnswerValidation.Invalid(
+                    $"The answer is nested too deeply: an answer may nest at most {MaxDepth} levels of objects and arrays, the root counting as level 1");
             }
         }
 
@@ -200,6 +225,16 @@ public static class AnswerValidator
                 return false;
         }
     }
+
+    // Whether an object or array at or below this element, which sits at the given level, lies past
+    // MaxDepth. The walk stops at the first one, and it never goes further down than one level past the
+    // bound, since that element is itself past it.
+    private static bool Deeper(JsonElement element, int level) => element.ValueKind switch
+    {
+        JsonValueKind.Object => level > MaxDepth || element.EnumerateObject().Any(member => Deeper(member.Value, level + 1)),
+        JsonValueKind.Array => level > MaxDepth || element.EnumerateArray().Any(item => Deeper(item, level + 1)),
+        _ => false,
+    };
 
     private static bool Readable(JsonElement value)
     {

@@ -13,6 +13,7 @@ using Coanda.Daemon.Api.Endpoints;
 using Coanda.Daemon.Definitions;
 using Coanda.Daemon.Executors;
 using Coanda.Daemon.FlowRuns;
+using Coanda.Tests.Core;
 using Coanda.Tests.Daemon.FlowRuns;
 using Coanda.Tests.Modules.Software.GitHub;
 using Fisher;
@@ -402,6 +403,38 @@ public sealed class PhaseOneGateTests
         FlowRunStepView build = ended.Steps.Single(s => s.Step == "build");
         Assert.Equal("answer 1", build.Answer.GetValueOrDefault().GetProperty("summary").GetString());
         Assert.Contains(ended.Steps, s => s.Performer == "reviewer-adversarial");
+        Assert.DoesNotContain(log.Entries, e => e.Message.StartsWith("Advancing flow run ", StringComparison.Ordinal) && e.Message.Contains(" failed.", StringComparison.Ordinal));
+
+        await daemon.StopAsync(None);
+    }
+
+    private const string TooDeepFailure =
+        "The answer is nested too deeply: an answer may nest at most 32 levels of objects and arrays, the root counting as level 1";
+
+    [Fact]
+    public async Task An_agent_step_answering_a_document_nested_62_levels_deep_twice_is_told_on_its_retry_and_pauses_naming_the_cause()
+    {
+        using var temp = new TemporaryHome();
+        var log = new RecordingLogger();
+        string deep = NestedAnswers.Build(62);
+        ScriptedExecutor executor = Executor(("build",
+        [
+            new ScriptEntry(deep, "/transcripts/1.jsonl", new Measurement(400, 1m, 2, TimeSpan.FromSeconds(20))),
+            new ScriptEntry(deep, "/transcripts/2.jsonl", new Measurement(600, 2m, 3, TimeSpan.FromSeconds(40))),
+        ]));
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor, LoggerProvider = log }, ShippedTriggers, None);
+        await RegisteredProjects.AddAsync(daemon, Project, None);
+        using var client = new DaemonClient(temp.Home);
+        ParcelView parcel = await FlowRunDriver.TaskAtBuildAsync(client, Project, "Nested too deeply twice");
+
+        FlowRunView paused = await FlowRunDriver.UntilAsync(client, Project, (await FlowRunDriver.BoundAsync(client, Project, parcel.Id)).Id, "paused");
+
+        Assert.Equal("build", paused.CurrentStep);
+        ScriptedMessage retry = Assert.Single(executor.Resumes);
+        Assert.Contains(TooDeepFailure, retry.Message, StringComparison.Ordinal);
+        Assert.Equal($"Agent 'build' gave no valid 'build' answer after one retry: {TooDeepFailure}.", paused.PauseReason);
+        Assert.Equal(new Measurement(1000, 3m, 5, TimeSpan.FromSeconds(60)), paused.PauseUsage);
+        Assert.Null(paused.Steps.Single(s => s.Step == "build").Answer);
         Assert.DoesNotContain(log.Entries, e => e.Message.StartsWith("Advancing flow run ", StringComparison.Ordinal) && e.Message.Contains(" failed.", StringComparison.Ordinal));
 
         await daemon.StopAsync(None);
