@@ -59,12 +59,19 @@ public static partial class Fences
 
     /// <summary>
     /// A fenced code block as <see cref="Block(string)"/> writes it, with <paramref name="label"/> as the
-    /// info string after the opening fence.
+    /// info string after the opening fence. A label holding a backtick, which could join or close the
+    /// fence, or any character <see cref="OneLine"/> replaces, which could end the fence's line, is refused.
     /// </summary>
+    /// <exception cref="ArgumentException">The label holds a backtick, a control character, U+2028, or U+2029.</exception>
     public static string Block(string value, string label)
     {
         ArgumentNullException.ThrowIfNull(value);
         ArgumentNullException.ThrowIfNull(label);
+        if (label.Contains('`') || LineBreaking().IsMatch(label))
+        {
+            throw new ArgumentException("A fence's label may hold no backtick, control character, or line separator.", nameof(label));
+        }
+
         string fence = new('`', Math.Max(3, LongestRun(value) + 1));
         return $"{fence}{label}\n{value}\n{fence}";
     }
