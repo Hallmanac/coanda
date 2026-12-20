@@ -344,6 +344,69 @@ public sealed class PhaseOneGateTests
         await daemon.StopAsync(None);
     }
 
+    /// <summary>An answer whose summary holds an unpaired surrogate escape, which no reader can turn into text.</summary>
+    private const string UnreadableSummary = """{"verdict":"done","summary":"left \ud800 right"}""";
+
+    private const string UnreadableFailure =
+        "The answer holds a string value that cannot be read as text: the value at #/summary holds an unpaired surrogate escape";
+
+    [Fact]
+    public async Task An_agent_step_answering_an_unreadable_string_value_twice_is_told_on_its_retry_and_pauses_naming_the_cause()
+    {
+        using var temp = new TemporaryHome();
+        var log = new RecordingLogger();
+        ScriptedExecutor executor = Executor(("build",
+        [
+            new ScriptEntry(UnreadableSummary, "/transcripts/1.jsonl", new Measurement(400, 1m, 2, TimeSpan.FromSeconds(20))),
+            new ScriptEntry(UnreadableSummary, "/transcripts/2.jsonl", new Measurement(600, 2m, 3, TimeSpan.FromSeconds(40))),
+        ]));
+        await using RunningDaemon daemon = await Daemons.StartAsync(temp.Home, new DaemonOptions { Executor = executor, LoggerProvider = log }, ShippedTriggers, None);
+        await RegisteredProjects.AddAsync(daemon, Project, None);
+        using var client = new DaemonClient(temp.Home);
+        ParcelView parcel = await FlowRunDriver.TaskAtBuildAsync(client, Project, "Unreadable twice");
+
+        FlowRunView paused = await FlowRunDriver.UntilAsync(client, Project, (await FlowRunDriver.BoundAsync(client, Project, parcel.Id)).Id, "paused");
+
+        Assert.Equal("build", paused.CurrentStep);
+        ScriptedMessage retry = Assert.Single(executor.Resumes);
+        Assert.Contains(UnreadableFailure, retry.Message, StringComparison.Ordinal);
+        Assert.Equal($"Agent 'build' gave no valid 'build' answer after one retry: {UnreadableFailure}.", paused.PauseReason);
+        Assert.Equal(new Measurement(1000, 3m, 5, TimeSpan.FromSeconds(60)), paused.PauseUsage);
+        Assert.Null(paused.Steps.Single(s => s.Step == "build").Answer);
+        Assert.DoesNotContain(log.Entries, e => e.Message.StartsWith("Advancing flow run ", StringComparison.Ordinal) && e.Message.Contains(" failed.", StringComparison.Ordinal));
+
+        await daemon.StopAsync(None);
+    }
+
+    [Fact]
+    public async Task An_agent_step_whose_retry_answers_validly_after_an_unreadable_string_value_records_that_answer_and_goes_on()
+    {
+        using var temp = new TemporaryHome();
+        var log = new RecordingLogger();
+        Dictionary<string, IReadOnlyList<ScriptEntry>> script = Scripts.CleanBuild();
+        script["build"] = [new ScriptEntry(UnreadableSummary, "/transcripts/0.jsonl", Scripts.Usage(1)), Scripts.Answer("done", 1)];
+        var executor = new ScriptedExecutor(script);
+        var github = new FakeGitHub();
+        await using RunningDaemon daemon = await Daemons.StartAsync(
+            temp.Home,
+            new DaemonOptions { Executor = executor, LoggerProvider = log },
+            new SoftwareHosting { GitHubHandler = github.Handler, ModulePath = SoftwareModules.WithoutRefineBinding },
+            None);
+        await RegisteredProjects.AddAsync(daemon, Project, None);
+        using var client = new DaemonClient(temp.Home);
+        ParcelView parcel = await FlowRunDriver.TaskAtBuildAsync(client, Project, "Unreadable once", pullRequest: false);
+
+        FlowRunView ended = await FlowRunDriver.UntilAsync(client, Project, (await FlowRunDriver.BoundAsync(client, Project, parcel.Id)).Id, "ended");
+
+        Assert.Contains(UnreadableFailure, Assert.Single(executor.Resumes).Message, StringComparison.Ordinal);
+        FlowRunStepView build = ended.Steps.Single(s => s.Step == "build");
+        Assert.Equal("answer 1", build.Answer.GetValueOrDefault().GetProperty("summary").GetString());
+        Assert.Contains(ended.Steps, s => s.Performer == "reviewer-adversarial");
+        Assert.DoesNotContain(log.Entries, e => e.Message.StartsWith("Advancing flow run ", StringComparison.Ordinal) && e.Message.Contains(" failed.", StringComparison.Ordinal));
+
+        await daemon.StopAsync(None);
+    }
+
     // 6. Refused at load without the caps.
 
     public static TheoryData<string, string, string> Uncapped => new()
