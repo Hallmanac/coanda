@@ -5,17 +5,17 @@ namespace Coanda.Tests.Daemon.Triggers;
 
 /// <summary>
 /// A held parcel's lever gives the coa flow start command only when the flow name and the project name are both
-/// plain names, since neither is quoted and a person copies the command into a shell; otherwise it gives no command,
+/// plain names that do not start with a hyphen, since neither is quoted and a person copies the command into a shell; otherwise it gives no command,
 /// names neither, and says why and how the parcel is released by hand.
 /// </summary>
 public sealed class HeldParcelLeverTests
 {
     private const string NoCommand =
-        "No coa flow start command is given, because the flow name or the project name is not a plain name (letters, digits, hyphens, and underscores). Release the parcel by starting its stage's flow by hand, or close the parcel.";
+        "No coa flow start command is given, because the flow name or the project name is not a plain name (letters, digits, hyphens, and underscores, not starting with a hyphen). Release the parcel by starting its stage's flow by hand, or close the parcel.";
 
     private static readonly Guid Parcel = Guid.Parse("0199a1a2-0000-7000-8000-000000000001");
 
-    public static TheoryData<string> NotPlain => ["build;rm -rf ~", "build now", "build\nnow"];
+    public static TheoryData<string> NotPlain => ["build;rm -rf ~", "build now", "build\nnow", "-build"];
 
     private static HeldParcel Held(string flow) => new() { Id = Parcel, Stage = "build", Flow = flow };
 

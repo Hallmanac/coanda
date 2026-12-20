@@ -10,6 +10,7 @@ using Coanda.Daemon.Modules;
 using Coanda.Daemon.Projects;
 using Coanda.Daemon.Store;
 using Coanda.Daemon.Windows;
+using Coanda.Sdk.Commands;
 using Fisher;
 using JasperFx.Events.Documents;
 
@@ -28,10 +29,13 @@ public sealed class AgentOverlayService(IDocumentStore store, TimeProvider clock
 
     /// <summary>
     /// The coa command that sets the overlay of <paramref name="agent"/> in <paramref name="project"/>, and the one
-    /// that clears it, as a lever names them.
+    /// that clears it, as a lever names them, or null when the agent or the project may not stand in a copied command
+    /// (<see cref="CopiedCommand.MayCarry"/>).
     /// </summary>
-    public static string Commands(string project, string agent) =>
-        $"coa agent overlay set {agent} --model <model> --effort <effort> --project {project}, or coa agent overlay clear {agent} --project {project}";
+    public static string? Commands(string project, string agent) =>
+        CopiedCommand.MayCarryAll(agent, project)
+            ? $"coa agent overlay set {agent} --model <model> --effort <effort> --project {project}, or coa agent overlay clear {agent} --project {project}"
+            : null;
 
     /// <summary>
     /// Why <paramref name="value"/> may not be a model or an effort of an overlay of an agent of <paramref name="vendor"/>,
