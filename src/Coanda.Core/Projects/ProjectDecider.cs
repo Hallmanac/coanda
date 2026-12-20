@@ -14,9 +14,14 @@ namespace Coanda.Core.Projects;
 /// </summary>
 public static class ProjectDecider
 {
-    /// <summary>The rule a command quotes when the project it names has no record.</summary>
+    /// <summary>
+    /// The rule a command quotes when the project it names has no record, with the command that registers it, or,
+    /// when the name may not stand in a copied command (<see cref="CopiedCommandNames.MayCarry"/>), why none is given.
+    /// </summary>
     public static string Unregistered(string project) =>
-        $"Project '{project}' is not registered; register it with coa project add {project} [--repo <url>].";
+        CopiedCommandNames.MayCarry(project)
+            ? $"Project '{project}' is not registered; register it with coa project add {project} [--repo <url>]."
+            : $"Project '{project}' is not registered; register it first. {CopiedCommandNames.Withheld("coa project add")}";
 
     /// <summary>
     /// Registers a project with one repo at each of <paramref name="remotes"/>, in the order given, each

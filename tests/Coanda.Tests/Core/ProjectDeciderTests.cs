@@ -269,6 +269,21 @@ public sealed class ProjectDeciderTests
             ProjectDecider.Unregistered("beta"));
     }
 
+    [Theory]
+    [InlineData("my project")]
+    [InlineData("a;b")]
+    [InlineData("-x")]
+    public void The_rule_for_an_unregistered_project_whose_name_is_not_plain_gives_no_add_command(string project)
+    {
+        string rule = ProjectDecider.Unregistered(project);
+
+        Assert.Equal(
+            $"Project '{project}' is not registered; register it first. No coa project add command is given, because a name it would carry is not a plain name (letters, digits, hyphens, and underscores, not starting with a hyphen).",
+            rule);
+        Assert.DoesNotContain($"add {project}", rule, StringComparison.Ordinal);
+        Assert.DoesNotContain("--repo", rule, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_registration_this_build_writes_names_no_remote_of_its_own()
     {

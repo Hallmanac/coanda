@@ -3,6 +3,7 @@ using System.Text.Json;
 using Coanda.Daemon;
 using Coanda.Daemon.Api.Endpoints;
 using Coanda.Daemon.Modules;
+using Coanda.Sdk.Commands;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
@@ -106,7 +107,8 @@ public sealed class ProjectAddCommand : AsyncCommand<ProjectAddSettings>
     /// <summary>
     /// The line a registration prints: the project and its repos, or that it has none, then each module its record switches on
     /// with the <c>coa project module show</c> command that shows that module's settings, or that it
-    /// switches on none, with its control characters escaped.
+    /// switches on none, with its control characters escaped. A module whose show command would carry a name that may
+    /// not stand in a copied command (<see cref="CopiedCommand.MayCarry"/>) is listed without it, and the line ends saying why.
     /// </summary>
     public static string RegisteredLine(ProjectView project) => Printable.Text(Registered(project));
 
@@ -115,9 +117,18 @@ public sealed class ProjectAddCommand : AsyncCommand<ProjectAddSettings>
         string registered = project.Repos.Count == 0
             ? $"Registered project {project.Name} with no repos"
             : $"Registered project {project.Name} with {(project.Repos.Count == 1 ? "repo" : "repos")} {string.Join(", ", project.Repos.Select(r => $"{r.Name} ({r.Remote})"))}";
-        return project.Modules.Count == 0
-            ? $"{registered}; no module is switched on for it."
-            : $"{registered}; switched on for it: {string.Join("; ", project.Modules.Select(m => $"module {m}, whose settings coa project module show {project.Name} {m} shows"))}.";
+        if (project.Modules.Count == 0)
+        {
+            return $"{registered}; no module is switched on for it.";
+        }
+
+        IReadOnlyList<(string Module, bool Given)> shown = [.. project.Modules.Select(m => (m, CopiedCommand.MayCarryAll(project.Name, m)))];
+        string modules = string.Join("; ", shown.Select(m => m.Given
+            ? $"module {m.Module}, whose settings coa project module show {project.Name} {m.Module} shows"
+            : $"module {m.Module}"));
+        return shown.Any(m => !m.Given)
+            ? $"{registered}; switched on for it: {modules}. {CopiedCommand.Withheld("coa project module show")}"
+            : $"{registered}; switched on for it: {modules}.";
     }
 }
 
