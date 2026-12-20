@@ -442,11 +442,21 @@ record, until a flow run starts on the parcel (by hand or otherwise), it closes,
 onto another version of its type (section 8). A person
 releases it by starting the bound flow by hand, which is not a stage entry and so is not held back by
 blockers, or closes it. Holding a parcel records no event, and a held parcel is never sent to a window nor
-fires a trigger. Its lever gives the `coa flow start` command only when the flow name and the
-project name are both plain names (letters, digits, hyphens, and underscores), since a person copies the
-command into a shell and neither name is quoted; otherwise the lever gives no command, names neither, and
-says that no command is given because one of them is not plain and that the parcel is released by starting
-its stage's flow by hand or by closing it. The flow starts once every blocker has
+fires a trigger. Every lever and refusal that gives a person a `coa` command to copy (this lever, the
+software module's levers that set a setting, name a task's repo, and select a credential profile, an
+unconfigured module's lever, the levers for a module switched off and for an agent overlay set against another
+vendor, the refusal for an unregistered project, and the line `coa project add` prints) gives it only when
+each name placed in the command is a plain name (letters, digits, hyphens, and underscores) that does not
+start with a hyphen, since a person copies the command into a shell, no name in it is quoted, and a word
+starting with a hyphen reads as an option. Otherwise it gives no command line: a fixed sentence says that no
+command is given because a name it would carry is not a plain name, names the command by its verbs alone, and
+never repeats the name, while the rest of the instruction, and the resume where there is one, stays. The
+command is withheld rather than quoted because a lever is read on more than one platform, in the portal, and
+by a window, and no one shell's quoting is right everywhere. Prose outside a withheld command keeps naming the
+project as it did. The held parcel's lever gives the `coa flow start` command when the flow name and the
+project name both pass; otherwise it names neither, says that no command is given because one of them is not
+plain, and says that the parcel is released by starting its stage's flow by hand or by closing it. The flow
+starts once every blocker has
 released the parcel, as the principal a start at the entry would have acted as, unless the parcel is by then
 closed, holds a live flow run, or has moved since the entry. Only a node whose
 claims let it start the flow judges the blockers, the claims weighed again when the wait ends, and the
