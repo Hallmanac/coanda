@@ -11,6 +11,7 @@ using Coanda.Daemon.Parcels;
 using Coanda.Daemon.Projects;
 using Coanda.Daemon.Store;
 using Coanda.Daemon.Windows;
+using Coanda.Sdk.Commands;
 using Coanda.Sdk.Contract;
 using Fisher;
 
@@ -299,10 +300,26 @@ public sealed class FlowSystemSteps
         string needs = configuration.Missing.Count == 1
             ? $"the setting {Listed(configuration.Missing)}"
             : $"the settings {Listed(configuration.Missing)}";
-        string supplies = string.Join("; ", configuration.Missing.Select(setting => SupplyOf(project, module, setting)));
         return new SystemStepAnswer.Paused(
             $"Step '{step}' names the system step '{name}' of module '{module}', which is switched on for project '{project}' and unconfigured on this node, so the step was not dispatched; the module needs {needs}.",
-            $"{char.ToUpperInvariant(supplies[0])}{supplies[1..]}, then resume the flow run to perform step '{step}' again.");
+            UnconfiguredLever(project, module, step, configuration.Missing));
+    }
+
+    /// <summary>
+    /// The lever of a step paused because <paramref name="module"/> is unconfigured: what supplies each of the
+    /// <paramref name="missing"/> settings (<see cref="SupplyOf"/>), then the resume, then, for each command withheld,
+    /// the sentence saying why it is not given.
+    /// </summary>
+    internal static string UnconfiguredLever(string project, string module, string step, IReadOnlyList<string> missing)
+    {
+        IReadOnlyList<(string Text, string? Withheld)> each = [.. missing.Select(setting => SupplyOf(project, module, setting))];
+        string supplies = string.Join("; ", each.Select(supply => supply.Text));
+        IEnumerable<string> withheld = each
+            .Select(supply => supply.Withheld)
+            .OfType<string>()
+            .Distinct(StringComparer.Ordinal)
+            .Select(verbs => $" {CopiedCommand.Withheld(verbs)}");
+        return $"{char.ToUpperInvariant(supplies[0])}{supplies[1..]}, then resume the flow run to perform step '{step}' again.{string.Concat(withheld)}";
     }
 
     /// <summary>The settings named, quoted, with "and" before the last.</summary>
@@ -311,11 +328,25 @@ public sealed class FlowSystemSteps
             ? $"'{names[0]}'"
             : $"{string.Join(", ", names.SkipLast(1).Select(n => $"'{n}'"))} and '{names[^1]}'";
 
-    /// <summary>What gives the module's setting <paramref name="setting"/> a value in the project, and the command that does it.</summary>
-    private static string SupplyOf(string project, string module, string setting) =>
-        setting == ModuleSettingsService.CredentialProfileName
-            ? $"select one of this node's credential profiles for module '{module}''s setting '{setting}' in project '{project}' (coa project module select-profile {project} {module} <profile>)"
-            : $"set module '{module}''s setting '{setting}' in project '{project}' (coa project module set {project} {module} {setting} <value>)";
+    /// <summary>
+    /// What gives the module's setting <paramref name="setting"/> a value in the project, and the command that does it,
+    /// or, when the project, the module, or the setting may not stand in a copied command, the same words with no
+    /// command and the verbs of the command withheld (<see cref="CopiedCommand.Withheld"/>).
+    /// </summary>
+    internal static (string Text, string? Withheld) SupplyOf(string project, string module, string setting)
+    {
+        bool profile = setting == ModuleSettingsService.CredentialProfileName;
+        string verbs = profile ? "coa project module select-profile" : "coa project module set";
+        string text = profile
+            ? $"select one of this node's credential profiles for module '{module}''s setting '{setting}' in project '{project}'"
+            : $"set module '{module}''s setting '{setting}' in project '{project}'";
+        string arguments = profile
+            ? $"{project} {module} <profile>"
+            : $"{project} {module} {setting} <value>";
+        return CopiedCommand.MayCarryAll(project, module, setting)
+            ? ($"{text} ({verbs} {arguments})", null)
+            : (text, verbs);
+    }
 
     /// <summary>
     /// A module's done result as the flow run records it, once it meets its step's result schema, or the

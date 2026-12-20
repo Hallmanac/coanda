@@ -1,4 +1,6 @@
 using Coanda.Core;
+using Coanda.Daemon.Definitions;
+using Coanda.Sdk.Commands;
 
 namespace Coanda.Daemon.FlowRuns;
 
@@ -14,7 +16,9 @@ public static class FlowRunLevers
     /// performs the step again.
     /// </summary>
     public static string ModuleSwitchedOff(string project, string module, string step) =>
-        $"Switch module '{module}' on for the project (coa project module on {project} {module}), then resume the flow run to perform step '{step}' again.";
+        CopiedCommand.MayCarryAll(project, module)
+            ? $"Switch module '{module}' on for the project (coa project module on {project} {module}), then resume the flow run to perform step '{step}' again."
+            : $"Switch module '{module}' on for the project, then resume the flow run to perform step '{step}' again. {CopiedCommand.Withheld("coa project module on")}";
 
     /// <summary>Names the members of group step <paramref name="group"/> a resume performs again, on the same visit: those with no answer.</summary>
     public static string MembersAgain(string group, IEnumerable<string> members) =>
@@ -31,10 +35,13 @@ public static class FlowRunLevers
     /// <summary>
     /// Names what a person acts on when this node's overlay of a step's agent was set against another vendor than the
     /// published agent's: the overlay, set again against the published agent or cleared by <paramref name="commands"/>,
-    /// before a resume performs the step again.
+    /// before a resume performs the step again. With no commands, since a name they would carry may not stand in a
+    /// copied command (<see cref="AgentOverlayService.Commands"/>), the lever says why none is given.
     /// </summary>
-    public static string OverlayVendorChanged(string step, string commands) =>
-        $"Set this node's overlay of the agent again or clear it ({commands}), then resume the flow run to perform step '{step}' again.";
+    public static string OverlayVendorChanged(string step, string? commands) =>
+        commands is null
+            ? $"Set this node's overlay of the agent again or clear it, then resume the flow run to perform step '{step}' again. {CopiedCommand.Withheld("coa agent overlay set or coa agent overlay clear")}"
+            : $"Set this node's overlay of the agent again or clear it ({commands}), then resume the flow run to perform step '{step}' again.";
 
     /// <summary>Names the way out of a flow run that has spawned as many agents as its flow allows: a resume cannot spawn another.</summary>
     public static string SpawnCapReached(string flow) =>
