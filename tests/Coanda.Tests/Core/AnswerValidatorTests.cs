@@ -240,6 +240,140 @@ public sealed class AnswerValidatorTests
         }
     }
 
+    private const string TooDeep = "The answer is nested too deeply: ";
+
+    /// <summary>The two schemas each depth case is checked against: the open one and the shipped build agent's.</summary>
+    public static TheoryData<string> DepthSchemas => new() { "open", "build" };
+
+    public static TheoryData<string, int> PastTheBound
+    {
+        get
+        {
+            var data = new TheoryData<string, int>();
+            foreach (string schema in new[] { "open", "build" })
+            {
+                foreach (int levels in new[] { AnswerValidator.MaxDepth + 1, 62, 64 })
+                {
+                    data.Add(schema, levels);
+                }
+            }
+
+            return data;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(PastTheBound))]
+    public void A_document_nested_past_the_bound_is_refused_with_one_failure_stating_the_bound(string schema, int levels)
+    {
+        string document = NestedAnswers.Build(levels);
+        Assert.True(AnswerValidator.Validate(DepthSchema(schema), NestedAnswers.Build(2)).IsValid);
+
+        AnswerValidation outcome = AnswerValidator.Validate(DepthSchema(schema), document);
+
+        Assert.False(outcome.IsValid);
+        string failure = Assert.Single(outcome.Failures);
+        Assert.StartsWith(TooDeep, failure, StringComparison.Ordinal);
+        Assert.Contains($"at most {AnswerValidator.MaxDepth} levels", failure, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_bound_sits_under_the_stores_limit_and_above_the_deepest_shipped_answer_schema()
+    {
+        Assert.InRange(AnswerValidator.MaxDepth, 6, 32);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_document_nested_exactly_at_the_bound_is_valid_and_one_level_past_it_is_refused(bool arrays)
+    {
+        AnswerValidation at = AnswerValidator.Validate(Open, NestedAnswers.Build(AnswerValidator.MaxDepth, arrays));
+        AnswerValidation past = AnswerValidator.Validate(Open, NestedAnswers.Build(AnswerValidator.MaxDepth + 1, arrays));
+
+        Assert.True(at.IsValid, string.Join(Environment.NewLine, at.Failures));
+        Assert.StartsWith(TooDeep, Assert.Single(past.Failures), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_depth_counts_the_root_as_level_1_as_the_parser_does()
+    {
+        string sixtyFour = NestedAnswers.Build(64);
+        string sixtyFive = NestedAnswers.Build(65);
+
+        JsonDocument.Parse(sixtyFour).Dispose();
+        Assert.ThrowsAny<JsonException>(() => JsonDocument.Parse(sixtyFive));
+    }
+
+    public static TheoryData<string, string> EarlierRefusalsPastTheBound
+    {
+        get
+        {
+            string deep = NestedAnswers.Build(AnswerValidator.MaxDepth + 1);
+            string With(string members) => "{" + members + deep[1..];
+            return new()
+            {
+                { NestedAnswers.Build(65), "The answer is not a JSON document: " },
+                { deep + " trailing", "The answer is not a JSON document: " },
+                { With("""
+                    "summary":"a",
+                    """), "The answer repeats a member name: " },
+                { With("""
+                    "a\udc00":1,
+                    """), "The answer holds a member name that cannot be read as text: " },
+                { With("""
+                    "note":"\ud800",
+                    """), UnreadableValue },
+            };
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(EarlierRefusalsPastTheBound))]
+    public void An_earlier_refusal_keeps_its_place_beside_a_document_nested_past_the_bound(string document, string prefix)
+    {
+        foreach (string schema in new[] { "open", "build" })
+        {
+            AnswerValidation outcome = AnswerValidator.Validate(DepthSchema(schema), document);
+
+            Assert.False(outcome.IsValid);
+            Assert.StartsWith(prefix, Assert.Single(outcome.Failures), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void A_document_nested_past_the_bound_that_also_fails_the_schema_gets_only_the_depth_failure()
+    {
+        string document = NestedAnswers.Build(AnswerValidator.MaxDepth + 1).Replace("\"done\"", "\"maybe\"", StringComparison.Ordinal);
+        Assert.False(AnswerValidator.Validate(DepthSchema("build"), NestedAnswers.Build(2).Replace("\"done\"", "\"maybe\"", StringComparison.Ordinal)).IsValid);
+
+        AnswerValidation outcome = AnswerValidator.Validate(DepthSchema("build"), document);
+
+        Assert.StartsWith(TooDeep, Assert.Single(outcome.Failures), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_depth_prefix_is_its_own()
+    {
+        string[] others =
+        [
+            "The answer is not a JSON document: ",
+            "The answer repeats a member name: ",
+            "The answer holds a member name that cannot be read as text: ",
+            UnreadableValue,
+        ];
+
+        foreach (string other in others)
+        {
+            Assert.False(TooDeep.StartsWith(other, StringComparison.Ordinal), other);
+            Assert.False(other.StartsWith(TooDeep, StringComparison.Ordinal), other);
+        }
+    }
+
+    private static AnswerSchema DepthSchema(string name) => name == "open"
+        ? Open
+        : SoftwareAgents.Build.ResolveAnswerSchema();
+
     private static AnswerSchema Schema(string name) => name == "open"
         ? Open
         : SoftwareAgents.ReviewerSecurity.ResolveAnswerSchema();
