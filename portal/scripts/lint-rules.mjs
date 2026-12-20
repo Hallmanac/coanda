@@ -13,8 +13,11 @@
 //   sendBeacon, or importScripts, and no module imports code at run time with import().
 // - No character plain() marks is written raw: a character that draws nothing or acts as a control reads as nothing in
 //   the source, or reorders what a reviewer sees, so each is written as an escape. A carriage return before a line feed
-//   is a line ending and passes.
+//   is a line ending and passes. This rule alone, hiddenCharacters(), also reads the files hiddenOnlyFiles() names: the
+//   package's own scripts, its Vite configuration, its page, and its style sheets.
 
+import { readdirSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
 import ts from 'typescript';
 
 /** The one module allowed to reach the network, relative to the package's folder. */
@@ -140,6 +143,16 @@ export function check(fileName, text) {
 
   visit(source);
 
+  return [...problems, ...hiddenCharacters(fileName, text)];
+}
+
+/**
+ * The problems of the one rule that reads any text, not only a module: each character isHidden() answers true for that
+ * is written raw, but a carriage return directly before a line feed, named by line, column, and code point. The file
+ * name is relative to the package's folder, with forward slashes.
+ */
+export function hiddenCharacters(fileName, text) {
+  const problems = [];
   let line = 1;
   let column = 1;
   const characters = [...text];
@@ -159,6 +172,42 @@ export function check(fileName, text) {
   });
 
   return problems;
+}
+
+/** The names of the files the lint reads as script modules: the extensions TypeScript and JavaScript files take. */
+const ScriptModule = /\.(?:ts|tsx|js|jsx|mjs|cjs)$/u;
+
+/** Every script module at any depth under a folder, each as a full path. */
+export function scriptModules(folder) {
+  return walk(folder, (name) => ScriptModule.test(name));
+}
+
+/**
+ * The files the lint reads for hidden characters alone, beside the modules under src/: every script module at any depth
+ * under scripts/, the Vite configuration, the page, and every style sheet at any depth under src/. Each is relative to
+ * the package's folder, with forward slashes.
+ */
+export function hiddenOnlyFiles(root) {
+  const relativeTo = (path) => relative(root, path).split(sep).join('/');
+  return [
+    ...scriptModules(join(root, 'scripts')).map(relativeTo),
+    'vite.config.mjs',
+    'index.html',
+    ...walk(join(root, 'src'), (name) => name.endsWith('.css')).map(relativeTo),
+  ];
+}
+
+function walk(folder, wanted) {
+  return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(folder, entry.name);
+    if (entry.isDirectory()) {
+      return walk(path, wanted);
+    }
+
+    return wanted(entry.name)
+      ? [path]
+      : [];
+  });
 }
 
 /** The ranges of code points isHidden() answers true for, first and last each included. */

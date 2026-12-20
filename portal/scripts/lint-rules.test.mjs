@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { plain } from '../src/plain.ts';
-import { FetchWrapper, check, isHidden } from './lint-rules.mjs';
+import { fileURLToPath } from 'node:url';
+import { FetchWrapper, check, hiddenCharacters, hiddenOnlyFiles, isHidden } from './lint-rules.mjs';
 
 const fails = (text, fileName = 'src/ui/Example.tsx') => check(fileName, text).length > 0;
 
@@ -77,6 +78,38 @@ describe('the lint rules', () => {
     expect(check('src/x.ts', 'export const a = 1;\r\nexport const b = 2;\rexport const c = 3;\r\n')).toEqual([
       'src/x.ts:2:20: U+000D is written raw, where no reader can see it; write it as an escape.',
     ]);
+  });
+
+  it.each([
+    ['a style sheet', 'src/portal.css', (hidden) => `.a {\n  color: red;\n}\n\n.b::after {\n  content: "x${hidden}";\n}\n`, [6, 14]],
+    ['a page', 'index.html', (hidden) => `<!doctype html>\n<html lang="en">\n  <title>Port${hidden}al</title>\n</html>\n`, [3, 14]],
+  ])('reads %s for hidden characters', (_, fileName, write, [line, column]) => {
+    for (const point of [0x202e, 0x200b]) {
+      const named = point.toString(16).toUpperCase();
+      expect(hiddenCharacters(fileName, write(String.fromCodePoint(point)))).toEqual([
+        `${fileName}:${line}:${column}: U+${named} is written raw, where no reader can see it; write it as an escape.`,
+      ]);
+    }
+
+    expect(hiddenCharacters(fileName, write(String.fromCodePoint(0x200d)))).toEqual([]);
+    expect(hiddenCharacters(fileName, write('').replaceAll('\n', '\r\n'))).toEqual([]);
+  });
+
+  it('reads the package\'s scripts, its Vite configuration, its page, and its style sheets for hidden characters', () => {
+    const root = fileURLToPath(new URL('..', import.meta.url));
+    expect(hiddenOnlyFiles(root).toSorted()).toEqual([
+      'scripts/check-dist.mjs',
+      'scripts/dist-rules.mjs',
+      'scripts/dist-rules.test.mjs',
+      'scripts/lint-rules.mjs',
+      'scripts/lint-rules.test.mjs',
+      'scripts/lint.mjs',
+      'scripts/supply-rules.mjs',
+      'scripts/supply-rules.test.mjs',
+      'vite.config.mjs',
+      'index.html',
+      'src/portal.css',
+    ].toSorted());
   });
 
   it('refuses exactly the characters plain() marks', () => {
