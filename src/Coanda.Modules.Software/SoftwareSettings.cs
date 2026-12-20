@@ -1,3 +1,5 @@
+using Coanda.Sdk.Commands;
+
 namespace Coanda.Modules.Software;
 
 /// <summary>
@@ -48,7 +50,16 @@ public static class SoftwareSettings
     /// </summary>
     public const string GitHubTokenFile = "github-token";
 
-    /// <summary>The command that gives the setting <paramref name="name"/> the value <paramref name="example"/> in <paramref name="project"/>.</summary>
-    public static string SetCommand(string project, string name, string example) =>
-        $"coa project module set {project} {SoftwareSteps.Module} {name} {example}";
+    /// <summary>The verbs of the command that gives one of the module's settings a value, which a withheld command is named by.</summary>
+    public const string SetVerbs = "coa project module set";
+
+    /// <summary>
+    /// The command that gives the setting <paramref name="name"/> the value <paramref name="example"/> in
+    /// <paramref name="project"/>, or null when the project, the setting, or one of <paramref name="exampleNames"/>, the
+    /// names placed inside the example, may not stand in a copied command (<see cref="CopiedCommand.MayCarry"/>).
+    /// </summary>
+    public static string? SetCommand(string project, string name, string example, IReadOnlyList<string> exampleNames) =>
+        CopiedCommand.MayCarryAll([project, SoftwareSteps.Module, name, .. exampleNames])
+            ? $"{SetVerbs} {project} {SoftwareSteps.Module} {name} {example}"
+            : null;
 }

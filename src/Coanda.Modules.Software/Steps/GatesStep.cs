@@ -75,6 +75,7 @@ public sealed class GatesStep(ICommandRunner runner, TimeSpan commandLimit) : IS
                 setting,
                 $"has no {setting} command to run: the software module's setting '{setting}' has no value and no default in project '{request.Project}'.",
                 example,
+                [],
                 cancellationToken);
     }
 
